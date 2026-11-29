@@ -67,7 +67,7 @@ void main() {
     final model = SalesInvoiceModels.salesInvoice;
     db.activate(
       models: [model],
-      schemas: {model.i: schema},
+      types: [_testType], fields: [],
       projections: {
         70: JxResultProjection(modelId: model.i, version: '1', schema: schema),
       },

@@ -11,6 +11,7 @@
 /// - QueryX: Query operations (mx.queryx)
 /// - ParamX: Query parameters (mx.paramx)
 /// - SqlX: SQL implementations (mx.sqlx)
+/// - MapX: Unified registry for constraints, relationships, and value mappings (mx.mapx)
 library;
 
 export 'src/metax/domainx.dart';
@@ -23,3 +24,4 @@ export 'src/metax/fieldx.dart';
 export 'src/metax/queryx.dart';
 export 'src/metax/paramx.dart';
 export 'src/metax/sqlx.dart';
+export 'src/metax/mapx.dart';

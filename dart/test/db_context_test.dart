@@ -4,13 +4,16 @@ import 'package:jcore/data.dart';
 import 'package:jcore/metax.dart';
 import 'package:test/test.dart';
 
+// Standard TypeX for tests
+final _testType = TypeX(i: 300007, d: 0, e: 1, a: 1, n: 'Integer', tgi: 3, k: 7, c: 'integer');
+
 void main() {
   group('DbContext', () {
     setUp(() {
       DbContext.instance.clear();
     });
 
-    test('activate validates and activates models and schemas', () {
+    test('activate validates and activates models and fields', () {
       final model1 = ModelX(
         i: 1,
         d: 0,
@@ -22,14 +25,25 @@ void main() {
         c: 'CUST',
       );
 
-      final schema1 = JxSchema([
-        JxField(i: 1, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
+      final field1 = FieldX(
+        i: 1,
+        d: 0,
+        e: 1,
+        a: 1,
+        dxi: 1,
+        n: 'id',
+        f: 0,
+        mxi: 1,
+        ctx: 0,
+        dt: 300007,
+        c: 'id',
+      );
 
-      DbContext.instance.activate(models: [model1], schemas: {1: schema1});
+      DbContext.instance.activate(models: [model1], types: [_testType], fields: [field1]);
 
       expect(DbContext.instance.models.byId(1), equals(model1));
-      expect(DbContext.instance.schemas.byModelId(1), equals(schema1));
+      expect(DbContext.instance.fields.byModel(1).length, equals(1));
+      expect(DbContext.instance.fields.byModel(1)[0].c, equals('id'));
     });
 
     test('activate rejects duplicate model IDs', () {
@@ -61,7 +75,7 @@ void main() {
       expect(
         () => DbContext.instance.activate(
           models: [model1, model2],
-          schemas: {1: schema},
+          types: [_testType], fields: [],
         ),
         throwsArgumentError,
       );
@@ -99,7 +113,7 @@ void main() {
       expect(
         () => DbContext.instance.activate(
           models: [model1, model2],
-          schemas: {1: schema1, 2: schema2},
+          types: [_testType], fields: [],
         ),
         throwsArgumentError,
       );
@@ -147,6 +161,33 @@ void main() {
   });
 
   group('Scoped record operations', () {
+    test(
+      'failed activation preserves registry handles and live rows',
+      () async {
+        final context = _activateContext(
+          _TestService((_, _) async => {'cost': '1.00'}),
+        );
+        final models = context.models;
+        final schemas = context.schemas;
+        final row = await context.fetchRecord(modelId: 1, recordId: 51);
+
+        expect(
+          () => context.activate(
+            models: [_testModel, _testModel],
+            types: [_testType], fields: [],
+          ),
+          throwsArgumentError,
+        );
+        expect(models.byId(1), same(_testModel));
+        expect(schemas.byModelId(1), same(_costSchema));
+        expect(context.openForEdit(row, modelId: 1).recordId, 51);
+
+        context.clear();
+        expect(models.ids, isEmpty);
+        expect(schemas.ids, isEmpty);
+      },
+    );
+
     test('two contexts isolate rows, drafts, and services', () async {
       final firstService = _TestService((_, _) async => {'cost': '1.00'});
       final secondService = _TestService((_, _) async => {'cost': '2.00'});
@@ -389,7 +430,7 @@ void main() {
 
       DbContext.instance.activate(
         models: [model1, model2],
-        schemas: {1: schema, 2: schema},
+        types: [_testType], fields: [],
       );
 
       expect(
@@ -506,7 +547,7 @@ void _activateMetadata(
 }) {
   context.activate(
     models: [_testModel],
-    schemas: {1: _costSchema},
+    types: [_testType], fields: [],
     projections: projections,
   );
 }

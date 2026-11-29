@@ -36,17 +36,41 @@ class QueryX {
   /// Query type (TypeX Group 8: 500000-520001)
   final int qtx;
 
-  /// Optional recursive parent identifier; existence is not guaranteed.
-  final int fp;
+  /// Parent QueryX ID (0 = root, >0 = child operation)
+  final int p;
 
-  /// Input field IDs (P1 extension)
+  /// Designated component role (e.g., 'table_input', 'model_output')
+  final String? role;
+
+  /// Explicitly selected MapX dependencies
+  final List<int> mapxIds;
+
+  /// Use model schema (true) vs table schema (false) for output
+  final bool modelOutput;
+
+  /// Single record vs list
+  final bool isSingle;
+
+  /// Supports pagination
+  final bool isPaged;
+
+  /// Requires ID parameter
+  final bool requiresId;
+
+  /// Input field IDs
   final List<int>? inputFields;
 
-  /// Output field IDs (P1 extension)
+  /// Output field IDs
   final List<int>? outputFields;
 
-  /// Operation role (P1 extension)
-  final String? operationRole;
+  /// SQLX template reference
+  final int? sqlxId;
+
+  /// Custom SQL binding
+  final String? customSql;
+
+  /// Default control parameters
+  final Map<String, dynamic> defaultParams;
 
   const QueryX({
     required this.i,
@@ -61,10 +85,18 @@ class QueryX {
     this.tableId,
     this.modelId,
     required this.qtx,
-    this.fp = 0,
+    this.p = 0,
+    this.role,
+    this.mapxIds = const [],
+    this.modelOutput = false,
+    this.isSingle = false,
+    this.isPaged = false,
+    this.requiresId = false,
     this.inputFields,
     this.outputFields,
-    this.operationRole,
+    this.sqlxId,
+    this.customSql,
+    this.defaultParams = const {},
   });
 
   /// Query type category
@@ -95,10 +127,18 @@ class QueryX {
       tableId: json['table_id'] as int?,
       modelId: json['model_id'] as int?,
       qtx: json['qtx'] as int,
-      fp: json['fp'] as int? ?? 0,
+      p: json['p'] as int? ?? 0,
+      role: json['role'] as String?,
+      mapxIds: (json['mapx_ids'] as List<dynamic>?)?.cast<int>() ?? const [],
+      modelOutput: json['model_output'] as bool? ?? false,
+      isSingle: json['is_single'] as bool? ?? false,
+      isPaged: json['is_paged'] as bool? ?? false,
+      requiresId: json['requires_id'] as bool? ?? false,
       inputFields: (json['input_fields'] as List<dynamic>?)?.cast<int>(),
       outputFields: (json['output_fields'] as List<dynamic>?)?.cast<int>(),
-      operationRole: json['operation_role'] as String?,
+      sqlxId: json['sqlx_id'] as int?,
+      customSql: json['custom_sql'] as String?,
+      defaultParams: (json['default_params'] as Map<String, dynamic>?) ?? const {},
     );
   }
 
@@ -115,10 +155,18 @@ class QueryX {
     if (tableId != null) 'table_id': tableId,
     if (modelId != null) 'model_id': modelId,
     'qtx': qtx,
-    'fp': fp,
+    'p': p,
+    if (role != null) 'role': role,
+    'mapx_ids': mapxIds,
+    'model_output': modelOutput,
+    'is_single': isSingle,
+    'is_paged': isPaged,
+    'requires_id': requiresId,
     if (inputFields != null) 'input_fields': inputFields,
     if (outputFields != null) 'output_fields': outputFields,
-    if (operationRole != null) 'operation_role': operationRole,
+    if (sqlxId != null) 'sqlx_id': sqlxId,
+    if (customSql != null) 'custom_sql': customSql,
+    'default_params': defaultParams,
   };
 
   @override

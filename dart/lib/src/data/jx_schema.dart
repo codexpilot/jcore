@@ -105,23 +105,17 @@ class JxSchema {
     return position?.offset;
   }
 
-  /// Validate that field names are unique (required for J=4, J=9)
-  void validateUniqueNames() {
-    final names = <String>{};
-    for (final field in fields) {
-      if (!names.add(field.n)) {
-        throw FormatException('Duplicate field name: ${field.n}');
-      }
-    }
-  }
+  /// Validate that field names are unique (required for J=4, J=9).
+  void validateUniqueNames() => _validateUnique((field) => field.n, 'name');
 
-  /// Validate that field codes are unique (required for J=3, J=8, J=9)
-  void validateUniqueCodes() {
-    final codes = <String>{};
+  /// Validate that field codes are unique (required for J=3, J=8, J=9).
+  void validateUniqueCodes() => _validateUnique((field) => field.c, 'code');
+
+  void _validateUnique(String Function(JxField) keyFor, String kind) {
+    final keys = <String>{};
     for (final field in fields) {
-      if (!codes.add(field.c)) {
-        throw FormatException('Duplicate field code: ${field.c}');
-      }
+      final key = keyFor(field);
+      if (!keys.add(key)) throw FormatException('Duplicate field $kind: $key');
     }
   }
 }

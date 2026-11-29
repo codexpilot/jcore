@@ -27,14 +27,20 @@ class ParamX {
   /// Code (unique within query)
   final String c;
 
-  /// Data type (TypeX Group 3)
+  /// Parameter Type (TypeX Group 9: determines parameter purpose - control vs data)
+  final int ptx;
+
+  /// Data type (TypeX Group 3: actual value type)
   final int dt;
+
+  /// Parameter flow direction
+  final String direction;
 
   /// Required flag
   final bool req;
 
-  /// Optional recursive parent identifier; existence is not guaranteed.
-  final int fp;
+  /// Flexible parameter metadata (validation rules, defaults, etc.)
+  final Map<String, dynamic> metadata;
 
   const ParamX({
     required this.i,
@@ -46,9 +52,11 @@ class ParamX {
     required this.qxi,
     required this.n,
     required this.c,
+    this.ptx = 600100,
     required this.dt,
+    this.direction = 'input',
     this.req = false,
-    this.fp = 0,
+    this.metadata = const {},
   });
 
   factory ParamX.fromJson(Map<String, dynamic> json) {
@@ -62,9 +70,11 @@ class ParamX {
       qxi: json['qxi'] as int,
       n: json['n'] as String,
       c: json['c'] as String,
+      ptx: json['ptx'] as int? ?? 600100,
       dt: json['dt'] as int,
+      direction: json['direction'] as String? ?? 'input',
       req: json['req'] as bool? ?? false,
-      fp: json['fp'] as int? ?? 0,
+      metadata: (json['metadata'] as Map<String, dynamic>?) ?? const {},
     );
   }
 
@@ -78,9 +88,11 @@ class ParamX {
     'qxi': qxi,
     'n': n,
     'c': c,
+    'ptx': ptx,
     'dt': dt,
+    'direction': direction,
     'req': req,
-    'fp': fp,
+    'metadata': metadata,
   };
 
   @override

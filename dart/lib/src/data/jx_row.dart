@@ -82,44 +82,23 @@ class JxRow {
   }
 
   /// Get value as int (safe for regular integers)
-  int? getInt(String fieldName) {
-    final value = this[fieldName];
-    if (value == null) return null;
-    return value as int;
-  }
+  int? getInt(String fieldName) => this[fieldName] as int?;
 
   /// Get value as String
-  String? getString(String fieldName) {
-    final value = this[fieldName];
-    if (value == null) return null;
-    return value as String;
-  }
+  String? getString(String fieldName) => this[fieldName] as String?;
 
   /// Get value as bool
-  bool? getBool(String fieldName) {
-    final value = this[fieldName];
-    if (value == null) return null;
-    return value as bool;
-  }
+  bool? getBool(String fieldName) => this[fieldName] as bool?;
 
-  /// Get exact INT64 value (preserved as int or String depending on magnitude)
-  ///
-  /// For values beyond Dart's safe integer range (2^53-1), the backend should
-  /// encode them as strings. This method returns the value as-is.
-  dynamic getInt64(String fieldName) {
-    return this[fieldName];
-  }
+  /// Read the stored INT64 value as supplied by the caller or decoder.
+  dynamic getInt64(String fieldName) => this[fieldName];
 
   /// Get exact NUMERIC/DECIMAL value (preserved as String)
   ///
   /// Numeric values requiring exact precision are encoded as strings to avoid
   /// floating-point precision loss. Use this for financial amounts, percentages,
   /// and other values where exact decimal representation is required.
-  String? getNumeric(String fieldName) {
-    final value = this[fieldName];
-    if (value == null) return null;
-    return value as String;
-  }
+  String? getNumeric(String fieldName) => this[fieldName] as String?;
 
   /// Get value at index
   dynamic getAt(int index) {
