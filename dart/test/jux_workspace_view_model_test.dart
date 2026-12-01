@@ -1,6 +1,8 @@
 /// Tests for workspace view model race condition handling.
 library;
 
+import 'dart:convert';
+
 import 'package:test/test.dart';
 import 'package:jcore/jux.dart';
 import 'package:jcore/data.dart';
@@ -72,6 +74,60 @@ void main() {
       expect(viewModel.hasError, false);
     });
 
+    test('loads and updates grouped QueryX root rows', () async {
+      final loaded = _table([
+        {'i': 1, 'name': 'Profile 1'},
+        {'i': 2, 'name': 'Profile 2'},
+      ]);
+      final saved = _table([
+        {'i': 1, 'name': 'Updated'},
+      ]);
+      final service = _GroupedQueryService((queryId, params) {
+        if (queryId == 2000) return loaded;
+        expect(queryId, 2001);
+        expect(params, {'i': 1, 'name': 'Updated'});
+        return saved;
+      });
+      viewModel = ComposedViewModel(
+        queryService: service,
+        fullView: surfaceDef,
+      );
+
+      await viewModel.load();
+      expect(viewModel.records, loaded.groupRows(0));
+      viewModel.selectRecord(viewModel.records.first);
+      viewModel.startEdit();
+      viewModel.updateDraft('name', 'Updated');
+
+      expect(await viewModel.saveDraft(2001), saved.rowAt(0, 0));
+      expect(viewModel.selectedRecord, saved.rowAt(0, 0));
+      expect(viewModel.records.first, saved.rowAt(0, 0));
+      expect(loaded.rowAt(0, 0)['name'], 'Profile 1');
+    });
+
+    test('retains a draft when a grouped save returns no root row', () async {
+      final service = _GroupedQueryService((queryId, _) {
+        if (queryId == 2001) return _table([]);
+        return _table([
+          {'i': 1, 'name': 'Profile 1'},
+        ]);
+      });
+      viewModel = ComposedViewModel(
+        queryService: service,
+        fullView: surfaceDef,
+      );
+
+      await viewModel.load();
+      viewModel.selectRecord(viewModel.records.first);
+      viewModel.startEdit();
+      viewModel.updateDraft('name', 'Updated');
+
+      await expectLater(viewModel.saveDraft(2001), throwsFormatException);
+      expect(viewModel.draftRecord?['name'], 'Updated');
+      expect(viewModel.records.first['name'], 'Profile 1');
+      expect(viewModel.isWriting, false);
+    });
+
     test('save wins over stale load when load completes after save', () async {
       // Load takes 200ms, save takes 50ms
       queryService = MockQueryService(
@@ -107,8 +163,11 @@ void main() {
 
       // Verify that the saved value is preserved, not overwritten by stale load
       final record = viewModel.records.firstWhere((r) => r['i'] == 1);
-      expect(record['name'], 'Updated Profile',
-          reason: 'Save should win over stale load');
+      expect(
+        record['name'],
+        'Updated Profile',
+        reason: 'Save should win over stale load',
+      );
 
       // Verify selected record also has the saved value
       expect(viewModel.selectedRecord?['name'], 'Updated Profile');
@@ -134,8 +193,11 @@ void main() {
       await viewModel.load();
 
       final record = viewModel.records.firstWhere((r) => r['i'] == 1);
-      expect(record['name'], 'Externally Updated',
-          reason: 'Load should update records when no save is racing');
+      expect(
+        record['name'],
+        'Externally Updated',
+        reason: 'Load should update records when no save is racing',
+      );
     });
 
     test('throws StateError when load is called during active load', () async {
@@ -153,11 +215,13 @@ void main() {
       // Try to start second load
       expect(
         () => viewModel.load(),
-        throwsA(isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          'Load already in progress',
-        )),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'Load already in progress',
+          ),
+        ),
       );
 
       await loadFuture;
@@ -184,14 +248,38 @@ void main() {
       // Try to load during save
       expect(
         () => viewModel.load(),
-        throwsA(isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          'Cannot load during save',
-        )),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'Cannot load during save',
+          ),
+        ),
       );
 
       await saveFuture;
     });
   });
+}
+
+JxTable _table(List<Map<String, dynamic>> rows) {
+  return JxTable.fromJson(
+    meta: const Meta(i: 1, d: 0, c: 'profile', n: 'Profile', mtx: 310000),
+    body: jsonEncode({
+      'data': [rows],
+      'parents': [[]],
+    }),
+  );
+}
+
+class _GroupedQueryService implements QueryService {
+  _GroupedQueryService(this.respond);
+
+  final JxTable Function(int, Map<String, dynamic>) respond;
+
+  @override
+  Future<JxTable> executeQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) async => respond(queryId, params);
 }

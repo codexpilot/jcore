@@ -1,6 +1,7 @@
 /// Workspace-level view model for managing full views and navigation.
 library;
 
+import '../data/jx_table.dart';
 import '../data/query_service.dart';
 import 'view_model.dart';
 import 'uidef.dart';
@@ -13,9 +14,8 @@ import 'uidef.dart';
 /// - Unsaved change guards
 /// - Workspace-level operations
 class WorkspaceViewModel extends ViewModel {
-  WorkspaceViewModel({
-    required this._workspace,
-  }) : _activeDestination = _workspace.initialDestination;
+  WorkspaceViewModel({required this._workspace})
+    : _activeDestination = _workspace.initialDestination;
 
   final WorkspaceDef _workspace;
   String _activeDestination;
@@ -75,10 +75,7 @@ class WorkspaceViewModel extends ViewModel {
 /// - Selection state
 /// - Draft state with validation
 class ComposedViewModel extends ViewModel {
-  ComposedViewModel({
-    required this._queryService,
-    required this._fullView,
-  });
+  ComposedViewModel({required this._queryService, required this._fullView});
 
   final QueryService _queryService;
   final FullViewDef _fullView;
@@ -133,8 +130,6 @@ class ComposedViewModel extends ViewModel {
     notifyListeners();
     try {
       final result = await _queryService.executeQuery(listOperationId, {});
-      // Handle both mutable and immutable list results
-      final resultList = result as List;
 
       // Discard stale data if a save completed during this load
       if (_lastSaveCompletedAt != null &&
@@ -144,9 +139,8 @@ class ComposedViewModel extends ViewModel {
         return; // Keep fresh data from save, discard stale load results
       }
 
-      _records = resultList is List<Map<String, dynamic>>
-          ? List<Map<String, dynamic>>.from(resultList)
-          : resultList.cast<Map<String, dynamic>>();
+      final rows = result is JxTable ? result.groupRows(0) : result as List;
+      _records = List<Map<String, dynamic>>.from(rows);
       _isReading = false;
       clearError();
       notifyListeners();
@@ -227,10 +221,18 @@ class ComposedViewModel extends ViewModel {
       print('DEBUG saveDraft: payload keys = ${payload.keys.toList()}');
       print('DEBUG saveDraft: payload = $payload');
 
-      final saved = await _queryService.executeQuery(
-        saveOperationId,
-        payload,
-      ) as Map<String, dynamic>;
+      final result = await _queryService.executeQuery(saveOperationId, payload);
+      final Map<String, dynamic> saved;
+      if (result is JxTable) {
+        if (result.rowCount(0) != 1) {
+          throw const FormatException(
+            'A record save must return one root row.',
+          );
+        }
+        saved = result.rowAt(0, 0);
+      } else {
+        saved = result as Map<String, dynamic>;
+      }
 
       // Update selected record and collection atomically
       _selectedRecord = Map.unmodifiable(saved);
@@ -261,35 +263,35 @@ class ComposedViewModel extends ViewModel {
   }
 }
 
-  /// Build sparse payload for save: only changed fields, no immutable ones.
-  ///
-  /// Immutable fields (never send): d (timestamp), e (editor), c (code)
-  /// All other fields are editable and sent when changed
-  Map<String, dynamic> _buildSparsePayload(
-    Map<String, dynamic> draft,
-    Map<String, dynamic>? original,
-  ) {
-    const neverSend = {'d', 'e', 'c'};
-    final payload = <String, dynamic>{};
-    final isUpdate = original != null && draft['i'] != null;
+/// Build sparse payload for save: only changed fields, no immutable ones.
+///
+/// Immutable fields (never send): d (timestamp), e (editor), c (code)
+/// All other fields are editable and sent when changed
+Map<String, dynamic> _buildSparsePayload(
+  Map<String, dynamic> draft,
+  Map<String, dynamic>? original,
+) {
+  const neverSend = {'d', 'e', 'c'};
+  final payload = <String, dynamic>{};
+  final isUpdate = original != null && draft['i'] != null;
 
-    if (isUpdate) {
-      // Updates: ID + changed editable fields only
-      payload['i'] = draft['i'];
-      for (final entry in draft.entries) {
-        final key = entry.key;
-        if (neverSend.contains(key) || key == 'i') continue;
-        if (entry.value != original[key]) {
-          payload[key] = entry.value;
-        }
-      }
-    } else {
-      // Creates: all fields except never-send
-      for (final entry in draft.entries) {
-        if (!neverSend.contains(entry.key)) {
-          payload[entry.key] = entry.value;
-        }
+  if (isUpdate) {
+    // Updates: ID + changed editable fields only
+    payload['i'] = draft['i'];
+    for (final entry in draft.entries) {
+      final key = entry.key;
+      if (neverSend.contains(key) || key == 'i') continue;
+      if (entry.value != original[key]) {
+        payload[key] = entry.value;
       }
     }
-    return payload;
+  } else {
+    // Creates: all fields except never-send
+    for (final entry in draft.entries) {
+      if (!neverSend.contains(entry.key)) {
+        payload[entry.key] = entry.value;
+      }
+    }
   }
+  return payload;
+}

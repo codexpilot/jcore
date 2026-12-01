@@ -1,20 +1,7 @@
 import 'package:jcore/data.dart';
-import 'package:jcore/src/fixtures/sales_invoice_fixture.dart';
-import 'package:jcore/src/fixtures/in_memory_query_service.dart';
 import 'package:test/test.dart';
 
 void main() {
-  late InMemoryQueryService queryService;
-
-  setUp(() {
-    // Reset context and query service
-    DbContext.instance.clear();
-    SalesInvoiceFixture.activate();
-
-    queryService = InMemoryQueryService();
-    DbContext.instance.setQueryService(queryService);
-  });
-
   group('RecordX basic operations', () {
     test('creates editable record with model ID and record ID', () {
       final record = RecordX(modelId: 500, recordId: 1, schemaVersion: 1);
@@ -71,60 +58,15 @@ void main() {
         modelId: 500,
         recordId: 1,
         schemaVersion: 1,
-        cachedRow: JxRow(
-          schema: JxSchema(const [
-            JxField(
-              i: 3,
-              c: 'notes',
-              n: 'Notes',
-              typeId: 300011,
-              typeName: 'String',
-            ),
-          ]),
-          cells: ['Stored value'],
-        ),
+        cachedRow: const {'notes': 'Stored value'},
       );
 
       expect(record.getField('notes'), 'Stored value');
-      expect(record.getField('Notes'), 'Stored value');
       expect(record.toJson(), {'i': 1});
 
-      record.setField('Notes', null);
+      record.setField('notes', null);
       expect(record.getField('notes'), isNull);
-      expect(record.getField('Notes'), isNull);
       expect(record.toJson(), {'i': 1, 'notes': null});
-    });
-
-    test('rejects ambiguous display names while accepting unique codes', () {
-      final record = RecordX(
-        modelId: 500,
-        recordId: 1,
-        schemaVersion: 1,
-        cachedRow: JxRow(
-          schema: JxSchema(const [
-            JxField(
-              i: 1,
-              c: 'first',
-              n: 'Notes',
-              typeId: 300011,
-              typeName: 'String',
-            ),
-            JxField(
-              i: 2,
-              c: 'second',
-              n: 'Notes',
-              typeId: 300011,
-              typeName: 'String',
-            ),
-          ]),
-          cells: ['First note', 'Second note'],
-        ),
-      );
-
-      expect(() => record.getField('Notes'), throwsArgumentError);
-      expect(() => record.setField('Notes', 'Changed'), throwsArgumentError);
-      record.setField('first', 'Changed');
-      expect(record.toJson(), {'i': 1, 'first': 'Changed'});
     });
 
     test('protects record ID, version, and section removal keys', () {
@@ -133,21 +75,10 @@ void main() {
         recordId: 1,
         schemaVersion: 1,
         recordVersion: 3,
-        cachedRow: JxRow(
-          schema: JxSchema(const [
-            JxField(
-              i: 1,
-              c: 'v',
-              n: 'Version',
-              typeId: 300007,
-              typeName: 'Integer',
-            ),
-          ]),
-          cells: [3],
-        ),
+        cachedRow: const {'v': 3},
       );
 
-      for (final key in ['i', 'v', 'Version', '_removed_items']) {
+      for (final key in ['i', 'v', '_removed_items']) {
         expect(() => record.setField(key, 0), throwsArgumentError);
       }
       for (final key in ['i', 'v', '_removed_items']) {
@@ -162,12 +93,12 @@ void main() {
 
   group('RecordX section operations', () {
     test('tracks section row edits', () {
-      final invoice = SalesInvoiceFixture.createSampleInvoice();
       final record = RecordX(
         modelId: 500,
         recordId: 1,
         schemaVersion: 1,
-        cachedRow: invoice,
+        cachedSections: _cachedSections,
+        sectionIdentityCodes: const {'invoiceDetails': 'line_id'},
       );
 
       // Update a line item
@@ -187,12 +118,12 @@ void main() {
     });
 
     test('adds new section row', () {
-      final invoice = SalesInvoiceFixture.createSampleInvoice();
       final record = RecordX(
         modelId: 500,
         recordId: 1,
         schemaVersion: 1,
-        cachedRow: invoice,
+        cachedSections: _cachedSections,
+        sectionIdentityCodes: const {'invoiceDetails': 'line_id'},
       );
 
       // Add a new line item
@@ -210,12 +141,12 @@ void main() {
     });
 
     test('removes section row', () {
-      final invoice = SalesInvoiceFixture.createSampleInvoice();
       final record = RecordX(
         modelId: 500,
         recordId: 1,
         schemaVersion: 1,
-        cachedRow: invoice,
+        cachedSections: _cachedSections,
+        sectionIdentityCodes: const {'invoiceDetails': 'line_id'},
       );
 
       // Remove second line item
@@ -231,12 +162,12 @@ void main() {
     });
 
     test('remove first row then edit remaining row targets correct row', () {
-      final invoice = SalesInvoiceFixture.createSampleInvoice();
       final record = RecordX(
         modelId: 500,
         recordId: 1,
         schemaVersion: 1,
-        cachedRow: invoice,
+        cachedSections: _cachedSections,
+        sectionIdentityCodes: const {'invoiceDetails': 'line_id'},
       );
 
       // Remove first detail (line_id: 1, was at index 0)
@@ -267,12 +198,12 @@ void main() {
     });
 
     test('replaces entire section', () {
-      final invoice = SalesInvoiceFixture.createSampleInvoice();
       final record = RecordX(
         modelId: 500,
         recordId: 1,
         schemaVersion: 1,
-        cachedRow: invoice,
+        cachedSections: _cachedSections,
+        sectionIdentityCodes: const {'invoiceDetails': 'line_id'},
       );
 
       // Replace all line items
@@ -351,262 +282,11 @@ void main() {
       });
     });
   });
-
-  group('DbContext integration', () {
-    test('fetches invoice record', () async {
-      final invoice = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      expect(invoice, isNotNull);
-      expect(invoice['invoice_id'], equals(1));
-      expect(invoice['customer_name'], equals('Acme Corporation'));
-
-      // Verify composed structure
-      expect(invoice, isA<JxComposedRow>());
-      final composed = invoice as JxComposedRow;
-      expect(
-        composed.sections.keys,
-        containsAll(['invoiceInfo', 'invoiceDetails', 'payments']),
-      );
-    });
-
-    test('opens record for editing', () async {
-      final invoice = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      final editable = DbContext.instance.openForEdit(
-        invoice,
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      expect(editable.modelId, equals(500));
-      expect(editable.recordId, equals(1));
-      expect(editable.cachedRow, same(invoice));
-      expect(editable.isDirty, isFalse);
-    });
-
-    test('edits across sections save in one call', () async {
-      // Load invoice
-      final invoice = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      // Open for editing
-      final editable = DbContext.instance.openForEdit(
-        invoice,
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      // Edit header field
-      editable.setField('customer_name', 'Updated Corporation');
-      editable.setField('total_amount', '2000.00');
-
-      // Edit line item
-      editable.setSectionRow('invoiceDetails', 0, {
-        'line_id': 1,
-        'product_name': 'Premium Widget',
-        'quantity': 15,
-        'unit_price': '90.00',
-        'line_total': '1350.00',
-      });
-
-      // Add new payment
-      editable.addSectionRow('payments', {
-        'payment_id': 2,
-        'payment_date': 1737763200000,
-        'payment_method': 'Bank Transfer',
-        'amount': '750.00',
-      });
-
-      // Save all changes in one call
-      final saved = await DbContext.instance.saveChanges(editable);
-
-      // Verify saved changes
-      expect(saved['customer_name'], equals('Updated Corporation'));
-      expect(saved['total_amount'], equals('2000.00'));
-
-      // Verify section changes
-      final savedComposed = saved as JxComposedRow;
-      final details = savedComposed.getMany('invoiceDetails');
-      expect(details[0]['product_name'], equals('Premium Widget'));
-      expect(details[0]['quantity'], equals(15));
-
-      final payments = savedComposed.getMany('payments');
-      expect(payments.length, equals(2));
-      expect(payments[1]['payment_method'], equals('Bank Transfer'));
-    });
-
-    test('failed save leaves loaded invoice intact', () async {
-      // Load invoice
-      final invoice = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      final originalCustomer = invoice['customer_name'];
-      final originalAmount = invoice['total_amount'];
-
-      // Open for editing
-      final editable = DbContext.instance.openForEdit(
-        invoice,
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      // Make edits
-      editable.setField('customer_name', 'Failed Customer');
-      editable.setField('total_amount', '9999.99');
-
-      // Simulate failure
-      queryService.simulateFailure(true);
-
-      // Attempt save (should fail)
-      expect(() => DbContext.instance.saveChanges(editable), throwsException);
-
-      // Verify editable record still has edits (for retry)
-      expect(editable.isDirty, isTrue);
-      expect(editable.getField('customer_name'), equals('Failed Customer'));
-
-      // Verify cached invoice is unchanged
-      expect(invoice['customer_name'], equals(originalCustomer));
-      expect(invoice['total_amount'], equals(originalAmount));
-
-      // Verify cache retrieval shows original data
-      queryService.simulateFailure(false);
-      final reloaded = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-      expect(reloaded['customer_name'], equals(originalCustomer));
-    });
-
-    test('successful save returns the updated invoice', () async {
-      // Load invoice
-      final first = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      expect(first['customer_name'], equals('Acme Corporation'));
-
-      // Open for editing
-      final editable = DbContext.instance.openForEdit(
-        first,
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      // Edit and save
-      editable.setField('customer_name', 'Cache Updated Corp');
-      final saved = await DbContext.instance.saveChanges(editable);
-
-      // Verify save returned updated data
-      expect(saved['customer_name'], equals('Cache Updated Corp'));
-
-      // Verify backend storage was updated
-      final direct = queryService.getInvoiceDirect(1);
-      expect(direct, isNotNull);
-      expect(direct!['customer_name'], equals('Cache Updated Corp'));
-
-      // Fetch again - should get updated data from backend
-      final refetched = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-      expect(refetched['customer_name'], equals('Cache Updated Corp'));
-    });
-
-    test('omitted fields in save mean no change', () async {
-      final invoice = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      final originalNumber = invoice['invoice_number'];
-      final originalDate = invoice['invoice_date'];
-
-      final editable = DbContext.instance.openForEdit(
-        invoice,
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      // Only edit customer name
-      editable.setField('customer_name', 'Partial Update Corp');
-
-      final saved = await DbContext.instance.saveChanges(editable);
-
-      // Unchanged fields remain
-      expect(saved['invoice_number'], equals(originalNumber));
-      expect(saved['invoice_date'], equals(originalDate));
-      expect(saved['customer_name'], equals('Partial Update Corp'));
-    });
-
-    test('explicit null clears nullable field', () async {
-      final invoice = await DbContext.instance.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      final editable = DbContext.instance.openForEdit(
-        invoice,
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      );
-
-      // Set field to null
-      editable.setField('customer_name', null);
-
-      final saved = await DbContext.instance.saveChanges(editable);
-
-      expect(saved['customer_name'], isNull);
-    });
-  });
-
-  group('InMemoryQueryService', () {
-    test('returns sample invoice on get', () async {
-      final result = await queryService.executeQuery(5000, {'i': 1});
-
-      expect(result, isA<Map<String, dynamic>>());
-      expect(result['invoice_number'], equals('INV-2025-001'));
-      expect(result['customer_name'], equals('Acme Corporation'));
-    });
-
-    test('throws on unknown invoice ID', () {
-      expect(
-        () => queryService.executeQuery(5000, {'i': 999}),
-        throwsException,
-      );
-    });
-
-    test('throws on unknown query ID', () {
-      expect(() => queryService.executeQuery(9999, {'i': 1}), throwsException);
-    });
-
-    test('reset restores original fixture', () async {
-      // Modify the invoice
-      await queryService.executeQuery(5001, {
-        'i': 1,
-        'customer_name': 'Modified Corp',
-      });
-
-      // Verify modification
-      var result = await queryService.executeQuery(5000, {'i': 1});
-      expect(result['customer_name'], equals('Modified Corp'));
-
-      // Reset
-      queryService.reset();
-
-      // Verify original data restored
-      result = await queryService.executeQuery(5000, {'i': 1});
-      expect(result['customer_name'], equals('Acme Corporation'));
-    });
-  });
 }
+
+const _cachedSections = {
+  'invoiceDetails': [
+    {'line_id': 1, 'product_name': 'Widget Pro'},
+    {'line_id': 2, 'product_name': 'Gadget Deluxe'},
+  ],
+};

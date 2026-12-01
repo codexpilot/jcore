@@ -1,95 +1,43 @@
 import 'dart:async';
 
 import 'package:jcore/data.dart';
-import 'package:jcore/fixtures.dart';
 import 'package:test/test.dart';
 
 void main() {
-  final schema = JxSchema(const [
-    JxField(
-      i: 12,
-      c: 'number',
-      n: 'Invoice Number',
-      typeId: 10000,
-      typeName: 'String',
-    ),
-    JxField(
-      i: 42,
-      c: 'amount',
-      n: 'Total Amount',
-      typeId: 20000,
-      typeName: 'Numeric',
-    ),
-  ]);
-
   test(
-    'fetches and decodes one raw JX response using the ordered schema',
+    'decodes one transport response using the requested field schema',
     () async {
       final service = _TestJxService((queryId, params) async {
         expect(queryId, 70);
         expect(params, {'limit': 2});
         return const JxQueryResponse(
-          encoding: 1118,
-          body: '{"data":[["INV-001",9007199254740993.01],["INV-002",null]]}',
+          body:
+              '{"data":[[{"number":"INV-001","amount":"9007199254740993.0100"},'
+              '{"number":"INV-002","amount":null}]],"parents":[[]]}',
         );
       });
       final db = DbContext(queryService: service);
       final table = await db.fetchTable(
         queryId: 70,
-        schema: schema,
+        meta: _invoice,
         params: {'limit': 2},
       );
 
-      expect(table.schema, same(schema));
-      expect(table.rowCount, 2);
-      expect(table.byCode(0, 'number'), 'INV-001');
-      expect(table.byId(0, 42), Numeric('9007199254740993.01'));
-      expect(table.byName(1, 'Total Amount'), isNull);
+      expect(table.meta, same(_invoice));
+      expect(table.rowCount(0), 2);
+      expect(table.fieldByCode(0, 0, 'number'), 'INV-001');
+      expect(table.fieldById(0, 0, 42).toString(), '9007199254740993.0100');
+      expect(table.rowAt(0, 1), containsPair('amount', null));
       expect(service.calls, 1);
     },
   );
 
-  test('rejects tabular fetches without an ordered result schema', () async {
-    final service = _TestJxService(
-      (_, _) async => throw StateError('unexpected'),
-    );
+  test('keeps the declared schema in an empty result', () async {
+    final service = _TestJxService((_, _) async => _empty);
     final db = DbContext(queryService: service);
-    await expectLater(db.fetchTable(queryId: 70), throwsArgumentError);
-    expect(service.calls, 0);
-  });
-
-  test('uses the active schema for a flat query projection', () async {
-    final service = _TestJxService(
-      (_, _) async =>
-          const JxQueryResponse(encoding: 1018, body: '{"data":[]}'),
-    );
-    final db = DbContext(queryService: service);
-    final model = SalesInvoiceModels.salesInvoice;
-    db.activate(
-      models: [model],
-      types: [_testType], fields: [],
-      projections: {
-        70: JxResultProjection(modelId: model.i, version: '1', schema: schema),
-      },
-    );
-
-    final table = await db.fetchTable(queryId: 70);
-    expect(table.schema, same(schema));
-    expect(table.rowCount, 0);
-  });
-
-  test('rejects an active projection with composed sections', () async {
-    final service = _TestJxService(
-      (_, _) async => throw StateError('unexpected'),
-    );
-    final db = DbContext(queryService: service);
-    SalesInvoiceFixture.activate(db);
-
-    await expectLater(
-      db.fetchTable(queryId: SalesInvoiceFixture.fetchQueryId),
-      throwsArgumentError,
-    );
-    expect(service.calls, 0);
+    final table = await db.fetchTable(queryId: 70, meta: _invoice);
+    expect(table.meta, same(_invoice));
+    expect(table.rowCount(0), 0);
   });
 
   test(
@@ -98,33 +46,69 @@ void main() {
       final response = Completer<JxQueryResponse>();
       final service = _TestJxService((_, _) => response.future);
       final db = DbContext(queryService: service);
-      final pending = db.fetchTable(queryId: 70, schema: schema);
+      final pending = db.fetchTable(queryId: 70, meta: _invoice);
       final rejected = expectLater(pending, throwsStateError);
 
       db.clear();
-      response.complete(
-        const JxQueryResponse(encoding: 1018, body: '{"data":[]}'),
-      );
+      response.complete(_empty);
       await rejected;
     },
   );
 
-  test('retains the existing record service boundary', () async {
-    final db = DbContext(queryService: InMemoryQueryService());
-    SalesInvoiceFixture.activate(db);
-    await expectLater(
-      db.fetchTable(queryId: 70, schema: schema),
-      throwsStateError,
+  test('preserves child rows for their originating parents', () async {
+    const composed = Meta(
+      i: 1,
+      d: 0,
+      c: 'invoice',
+      n: 'Invoice',
+      mtx: 370000,
+      schema: [
+        _invoiceFields,
+        {20: MetaField(c: 'i', n: 'Line ID', dtxi: 3)},
+      ],
+    );
+    final service = _TestJxService((_, _) async {
+      return const JxQueryResponse(
+        body:
+            '{"data":[[{"number":"INV-001"},{"number":"INV-002"}],'
+            '[{"i":"9007199254740993"}]],"parents":[[],[1]]}',
+      );
+    });
+    final db = DbContext(queryService: service);
+    final table = await db.fetchTable(queryId: 70, meta: composed);
+    expect(
+      table.childRowIndices(
+        parentGroupIndex: 0,
+        parentRowIndex: 0,
+        childGroupIndex: 1,
+      ),
+      isEmpty,
     );
     expect(
-      (await db.fetchRecord(
-        modelId: SalesInvoiceModels.salesInvoiceId,
-        recordId: 1,
-      )).byCode('invoice_number'),
-      'INV-2025-001',
+      table.childRowIndices(
+        parentGroupIndex: 0,
+        parentRowIndex: 1,
+        childGroupIndex: 1,
+      ),
+      [0],
     );
+    expect(table.fieldByCode(1, 0, 'i'), BigInt.parse('9007199254740993'));
   });
 }
+
+const _invoiceFields = {
+  12: MetaField(c: 'number', n: 'Invoice Number', dtxi: 10000),
+  42: MetaField(c: 'amount', n: 'Total Amount', dtxi: 20000),
+};
+const _invoice = Meta(
+  i: 1,
+  d: 0,
+  c: 'invoice',
+  n: 'Invoice',
+  mtx: 310000,
+  schema: [_invoiceFields],
+);
+const _empty = JxQueryResponse(body: '{"data":[[]],"parents":[[]]}');
 
 class _TestJxService implements JxQueryService {
   _TestJxService(this.respond);

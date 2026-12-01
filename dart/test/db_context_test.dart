@@ -5,7 +5,16 @@ import 'package:jcore/metax.dart';
 import 'package:test/test.dart';
 
 // Standard TypeX for tests
-final _testType = TypeX(i: 300007, d: 0, e: 1, a: 1, n: 'Integer', tgi: 3, k: 7, c: 'integer');
+final _testType = TypeX(
+  i: 300007,
+  d: 0,
+  e: 1,
+  a: 1,
+  n: 'Integer',
+  tgi: 3,
+  k: 7,
+  c: 'integer',
+);
 
 void main() {
   group('DbContext', () {
@@ -39,7 +48,11 @@ void main() {
         c: 'id',
       );
 
-      DbContext.instance.activate(models: [model1], types: [_testType], fields: [field1]);
+      DbContext.instance.activate(
+        models: [model1],
+        types: [_testType],
+        fields: [field1],
+      );
 
       expect(DbContext.instance.models.byId(1), equals(model1));
       expect(DbContext.instance.fields.byModel(1).length, equals(1));
@@ -68,14 +81,11 @@ void main() {
         c: 'ORDER',
       );
 
-      final schema = JxSchema([
-        JxField(i: 1, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
-
       expect(
         () => DbContext.instance.activate(
           models: [model1, model2],
-          types: [_testType], fields: [],
+          types: [_testType],
+          fields: [],
         ),
         throwsArgumentError,
       );
@@ -103,23 +113,17 @@ void main() {
         c: 'CUST',
       );
 
-      final schema1 = JxSchema([
-        JxField(i: 1, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
-      final schema2 = JxSchema([
-        JxField(i: 2, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
-
       expect(
         () => DbContext.instance.activate(
           models: [model1, model2],
-          types: [_testType], fields: [],
+          types: [_testType],
+          fields: [],
         ),
         throwsArgumentError,
       );
     });
 
-    test('activate rejects missing schemas', () {
+    test('activate rejects missing model fields', () {
       final model1 = ModelX(
         i: 1,
         d: 0,
@@ -132,7 +136,11 @@ void main() {
       );
 
       expect(
-        () => DbContext.instance.activate(models: [model1], schemas: {}),
+        () => DbContext.instance.activate(
+          models: [model1],
+          types: [_testType],
+          fields: [],
+        ),
         throwsArgumentError,
       );
     });
@@ -148,15 +156,15 @@ void main() {
         f: 0,
         c: 'CUST',
       );
-      final schema = JxSchema([
-        JxField(i: 1, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
-
-      DbContext.instance.activate(models: [model], schemas: {1: schema});
+      DbContext.instance.activate(
+        models: [model],
+        types: [_testType],
+        fields: [_fieldFor(model.i)],
+      );
       DbContext.instance.clear();
 
       expect(DbContext.instance.models.byId(1), isNull);
-      expect(DbContext.instance.schemas.byModelId(1), isNull);
+      expect(DbContext.instance.fields.byModel(1), isEmpty);
     });
   });
 
@@ -168,23 +176,24 @@ void main() {
           _TestService((_, _) async => {'cost': '1.00'}),
         );
         final models = context.models;
-        final schemas = context.schemas;
+        final fields = context.fields;
         final row = await context.fetchRecord(modelId: 1, recordId: 51);
 
         expect(
           () => context.activate(
             models: [_testModel, _testModel],
-            types: [_testType], fields: [],
+            types: [_testType],
+            fields: [],
           ),
           throwsArgumentError,
         );
         expect(models.byId(1), same(_testModel));
-        expect(schemas.byModelId(1), same(_costSchema));
+        expect(fields.byModel(1).single.c, 'cost');
         expect(context.openForEdit(row, modelId: 1).recordId, 51);
 
         context.clear();
         expect(models.ids, isEmpty);
-        expect(schemas.ids, isEmpty);
+        expect(fields.byModel(1), isEmpty);
       },
     );
 
@@ -201,7 +210,7 @@ void main() {
       await expectLater(second.saveChanges(draft), throwsStateError);
       expect(secondService.calls, 0);
       expect(
-        (await second.fetchRecord(modelId: 1, recordId: 51)).byCode('cost'),
+        (await second.fetchRecord(modelId: 1, recordId: 51))['cost'],
         '2.00',
       );
     });
@@ -217,7 +226,7 @@ void main() {
       pending.complete({'cost': '1.00'});
       await rejected;
       expect(
-        (await context.fetchRecord(modelId: 1, recordId: 51)).byCode('cost'),
+        (await context.fetchRecord(modelId: 1, recordId: 51))['cost'],
         '2.00',
       );
     });
@@ -254,15 +263,15 @@ void main() {
       );
 
       final row = await context.fetchRecord(modelId: 1, recordId: 51);
-      expect(row.byName('Total Cost'), '9007199254740993.01');
+      expect(row['cost'], '9007199254740993.01');
       expect(
         () => context.openForEdit(row, modelId: 1, recordId: 52),
         throwsArgumentError,
       );
       final draft = context.openForEdit(row, modelId: 1);
-      draft.setField('Total Cost', null);
+      draft.setField('cost', null);
       final saved = await context.saveChanges(draft);
-      expect(saved.byCode('cost'), isNull);
+      expect(saved['cost'], isNull);
       expect(context.openForEdit(saved, modelId: 1).recordVersion, 9);
     });
 
@@ -300,46 +309,31 @@ void main() {
       },
     );
 
-    test('selects separate result projections for the same model', () async {
-      final service = _TestService(
-        (queryId, _) async =>
-            queryId == 1 ? {'cost': '1.00'} : {'name': 'Order'},
-      );
-      final context = DbContext(queryService: service);
-      _activateMetadata(
-        context,
-        projections: {
-          1: JxResultProjection(modelId: 1, version: 'v1', schema: _costSchema),
-          2: JxResultProjection(
-            modelId: 1,
-            version: 'v2',
-            schema: JxSchema(const [
-              JxField(
-                i: 2,
-                c: 'name',
-                n: 'Order Name',
-                typeId: 300011,
-                typeName: 'Text',
-              ),
-            ]),
-          ),
-        },
-      );
+    test(
+      'keeps values from separate queries distinct for the same model',
+      () async {
+        final service = _TestService(
+          (queryId, _) async =>
+              queryId == 1 ? {'cost': '1.00'} : {'name': 'Order'},
+        );
+        final context = DbContext(queryService: service);
+        _activateMetadata(context);
 
-      final cost = await context.fetchRecord(
-        modelId: 1,
-        recordId: 51,
-        queryId: 1,
-      );
-      final name = await context.fetchRecord(
-        modelId: 1,
-        recordId: 51,
-        queryId: 2,
-      );
-      expect(cost.byCode('cost'), '1.00');
-      expect(name.byCode('cost'), isNull);
-      expect(name.byName('Order Name'), 'Order');
-    });
+        final cost = await context.fetchRecord(
+          modelId: 1,
+          recordId: 51,
+          queryId: 1,
+        );
+        final name = await context.fetchRecord(
+          modelId: 1,
+          recordId: 51,
+          queryId: 2,
+        );
+        expect(cost['cost'], '1.00');
+        expect(name['cost'], isNull);
+        expect(name['name'], 'Order');
+      },
+    );
 
     test('binds a new draft and reads its server-assigned identity', () async {
       final service = _TestService((_, params) async {
@@ -372,11 +366,11 @@ void main() {
         f: 0,
         c: 'TEST',
       );
-      final schema = JxSchema([
-        JxField(i: 1, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
-
-      DbContext.instance.activate(models: [model], schemas: {123: schema});
+      DbContext.instance.activate(
+        models: [model],
+        types: [_testType],
+        fields: [_fieldFor(model.i)],
+      );
 
       expect(DbContext.instance.models.byId(123), equals(model));
       expect(DbContext.instance.models.byId(999), isNull);
@@ -393,11 +387,11 @@ void main() {
         f: 0,
         c: 'CUST',
       );
-      final schema = JxSchema([
-        JxField(i: 1, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
-
-      DbContext.instance.activate(models: [model], schemas: {123: schema});
+      DbContext.instance.activate(
+        models: [model],
+        types: [_testType],
+        fields: [_fieldFor(model.i)],
+      );
 
       expect(DbContext.instance.models.byName('Customer'), equals(model));
       expect(DbContext.instance.models.byName('Unknown'), isNull);
@@ -424,13 +418,10 @@ void main() {
         f: 0,
         c: 'CUST2',
       );
-      final schema = JxSchema([
-        JxField(i: 1, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
-
       DbContext.instance.activate(
         models: [model1, model2],
-        types: [_testType], fields: [],
+        types: [_testType],
+        fields: [_fieldFor(1), _fieldFor(2)],
       );
 
       expect(
@@ -450,11 +441,11 @@ void main() {
         f: 0,
         c: 'CUST',
       );
-      final schema = JxSchema([
-        JxField(i: 1, c: 'id', n: 'id', typeId: 300007, typeName: 'Integer'),
-      ]);
-
-      DbContext.instance.activate(models: [model], schemas: {123: schema});
+      DbContext.instance.activate(
+        models: [model],
+        types: [_testType],
+        fields: [_fieldFor(model.i)],
+      );
 
       expect(DbContext.instance.models.byCode('CUST'), equals(model));
       expect(DbContext.instance.models.byCode('UNKNOWN'), isNull);
@@ -527,28 +518,29 @@ void main() {
   });
 }
 
-final _costSchema = JxSchema(const [
-  JxField(
-    i: 1,
-    c: 'cost',
-    n: 'Total Cost',
-    typeId: 300013,
-    typeName: 'Numeric',
-  ),
-]);
+FieldX _fieldFor(int modelId) => FieldX(
+  i: modelId,
+  d: 0,
+  e: 1,
+  a: 1,
+  dxi: 1,
+  n: 'Total Cost',
+  f: 0,
+  mxi: modelId,
+  ctx: 0,
+  dt: _testType.i,
+  c: 'cost',
+);
 
-DbContext _activateContext(QueryService service) =>
-    DbContext(queryService: service)
-      ..activate(models: [_testModel], schemas: {1: _costSchema});
+DbContext _activateContext(QueryService service) => DbContext(
+  queryService: service,
+)..activate(models: [_testModel], types: [_testType], fields: [_fieldFor(1)]);
 
-void _activateMetadata(
-  DbContext context, {
-  Map<int, JxResultProjection> projections = const {},
-}) {
+void _activateMetadata(DbContext context) {
   context.activate(
     models: [_testModel],
-    types: [_testType], fields: [],
-    projections: projections,
+    types: [_testType],
+    fields: [_fieldFor(1)],
   );
 }
 

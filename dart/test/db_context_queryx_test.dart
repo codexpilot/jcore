@@ -4,7 +4,16 @@ import 'package:test/test.dart';
 
 // Standard TypeX definitions for tests
 final _testTypes = [
-  TypeX(i: 300001, d: 0, e: 1, a: 1, n: 'SMALLINT', tgi: 3, k: 1, c: 'smallint'),
+  TypeX(
+    i: 300001,
+    d: 0,
+    e: 1,
+    a: 1,
+    n: 'SMALLINT',
+    tgi: 3,
+    k: 1,
+    c: 'smallint',
+  ),
   TypeX(i: 300002, d: 0, e: 1, a: 1, n: 'INT', tgi: 3, k: 2, c: 'int'),
   TypeX(i: 300003, d: 0, e: 1, a: 1, n: 'INT64', tgi: 3, k: 3, c: 'int64'),
   TypeX(i: 300010, d: 0, e: 1, a: 1, n: 'TEXT', tgi: 3, k: 10, c: 'text'),
@@ -12,8 +21,32 @@ final _testTypes = [
 
 // Standard FieldX definitions for model 104 (ModelX)
 final _testFields104 = [
-  FieldX(i: 400001, d: 0, e: 1, a: 1, dxi: 1, n: 'id', f: 0, mxi: 104, ctx: 0, dt: 300003, c: 'i'),
-  FieldX(i: 400006, d: 0, e: 1, a: 1, dxi: 1, n: 'name', f: 0, mxi: 104, ctx: 0, dt: 300010, c: 'n'),
+  FieldX(
+    i: 400001,
+    d: 0,
+    e: 1,
+    a: 1,
+    dxi: 1,
+    n: 'id',
+    f: 0,
+    mxi: 104,
+    ctx: 0,
+    dt: 300003,
+    c: 'i',
+  ),
+  FieldX(
+    i: 400006,
+    d: 0,
+    e: 1,
+    a: 1,
+    dxi: 1,
+    n: 'name',
+    f: 0,
+    mxi: 104,
+    ctx: 0,
+    dt: 300010,
+    c: 'n',
+  ),
 ];
 
 void main() {
@@ -79,7 +112,17 @@ void main() {
 
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -105,10 +148,20 @@ void main() {
       expect(
         () => context.activate(
           models: [
-            ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+            ModelX(
+              i: 104,
+              d: 0,
+              e: 1,
+              a: 1,
+              dxi: 1,
+              n: 'ModelX',
+              c: 'modelx',
+              mtx: 300004,
+              f: 0,
+            ),
           ],
           types: _testTypes,
-        fields: _testFields104,
+          fields: _testFields104,
           queries: [],
           params: [
             ParamX(
@@ -136,7 +189,17 @@ void main() {
 
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -155,16 +218,23 @@ void main() {
           ),
         ],
         params: [
-          ParamX(i: 1, d: 0, e: 1, a: 1, dxi: 1, f: 0, qxi: 207, n: 'Valid', c: 'valid', dt: 2),
+          ParamX(
+            i: 1,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            f: 0,
+            qxi: 207,
+            n: 'Valid',
+            c: 'valid',
+            dt: 2,
+          ),
         ],
       );
 
       await expectLater(
-        context.executeQuery(
-          queryId: 207,
-          op: {'unknown': 123},
-          cache: false,
-        ),
+        context.executeQuery(queryId: 207, op: {'unknown': 123}, cache: false),
         throwsA(isA<ArgumentError>()),
       );
     });
@@ -176,7 +246,17 @@ void main() {
 
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -224,7 +304,17 @@ void main() {
 
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -246,7 +336,11 @@ void main() {
 
       // GET should have List data
       await expectLater(
-        context.executeQuery(queryId: 207, data: {'invalid': 'map'}, cache: false),
+        context.executeQuery(
+          queryId: 207,
+          data: {'invalid': 'map'},
+          cache: false,
+        ),
         throwsA(isA<ArgumentError>()),
       );
     });
@@ -258,7 +352,17 @@ void main() {
 
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -297,7 +401,17 @@ void main() {
       final context = DbContext();
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -340,7 +454,17 @@ void main() {
       final context = DbContext();
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -383,7 +507,17 @@ void main() {
       final context = DbContext();
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -403,10 +537,7 @@ void main() {
         ],
       );
 
-      expect(
-        () => context.getModelListQuery(104),
-        throwsA(isA<StateError>()),
-      );
+      expect(() => context.getModelListQuery(104), throwsA(isA<StateError>()));
     });
 
     test('bindModel delivers current cached table immediately', () async {
@@ -414,14 +545,19 @@ void main() {
       final service = _TestJxQueryService();
       context.setQueryService(service);
 
-      final schema = JxSchema([
-        JxField(i: 400001, c: 'i', n: 'id', typeId: 300003, typeName: 'INT64'),
-        JxField(i: 400006, c: 'n', n: 'name', typeId: 300010, typeName: 'TEXT'),
-      ]);
-
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -466,14 +602,19 @@ void main() {
       final service = _TestJxQueryService();
       context.setQueryService(service);
 
-      final schema = JxSchema([
-        JxField(i: 400001, c: 'i', n: 'id', typeId: 300003, typeName: 'INT64'),
-        JxField(i: 400006, c: 'n', n: 'name', typeId: 300010, typeName: 'TEXT'),
-      ]);
-
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -516,13 +657,19 @@ void main() {
       final service = _TestJxQueryService();
       context.setQueryService(service);
 
-      final schema = JxSchema([
-        JxField(i: 400001, c: 'i', n: 'id', typeId: 300003, typeName: 'INT64'),
-      ]);
-
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -567,13 +714,19 @@ void main() {
       final service = _TestJxQueryService();
       context.setQueryService(service);
 
-      final schema = JxSchema([
-        JxField(i: 400001, c: 'i', n: 'id', typeId: 300003, typeName: 'INT64'),
-      ]);
-
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -626,14 +779,19 @@ void main() {
       final service = _TestJxQueryServiceWithDelay(() => executeCallCount++);
       context.setQueryService(service);
 
-      final schema = JxSchema([
-        JxField(i: 400001, c: 'i', n: 'id', typeId: 300003, typeName: 'INT64'),
-        JxField(i: 400006, c: 'n', n: 'name', typeId: 300010, typeName: 'TEXT'),
-      ]);
-
       context.activate(
         models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
+          ModelX(
+            i: 104,
+            d: 0,
+            e: 1,
+            a: 1,
+            dxi: 1,
+            n: 'ModelX',
+            c: 'modelx',
+            mtx: 300004,
+            f: 0,
+          ),
         ],
         types: _testTypes,
         fields: _testFields104,
@@ -654,8 +812,16 @@ void main() {
       );
 
       // Start two concurrent requests with identical parameters
-      final future1 = context.executeQuery(queryId: 207, op: {}, data: const []);
-      final future2 = context.executeQuery(queryId: 207, op: {}, data: const []);
+      final future1 = context.executeQuery(
+        queryId: 207,
+        op: {},
+        data: const [],
+      );
+      final future2 = context.executeQuery(
+        queryId: 207,
+        op: {},
+        data: const [],
+      );
 
       // Both should complete
       final result1 = await future1;
@@ -669,62 +835,104 @@ void main() {
       expect(result2, isA<JxTable>());
     });
 
-    test('executeQuery allows different requests concurrently', () async {
-      final context = DbContext();
-      var executeCallCount = 0;
-      final service = _TestJxQueryServiceWithDelay(() => executeCallCount++);
-      context.setQueryService(service);
+    test(
+      'executeQuery allows different models to refresh concurrently',
+      () async {
+        final context = DbContext();
+        var executeCallCount = 0;
+        final service = _TestJxQueryServiceWithDelay(() => executeCallCount++);
+        context.setQueryService(service);
 
-      final schema = JxSchema([
-        JxField(i: 400001, c: 'i', n: 'id', typeId: 300003, typeName: 'INT64'),
-        JxField(i: 400006, c: 'n', n: 'name', typeId: 300010, typeName: 'TEXT'),
-      ]);
+        context.activate(
+          models: [
+            ModelX(
+              i: 104,
+              d: 0,
+              e: 1,
+              a: 1,
+              dxi: 1,
+              n: 'ModelX',
+              c: 'modelx',
+              mtx: 300004,
+              f: 0,
+            ),
+            ModelX(
+              i: 105,
+              d: 0,
+              e: 1,
+              a: 1,
+              dxi: 1,
+              n: 'FieldX',
+              c: 'fieldx',
+              mtx: 300004,
+              f: 0,
+            ),
+          ],
+          types: _testTypes,
+          fields: [
+            ..._testFields104,
+            FieldX(
+              i: 400007,
+              d: 0,
+              e: 1,
+              a: 1,
+              dxi: 1,
+              n: 'id',
+              f: 0,
+              mxi: 105,
+              ctx: 0,
+              dt: 300003,
+              c: 'i',
+            ),
+          ],
+          queries: [
+            QueryX(
+              i: 207,
+              d: 0,
+              e: 1,
+              a: 1,
+              dxi: 1,
+              n: 'Get ModelX',
+              f: 0,
+              c: 'getmodelx',
+              modelId: 104,
+              qtx: 520000,
+            ),
+            QueryX(
+              i: 208,
+              d: 0,
+              e: 1,
+              a: 1,
+              dxi: 1,
+              n: 'Get ModelX Alternative',
+              f: 0,
+              c: 'getmodelx2',
+              modelId: 105,
+              qtx: 520000,
+            ),
+          ],
+        );
 
-      context.activate(
-        models: [
-          ModelX(i: 104, d: 0, e: 1, a: 1, dxi: 1, n: 'ModelX', c: 'modelx', mtx: 300004, f: 0),
-        ],
-        types: _testTypes,
-        fields: _testFields104,
-        queries: [
-          QueryX(
-            i: 207,
-            d: 0,
-            e: 1,
-            a: 1,
-            dxi: 1,
-            n: 'Get ModelX',
-            f: 0,
-            c: 'getmodelx',
-            modelId: 104,
-            qtx: 520000,
-          ),
-          QueryX(
-            i: 208,
-            d: 0,
-            e: 1,
-            a: 1,
-            dxi: 1,
-            n: 'Get ModelX Alternative',
-            f: 0,
-            c: 'getmodelx2',
-            modelId: 104,
-            qtx: 520000,
-          ),
-        ],
-      );
+        // Start two concurrent requests with DIFFERENT queryIds
+        final future1 = context.executeQuery(
+          queryId: 207,
+          op: {},
+          data: const [],
+        );
+        final future2 = context.executeQuery(
+          queryId: 208,
+          op: {},
+          data: const [],
+        );
 
-      // Start two concurrent requests with DIFFERENT queryIds
-      final future1 = context.executeQuery(queryId: 207, op: {}, data: const []);
-      final future2 = context.executeQuery(queryId: 208, op: {}, data: const []);
+        // Both should complete
+        await future1;
+        await future2;
 
-      // Both should complete
-      await future1;
-      await future2;
-
-      // Service should be called twice (different queryIds)
-      expect(executeCallCount, equals(2));
-    });
+        // Service should be called twice (different queryIds)
+        expect(executeCallCount, equals(2));
+      },
+    );
   });
 }
 
@@ -741,10 +949,7 @@ class _TestJxQueryService implements JxQueryService {
     int queryId,
     Map<String, dynamic> params,
   ) async {
-    return JxQueryResponse(
-      body: '{"data":[]}',
-      encoding: 1018,
-    );
+    return JxQueryResponse(body: '{"data":[[]],"parents":[[]]}');
   }
 }
 
@@ -761,9 +966,6 @@ class _TestJxQueryServiceWithDelay implements JxQueryService {
     onExecute();
     // Add a small delay to ensure concurrent requests overlap
     await Future.delayed(Duration(milliseconds: 10));
-    return JxQueryResponse(
-      body: '{"data":[]}',
-      encoding: 1018,
-    );
+    return JxQueryResponse(body: '{"data":[[]],"parents":[[]]}');
   }
 }

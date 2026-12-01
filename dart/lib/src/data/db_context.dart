@@ -3,10 +3,9 @@ library;
 
 import 'package:jcore/metax.dart';
 
-import 'composed_row_decoder.dart';
-import 'jx_row.dart';
-import 'jx_schema.dart';
+import '../codec/jx_codec.dart';
 import 'jx_table.dart';
+import 'meta.dart';
 import 'query_service.dart';
 import 'record_x.dart';
 
@@ -29,7 +28,6 @@ class DbContext {
   static final _draftScopes = Expando<Object>();
 
   QueryTransport? _queryService;
-  Map<int, JxResultProjection> _projections = {};
   Map<int, _CachedTable> _modelTables = {};
   Map<int, Map<String, _Binding>> _modelBindings = {};
   Map<String, Future<dynamic>> _inflightRequests = {};
@@ -43,59 +41,53 @@ class DbContext {
     _scope = Object();
   }
 
-  /// Fetch a flat JX result as one schema and a matrix of positional rows.
+  /// Fetch a grouped JX result with metadata.
   ///
-  /// An active query projection supplies its schema. For a tabular query
-  /// without a registered projection, pass its exact ordered [schema].
-  /// The caller holds the returned table for as long as it needs the result.
+  /// Pass the [meta] with model and field schemas. The caller holds the
+  /// returned table for as long as it needs the result.
   Future<JxTable> fetchTable({
     required int queryId,
-    JxSchema? schema,
+    required Meta meta,
     Map<String, dynamic> params = const {},
-    String? timezone,
   }) async {
     final service = _requireService<JxQueryService>(
       'Fetching a JX table requires a JxQueryService.',
     );
     final scope = _scope;
-    final projection = _projections[queryId];
-    if (projection != null && projection.sections.isNotEmpty) {
-      throw ArgumentError('Query $queryId has a composed result.');
-    }
-    final resultSchema = projection?.schema ?? schema;
-    if (resultSchema == null) {
-      throw ArgumentError(
-        'An ordered result schema is required for query $queryId.',
-      );
-    }
     final response = await service.executeJxQuery(queryId, params);
     _requireScope(scope);
     return JxTable.fromJson(
       body: response.body,
-      encoding: response.encoding,
-      schema: resultSchema,
-      timezone: timezone,
+      meta: meta,
     );
   }
 
-  /// Fetch a record using the active projection for the effective query.
-  Future<JxRow> fetchRecord({
+  /// Fetch a record as a map using the query for the model.
+  ///
+  /// Returns the record data as `Map<String, dynamic>`.
+  Future<Map<String, dynamic>> fetchRecord({
     required int modelId,
-    required int recordId,
+    required dynamic recordId,
     int queryId = 5000,
   }) => _queryRecord(queryId, modelId, recordId);
 
   /// Open a row for editing in this scope.
   ///
   /// A row returned by this context carries its record identity and version.
-  RecordX openForEdit(JxRow row, {required int modelId, int? recordId}) {
+  RecordX openForEdit(
+    Map<String, dynamic> row, {
+    required int modelId,
+    dynamic recordId,
+    Map<String, List<Map<String, dynamic>>> cachedSections = const {},
+  }) {
     final origin = _checkRow(row, modelId, recordId);
     final draft = RecordX(
       modelId: modelId,
       recordId: recordId ?? origin?.recordId,
       schemaVersion: 1,
-      recordVersion: origin?.recordVersion ?? _recordVersion(row.byCode('v')),
+      recordVersion: origin?.recordVersion ?? JxCodec.recordVersion(row['v']),
       cachedRow: row,
+      cachedSections: cachedSections,
       sectionIdentityCodes: origin?.sectionIdentityCodes ?? const {},
     );
     _draftScopes[draft] = _scope;
@@ -104,11 +96,10 @@ class DbContext {
 
   /// Open an insert draft bound to this scope.
   RecordX openForCreate({required int modelId, int queryId = 5001}) {
-    final projection = _recordProjection(modelId, queryId);
     final draft = RecordX(
       modelId: modelId,
       schemaVersion: 1,
-      sectionIdentityCodes: projection?.sectionIdentityCodes ?? const {},
+      sectionIdentityCodes: const {},
     );
     _draftScopes[draft] = _scope;
     return draft;
@@ -118,7 +109,7 @@ class DbContext {
   ///
   /// A standalone draft becomes bound to the context on its first save. For an
   /// app-created draft, use [openForEdit] or [openForCreate] to bind it earlier.
-  Future<JxRow> saveChanges(RecordX record, {int queryId = 5001}) async =>
+  Future<Map<String, dynamic>> saveChanges(RecordX record, {int queryId = 5001}) async =>
       _queryRecord(queryId, record.modelId, record.recordId, draft: record);
 
   /// Bind a UI instance to a model's cached table.
@@ -155,7 +146,7 @@ class DbContext {
           queryId: cached.queryId,
           requestTime: cached.fetchRequestTime,
           responseTime: cached.fetchResponseTime,
-          rowCount: cached.table.rowCount,
+          rowCount: cached.table.rowCount(0),
           reason: 'uiId="$uiId" delivered cached table',
         );
       } catch (e) {
@@ -202,7 +193,7 @@ class DbContext {
         queryId: cached.queryId,
         requestTime: cached.fetchRequestTime,
         responseTime: cached.fetchResponseTime,
-        rowCount: cached.table.rowCount,
+        rowCount: cached.table.rowCount(0),
         reason: 'age=${age}ms',
       );
     } else {
@@ -215,14 +206,17 @@ class DbContext {
     return cached?.table;
   }
 
-  /// Generate JxSchema on-the-fly from FieldX metadata for a model.
+  /// Generate Meta on-the-fly from FieldX metadata for a model.
   ///
-  /// Returns null if model has no fields or if type information is incomplete.
-  JxSchema? _schemaByModelId(int modelId) {
+  /// Returns null if model not found or has no fields.
+  Meta? _schemaByModelId(int modelId) {
+    final model = models.byId(modelId);
+    if (model == null) return null;
+
     final fieldsList = fields.byModel(modelId);
     if (fieldsList.isEmpty) return null;
 
-    final jxFields = <JxField>[];
+    final fieldMap = <int, MetaField>{};
     for (final field in fieldsList) {
       final type = types.byId(field.dt);
       if (type == null) {
@@ -231,17 +225,23 @@ class DbContext {
         );
       }
 
-      jxFields.add(JxField(
-        i: field.i,
+      fieldMap[field.i] = MetaField(
         c: field.c,
         n: field.n,
-        typeId: field.dt,
-        typeCode: type.c,
-        typeName: type.n,
-      ));
+        dtxi: field.dt,
+        fk: false, // TODO: Determine from field metadata when available
+      );
     }
 
-    return jxFields.isEmpty ? null : JxSchema(jxFields);
+    return Meta(
+      i: model.i,
+      d: model.d,
+      c: model.c,
+      n: model.n,
+      mtx: model.mtx,
+      txis: const [], // TODO: Link TableX IDs when available
+      schema: [fieldMap], // Single group for flat model
+    );
   }
 
   /// Find the designated list query for a model.
@@ -355,7 +355,7 @@ class DbContext {
     final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
 
     // Build and encode request
-    final request = _encodeRequest(op, data, queryParams);
+    final request = JxCodec.encodeRequest(op, data, queryParams);
 
     final scope = _scope;
     final requestScope = _revision;
@@ -377,16 +377,14 @@ class DbContext {
 
         _requireScope(scope);
 
-        final projection = _projections[queryId];
-        final schema = projection?.schema ?? _schemaByModelId(query.modelId!);
-        if (schema == null) {
+        final meta = _schemaByModelId(query.modelId!);
+        if (meta == null) {
           throw StateError('No schema available for model ${query.modelId}');
         }
 
         final table = JxTable.fromJson(
           body: response.body,
-          encoding: response.encoding,
-          schema: schema,
+          meta: meta,
         );
 
         _logCacheOperation(
@@ -396,7 +394,7 @@ class DbContext {
           requestTime: fetchRequestTime,
           responseTime: fetchResponseTime,
           duration: fetchResponseTime - fetchRequestTime,
-          rowCount: table.rowCount,
+          rowCount: table.rowCount(0),
           revision: requestScope,
         );
 
@@ -479,7 +477,7 @@ class DbContext {
       requestTime: fetchRequestTime,
       responseTime: fetchResponseTime,
       revision: revision,
-      rowCount: table.rowCount,
+      rowCount: table.rowCount(0),
       previousRevision: cached?.revision,
     );
 
@@ -555,43 +553,6 @@ class DbContext {
     return notifiedCount;
   }
 
-  Map<String, dynamic> _encodeRequest(
-    Map<String, dynamic> op,
-    dynamic data,
-    List<ParamX> params,
-  ) {
-    return <String, dynamic>{
-      if (op.isNotEmpty) 'op': _buildOpArray(op, params),
-      'data': _encodeData(data),
-    };
-  }
-
-  List<Map<String, dynamic>> _buildOpArray(
-    Map<String, dynamic> op,
-    List<ParamX> params,
-  ) {
-    return op.entries.map((e) => {e.key: e.value}).toList();
-  }
-
-  dynamic _encodeData(dynamic data) {
-    if (data is List) {
-      return data.map(_encodeValue).toList();
-    } else if (data is Map) {
-      return data.map((k, v) => MapEntry(k, _encodeValue(v)));
-    }
-    return data;
-  }
-
-  dynamic _encodeValue(dynamic value) {
-    // Encode BigInt as exact integer (not string)
-    if (value is BigInt) {
-      return value;
-    }
-    // Keep other values as-is
-    // Full implementation would handle Numeric with scale preservation
-    return value;
-  }
-
   void _validateParams(Map<String, dynamic> op, List<ParamX> params) {
     // Check for unknown parameters
     final validCodes = {for (final p in params) p.c};
@@ -625,10 +586,10 @@ class DbContext {
     }
   }
 
-  Future<JxRow> _queryRecord(
+  Future<Map<String, dynamic>> _queryRecord(
     int queryId,
     int modelId,
-    int? recordId, {
+    dynamic recordId, {
     RecordX? draft,
   }) async {
     final service = _requireService<QueryService>(
@@ -636,7 +597,6 @@ class DbContext {
     );
     final scope = _scope;
     if (draft != null) _checkDraft(draft);
-    final projection = _recordProjection(modelId, queryId);
     if (draft != null) _draftScopes[draft] = scope;
 
     final result = await service.executeQuery(
@@ -646,7 +606,6 @@ class DbContext {
     _requireScope(scope);
     return _decodeResult(
       result,
-      projection,
       modelId,
       draft != null && recordId == 0 ? null : recordId,
     );
@@ -684,7 +643,7 @@ class DbContext {
     }
   }
 
-  _RecordOrigin? _checkRow(JxRow row, int modelId, int? recordId) {
+  _RecordOrigin? _checkRow(Map<String, dynamic> row, int modelId, dynamic recordId) {
     final origin = _rowOrigins[row];
     if (origin != null) {
       _requireScope(origin.scope);
@@ -698,67 +657,43 @@ class DbContext {
     return origin;
   }
 
-  JxResultProjection? _recordProjection(int modelId, int queryId) {
-    final model = models.byId(modelId);
-    if (model == null) throw ArgumentError('Model not found: $modelId');
-
-    final projection = _projections[queryId];
-    if (projection == null && model.isComposed) {
-      throw StateError('No result projection registered for query $queryId.');
-    }
-    if (projection != null && projection.modelId != modelId) {
-      throw ArgumentError(
-        'Result projection for query $queryId belongs to model '
-        '${projection.modelId}, not $modelId.',
-      );
-    }
-    return projection;
-  }
-
-  JxRow _decodeResult(
+  Map<String, dynamic> _decodeResult(
     Object? result,
-    JxResultProjection? projection,
     int modelId,
-    int? recordId,
+    dynamic recordId,
   ) {
-    // Activation requires a fallback schema for every active model.
-    final row =
-        projection?.decode(result) ??
-        decodeRecord(result, _schemaByModelId(modelId)!);
-    final data = result as Map<String, Object?>;
+    final data = result as Map<String, dynamic>;
     final resultId = data['i'];
-    if (resultId is int && resultId > 0) {
+
+    // Validate and update recordId from result
+    if (resultId != null) {
       if (recordId != null && recordId != resultId) {
         throw FormatException('Expected record $recordId, got $resultId.');
       }
       recordId = resultId;
     }
-    _rowOrigins[row] = (
+
+    // Store origin metadata for this row
+    _rowOrigins[data] = (
       scope: _scope,
       modelId: modelId,
       recordId: recordId,
-      recordVersion: _recordVersion(data['v']),
-      sectionIdentityCodes: projection?.sectionIdentityCodes ?? const {},
+      recordVersion: JxCodec.recordVersion(data['v']),
+      sectionIdentityCodes: const {},
     );
-    return row;
-  }
 
-  static int? _recordVersion(Object? value) {
-    if (value == null) return null;
-    if (value is int && value >= 0) return value;
-    throw FormatException('Invalid record version: $value.');
+    return data;
   }
 
   /// Replace the registries and invalidate rows and drafts from prior metadata.
   ///
   /// Model codes and IDs must be unique. Display names may repeat; lookup by
-  /// an ambiguous name throws. Projections are keyed by effective query ID.
+  /// an ambiguous name throws.
   /// Query and parameter definitions are validated and registered.
   void activate({
     required List<ModelX> models,
     required List<TypeX> types,
     required List<FieldX> fields,
-    Map<int, JxResultProjection> projections = const {},
     List<QueryX> queries = const [],
     List<ParamX> params = const [],
   }) {
@@ -792,14 +727,6 @@ class DbContext {
       }
     }
 
-    for (final entry in projections.entries) {
-      if (!byId.containsKey(entry.value.modelId)) {
-        throw ArgumentError(
-          'Query ${entry.key} projects inactive model ${entry.value.modelId}.',
-        );
-      }
-    }
-
     // Validate queries
     final queryIds = <int>{};
     for (final query in queries) {
@@ -822,7 +749,6 @@ class DbContext {
     this.fields._activate(fields);
     this.queries._activate(queries);
     this.params._activate(params);
-    _projections = Map.of(projections);
     _modelTables = {};
     _modelBindings = {};
     _revision = 0;
@@ -840,7 +766,6 @@ class DbContext {
     fields._clear();
     queries._clear();
     params._clear();
-    _projections = {};
     _modelTables = {};
     _modelBindings = {};
     _inflightRequests = {};
@@ -857,7 +782,7 @@ class DbContext {
 typedef _RecordOrigin = ({
   Object scope,
   int modelId,
-  int? recordId,
+  dynamic recordId,
   int? recordVersion,
   Map<String, String> sectionIdentityCodes,
 });

@@ -6,8 +6,6 @@
 /// leaves the cached row untouched.
 library;
 
-import 'jx_row.dart';
-
 /// Editable record representation for MJUX.
 ///
 /// Usage:
@@ -47,8 +45,9 @@ class RecordX {
   /// Model ID this record belongs to
   final int modelId;
 
-  /// Record ID (null for new records)
-  final int? recordId;
+  /// Record ID (null for new records). Supports int, String, or other types
+  /// for exact large IDs on Flutter Web and custom ID formats.
+  final dynamic recordId;
 
   /// Version of the schema used by this draft.
   final int schemaVersion;
@@ -56,8 +55,11 @@ class RecordX {
   /// Version of the persisted record for optimistic concurrency.
   final int? recordVersion;
 
-  /// Original cached row (immutable)
-  final JxRow? _cachedRow;
+  /// Original cached root row (immutable map), or null for new records.
+  final Map<String, dynamic>? _cachedRow;
+
+  /// Original cached section rows, keyed by section key.
+  final Map<String, List<Map<String, dynamic>>> _cachedSections;
 
   /// Wire ID code for each section that declares one.
   final Map<String, String> _sectionIdentityCodes;
@@ -77,41 +79,30 @@ class RecordX {
     required this.schemaVersion,
     this.recordVersion,
     this._cachedRow,
+    Map<String, List<Map<String, dynamic>>> cachedSections = const {},
     Map<String, String> sectionIdentityCodes = const {},
-  }) : _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
+  })  : _cachedSections = Map.unmodifiable(cachedSections),
+        _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
 
   /// Check if record has unsaved changes
   bool get isDirty => _isDirty;
 
-  /// Get a field by its wire code or unambiguous display name.
-  dynamic getField(String fieldName) {
+  /// Get a field by its wire code.
+  dynamic getField(String fieldCode) {
+    if (_fieldEdits.containsKey(fieldCode)) {
+      return _fieldEdits[fieldCode];
+    }
     final row = _cachedRow;
-    final index = _fieldIndex(fieldName);
-    final code = index == null ? fieldName : row!.schema.fields[index].c;
-    if (_fieldEdits.containsKey(code)) {
-      return _fieldEdits[code];
-    }
     if (row == null) return null;
-    if (index == null) {
-      throw ArgumentError.value(fieldName, 'fieldName', 'Unknown field');
-    }
-    return row.getAt(index);
+    return row[fieldCode];
   }
 
-  /// Set a field by its wire code or unambiguous display name.
+  /// Set a field by its wire code.
   /// An explicit null clears a nullable field.
-  void setField(String fieldName, dynamic value) {
-    _validateEditKey(fieldName);
-    final index = _fieldIndex(fieldName);
-    final code = index == null ? fieldName : _cachedRow!.schema.fields[index].c;
-    if (code != fieldName) _validateEditKey(code);
-    _fieldEdits[code] = value;
+  void setField(String fieldCode, dynamic value) {
+    _validateEditKey(fieldCode);
+    _fieldEdits[fieldCode] = value;
     _isDirty = true;
-  }
-
-  int? _fieldIndex(String key) {
-    final schema = _cachedRow?.schema;
-    return schema?.indexByCode(key) ?? schema?.indexByName(key);
   }
 
   /// Get section rows (returns edited rows if changed, otherwise cached rows)
@@ -120,17 +111,7 @@ class RecordX {
     if (edit != null) {
       return edit.getRows();
     }
-
-    // Return cached rows if no edits
-    if (_cachedRow is JxComposedRow) {
-      final section = _cachedRow.sections[sectionKey];
-      if (section is JxOneSection) {
-        return section.row != null ? [section.row!.toMap()] : [];
-      } else if (section is JxManySection) {
-        return section.rows.map((r) => r.toMap()).toList();
-      }
-    }
-    return [];
+    return _cachedSections[sectionKey] ?? [];
   }
 
   /// Set entire section rows (replaces all rows)
@@ -228,8 +209,8 @@ class RecordX {
     return json;
   }
 
-  /// Get the original cached row (immutable)
-  JxRow? get cachedRow => _cachedRow;
+  /// Get the original cached root row (immutable)
+  Map<String, dynamic>? get cachedRow => _cachedRow;
 
   /// Reset all edits (clear dirty state)
   void reset() {
