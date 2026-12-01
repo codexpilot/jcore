@@ -180,7 +180,9 @@ This enables a single ViewModel to work with customer, sales_order, or any other
 ## Verification
 
 ```bash
-cd dart
-dart test
-dart analyze --fatal-infos
+./verify_jcore.sh
 ```
+
+The script runs the Dart analyzer and the test suite in
+[`dart/test/jcore_test.dart`](dart/test/jcore_test.dart). Each successful check
+prints one line. Failed checks print their command output.

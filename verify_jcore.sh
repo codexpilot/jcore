@@ -1,24 +1,23 @@
 #!/bin/bash
-set -e
+set -eu
 
-echo "=== JCore RecordX Verification ==="
-echo ""
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+log_file=$(mktemp "${TMPDIR:-/tmp}/jcore-verify.XXXXXX")
+trap 'rm -f -- "$log_file"' EXIT
 
-cd /Users/Shared/dev/git/jcore/dart
+failed=0
+run_check() {
+  if "$@" >"$log_file" 2>&1; then
+    printf 'PASS %s\n' "$*"
+  else
+    printf 'FAIL %s\n' "$*" >&2
+    cat "$log_file" >&2
+    failed=1
+  fi
+}
 
-echo "1. Running dart analyze --fatal-infos..."
-dart analyze --fatal-infos
-echo "✓ Analysis passed"
-echo ""
+cd -- "$repo_root/dart"
+run_check dart test --reporter failures-only
+run_check dart analyze --fatal-infos
 
-echo "2. Running all tests..."
-dart test
-echo "✓ Tests passed"
-echo ""
-
-echo "3. Running specific remove-then-edit test..."
-dart test test/record_x_test.dart -n "remove first row then edit"
-echo "✓ Remove-then-edit scenario passed"
-echo ""
-
-echo "=== JCore verification complete ==="
+exit "$failed"
