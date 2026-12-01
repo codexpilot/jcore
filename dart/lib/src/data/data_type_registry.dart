@@ -22,56 +22,30 @@
 /// and align with the AIX database catalog (cox.datatypex).
 library;
 
-/// Integer IDs for the DataTypeX catalog.
-abstract final class DataType {
-  static const int boolean = 0;
-  static const int smallint = 1;
-  static const int int16 = smallint;
-  static const int int32 = 2;
-  static const int int64 = 3;
-  static const int datetime = 4;
-  static const int time = 5;
-  static const int uuid = 6;
-  static const int jsonb = 7;
-  static const int binary = 8;
-  static const int numeric = 20000;
-  static const int text = 10000;
-
-  /// All base IDs in catalog order.
-  static List<int> get values => DataTypeRegistry.types;
-
-  /// Returns [id] if it identifies a base type.
-  static int? fromId(int id) => DataTypeRegistry.fromId(id);
-
-  /// Looks up a base ID by catalog name, including the INT16 alias.
-  static int? fromName(String name) => DataTypeRegistry.fromName(name);
-
-  /// Looks up a base ID by PostgreSQL type name.
-  static int? fromPostgresType(String name) =>
-      DataTypeRegistry.fromPostgresType(name);
-}
-
 /// Lookup, encoding, decoding, and validation for the current catalog.
 abstract final class DataTypeRegistry {
   /// First assigned registry ID (base types start at 0).
-  static const int firstId = DataType.boolean;
+  static const int firstId = 0;
 
   /// Last assigned base type ID before the TEXT and NUMERIC ranges.
-  static const int lastId = DataType.binary;
+  static const int lastId = 8;
+
+  static const int _textBase = 10000;
+  static const int _numericBase = 20000;
 
   static const _baseTypes = <int, ({String name, String postgresType})>{
-    DataType.boolean: (name: 'BOOLEAN', postgresType: 'boolean'),
-    DataType.smallint: (name: 'SMALLINT', postgresType: 'smallint'),
-    DataType.int32: (name: 'INT32', postgresType: 'integer'),
+    0: (name: 'BOOLEAN', postgresType: 'boolean'),
+    1: (name: 'SMALLINT', postgresType: 'smallint'),
+    2: (name: 'INT32', postgresType: 'integer'),
     // INT64 is the first match for PostgreSQL bigint.
-    DataType.int64: (name: 'INT64', postgresType: 'bigint'),
-    DataType.datetime: (name: 'DATETIME', postgresType: 'bigint'),
-    DataType.time: (name: 'TIME', postgresType: 'bigint'),
-    DataType.uuid: (name: 'UUID', postgresType: 'uuid'),
-    DataType.jsonb: (name: 'JSONB', postgresType: 'jsonb'),
-    DataType.binary: (name: 'BINARY', postgresType: 'bytea'),
-    DataType.numeric: (name: 'NUMERIC', postgresType: 'numeric'),
-    DataType.text: (name: 'TEXT', postgresType: 'text'),
+    3: (name: 'INT64', postgresType: 'bigint'),
+    4: (name: 'DATETIME', postgresType: 'bigint'),
+    5: (name: 'TIME', postgresType: 'bigint'),
+    6: (name: 'UUID', postgresType: 'uuid'),
+    7: (name: 'JSONB', postgresType: 'jsonb'),
+    8: (name: 'BINARY', postgresType: 'bytea'),
+    _numericBase: (name: 'NUMERIC', postgresType: 'numeric'),
+    _textBase: (name: 'TEXT', postgresType: 'text'),
   };
 
   /// All base IDs in catalog order.
@@ -86,7 +60,7 @@ abstract final class DataTypeRegistry {
   /// Looks up a base ID by canonical name or alias.
   static int? fromName(String name) {
     final normalized = name.trim().toUpperCase();
-    if (normalized == 'INT16') return DataType.smallint;
+    if (normalized == 'INT16') return 1;
     for (final type in _baseTypes.entries) {
       if (type.value.name == normalized) return type.key;
     }
@@ -96,9 +70,9 @@ abstract final class DataTypeRegistry {
   /// Looks up a base ID by PostgreSQL type name.
   static int? fromPostgresType(String name) {
     final normalized = name.trim().toLowerCase();
-    if (normalized == 'int2') return DataType.smallint;
-    if (normalized == 'int4' || normalized == 'int') return DataType.int32;
-    if (normalized == 'int8') return DataType.int64;
+    if (normalized == 'int2') return 1;
+    if (normalized == 'int4' || normalized == 'int') return 2;
+    if (normalized == 'int8') return 3;
     for (final type in _baseTypes.entries) {
       if (type.value.postgresType == normalized) return type.key;
     }
@@ -114,10 +88,10 @@ abstract final class DataTypeRegistry {
 
   /// Checks whether an ID identifies unlimited or parameterized NUMERIC.
   static bool isValidNumeric(int typeId) {
-    if (typeId == DataType.numeric) return true;
+    if (typeId == _numericBase) return true;
     if (typeId < 20100 || typeId > 29999) return false;
 
-    final offset = typeId - DataType.numeric;
+    final offset = typeId - _numericBase;
     final precision = offset ~/ 100;
     final scale = offset % 100;
     return precision >= 1 && precision <= 99 && scale <= precision;
@@ -125,7 +99,7 @@ abstract final class DataTypeRegistry {
 
   /// Encodes NUMERIC as 20000 + precision * 100 + scale.
   static int encodeNumeric({int? precision, int? scale}) {
-    if (precision == null && scale == null) return DataType.numeric;
+    if (precision == null && scale == null) return _numericBase;
     if (precision == null) {
       throw ArgumentError('Precision is required when scale is specified');
     }
@@ -138,35 +112,34 @@ abstract final class DataTypeRegistry {
         'NUMERIC scale must be 0-$precision, got: $actualScale',
       );
     }
-    return DataType.numeric + precision * 100 + actualScale;
+    return _numericBase + precision * 100 + actualScale;
   }
 
   /// Decodes precision and scale from a NUMERIC ID.
   static ({int? precision, int? scale})? decodeNumeric(int typeId) {
     if (!isValidNumeric(typeId)) return null;
-    if (typeId == DataType.numeric) return (precision: null, scale: null);
+    if (typeId == _numericBase) return (precision: null, scale: null);
 
-    final offset = typeId - DataType.numeric;
+    final offset = typeId - _numericBase;
     return (precision: offset ~/ 100, scale: offset % 100);
   }
 
   /// Checks whether an ID identifies unlimited or length-parameterized TEXT.
-  static bool isValidText(int typeId) =>
-      typeId == DataType.text || (typeId >= 10001 && typeId <= 19999);
+  static bool isValidText(int typeId) => typeId >= _textBase && typeId <= 19999;
 
   /// Encodes TEXT as 10000 + length.
   static int encodeText({int? length}) {
-    if (length == null) return DataType.text;
+    if (length == null) return _textBase;
     if (length < 1 || length > 9999) {
       throw ArgumentError('TEXT length must be 1-9999, got: $length');
     }
-    return DataType.text + length;
+    return _textBase + length;
   }
 
   /// Decodes a TEXT length. Null means unlimited TEXT or an invalid ID.
   static int? decodeText(int typeId) {
-    if (!isValidText(typeId) || typeId == DataType.text) return null;
-    return typeId - DataType.text;
+    if (!isValidText(typeId) || typeId == _textBase) return null;
+    return typeId - _textBase;
   }
 
   /// Returns a PostgreSQL type declaration for a catalog ID.

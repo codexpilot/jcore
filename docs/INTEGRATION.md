@@ -4,8 +4,8 @@ The Dart package root is dart. The package name stays jcore, so
 applications continue to use import 'package:jcore/jcore.dart'.
 
 Data, including the data type registry, Numeric, JNLD codec, and validation,
-is implemented in Dart. JUX, JSYNC, and other language implementations remain
-planned.
+is implemented in Dart. MetaX models are implemented in both Dart and Go.
+JUX, JSYNC, and other language implementations remain planned.
 
 ## Add the Dart package
 
@@ -33,10 +33,12 @@ that contains dart/pubspec.yaml.
 
 ## Use the data type registry
 
+### Dart
+
 ~~~dart
 import 'package:jcore/jcore.dart';
 
-const int smallintId = DataType.smallint; // 1
+const smallintId = 1;
 final int? aliasId = DataTypeRegistry.fromName('INT16'); // 1
 final numericId = DataTypeRegistry.encodeNumeric(precision: 10, scale: 2); // 21002
 final textId = DataTypeRegistry.encodeText(length: 100); // 10100
@@ -56,9 +58,28 @@ import 'package:jcore/data.dart';
 The previous `package:jcore/jdata.dart` entry point is deprecated and
 re-exported for compatibility.
 
-Use integer DataTypeX IDs in app code and metadata. `DataType` provides named
-constants for IDs `0` through `8`, including JSONB (`7`) and BINARY (`8`),
-as well as unlimited TEXT (`10000`) and NUMERIC (`20000`). Parameterized IDs
+### Go
+
+~~~go
+import "github.com/codexpilot/jcore/go/metax"
+
+const smallintId = metax.DataTypeSmallint // 1
+aliasId, ok := metax.FromName("INT16") // 1, true
+numericId, _ := metax.EncodeNumeric(ptr(10), ptr(2)) // 21002
+textId, _ := metax.EncodeText(ptr(100)) // 10100
+
+// Validate and convert
+if metax.IsValid(smallintId) {
+    pgType, _ := metax.PostgresType(numericId) // "numeric(10,2)"
+}
+
+// Helper for pointer
+func ptr(i int) *int { return &i }
+~~~
+
+Use integer DataTypeX IDs in app code and metadata. Base IDs include JSONB
+(`7`), BINARY (`8`), unlimited TEXT (`10000`), and unlimited NUMERIC (`20000`).
+Parameterized IDs
 use `10000 + length` for TEXT and `20000 + precision * 100 + scale` for
 NUMERIC. SMALLINT accepts values from -32768 through 32767.
 

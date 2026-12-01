@@ -37,42 +37,38 @@ void _testDataModule() {
   });
 
   test('jdata compatibility entry point exports the data API', () {
-    final int? id = legacy_data.DataType.fromName('INT16');
-    expect(id, legacy_data.DataType.smallint);
+    final int? id = legacy_data.DataTypeRegistry.fromName('INT16');
+    expect(id, 1);
   });
 }
 
 void _testDataTypeRegistry() {
   group('data type registry', () {
     test('uses the assigned IDs and resolves SMALLINT aliases', () {
-      const ids = <int, int>{
-        jcore.DataType.boolean: 0,
-        jcore.DataType.smallint: 1,
-        jcore.DataType.int32: 2,
-        jcore.DataType.int64: 3,
-        jcore.DataType.datetime: 4,
-        jcore.DataType.time: 5,
-        jcore.DataType.uuid: 6,
-        jcore.DataType.jsonb: 7,
-        jcore.DataType.binary: 8,
-        jcore.DataType.numeric: 20000,
-        jcore.DataType.text: 10000,
+      const types = {
+        0: 'BOOLEAN',
+        1: 'SMALLINT',
+        2: 'INT32',
+        3: 'INT64',
+        4: 'DATETIME',
+        5: 'TIME',
+        6: 'UUID',
+        7: 'JSONB',
+        8: 'BINARY',
+        20000: 'NUMERIC',
+        10000: 'TEXT',
       };
-      for (final entry in ids.entries) {
-        expect(entry.key, entry.value, reason: 'Catalog ID ${entry.value}');
-      }
-      expect(jcore.DataTypeRegistry.types, ids.values);
-      expect(jcore.DataType.values, ids.values);
+      expect(jcore.DataTypeRegistry.types, types.keys);
       expect(() => jcore.DataTypeRegistry.types.add(9), throwsUnsupportedError);
-      expect(jcore.DataTypeRegistry.nameOf(1), 'SMALLINT');
-      expect(jcore.DataTypeRegistry.fromId(0), 0);
-      expect(jcore.DataType.int16, jcore.DataType.smallint);
-      expect(jcore.DataType.fromId(10032), isNull);
-      expect(jcore.DataType.fromName('CUID'), isNull);
-      for (final name in ['int16', 'SMALLINT']) {
-        expect(jcore.DataTypeRegistry.fromName(name), jcore.DataType.smallint);
+      for (final entry in types.entries) {
+        expect(jcore.DataTypeRegistry.fromId(entry.key), entry.key);
+        expect(jcore.DataTypeRegistry.nameOf(entry.key), entry.value);
+        expect(jcore.DataTypeRegistry.fromName(entry.value), entry.key);
       }
-      expect(jcore.DataType.fromPostgresType('int2'), jcore.DataType.smallint);
+      expect(jcore.DataTypeRegistry.fromId(10032), isNull);
+      expect(jcore.DataTypeRegistry.fromName('CUID'), isNull);
+      expect(jcore.DataTypeRegistry.fromName('int16'), 1);
+      expect(jcore.DataTypeRegistry.fromPostgresType('int2'), 1);
     });
 
     test('encodes and decodes NUMERIC precision and scale', () {
@@ -243,13 +239,7 @@ void _testDataTypeMapping() {
     });
 
     test('round-trip with getPostgresType for base types', () {
-      const uniqueTypes = [
-        jcore.DataType.numeric,
-        jcore.DataType.boolean,
-        jcore.DataType.int32,
-        jcore.DataType.uuid,
-        jcore.DataType.jsonb,
-      ];
+      const uniqueTypes = [20000, 0, 2, 6, 7];
 
       for (final typeId in uniqueTypes) {
         final postgresType = jcore.getPostgresType(typeId);
@@ -433,8 +423,8 @@ void _testMeta() {
       txis: [9],
       schema: [
         {
-          401: MetaField(c: 'customer_id', n: 'Customer', dtxi: 3, fk: true),
-          402: MetaField(c: 'n', n: 'Name', dtxi: 10000),
+          401: MetaField(c: 'customer_id', n: 'Customer', dt: 3, fk: true),
+          402: MetaField(c: 'n', n: 'Name', dt: 10000),
         },
       ],
     );
@@ -450,7 +440,7 @@ void _testMeta() {
     final customer = meta.schema.single[401]!;
     expect(customer.c, 'customer_id');
     expect(customer.n, 'Customer');
-    expect(customer.dtxi, 3);
+    expect(customer.dt, 3);
     expect(customer.fk, isTrue);
     expect(meta.schema.single[402]!.fk, isFalse);
   });
@@ -464,8 +454,8 @@ void _testMeta() {
       mtx: 370000,
       schema: [
         {},
-        {501: MetaField(c: 'qty', n: 'Quantity', dtxi: 2)},
-        {601: MetaField(c: 'amount', n: 'Amount', dtxi: 20000)},
+        {501: MetaField(c: 'qty', n: 'Quantity', dt: 2)},
+        {601: MetaField(c: 'amount', n: 'Amount', dt: 20000)},
       ],
     );
 
@@ -486,9 +476,9 @@ void _testMeta() {
 
 void _testJxTable() {
   group('JxTable grouped format', () {
-    const idField = MetaField(c: 'i', n: 'ID', dtxi: 3);
-    const nameField = MetaField(c: 'n', n: 'Name', dtxi: 10000);
-    const lineIdField = MetaField(c: 'i', n: 'Line ID', dtxi: 3);
+    const idField = MetaField(c: 'i', n: 'ID', dt: 3);
+    const nameField = MetaField(c: 'n', n: 'Name', dt: 10000);
+    const lineIdField = MetaField(c: 'i', n: 'Line ID', dt: 3);
 
     JxTable decode(
       String body, {
@@ -516,7 +506,7 @@ void _testJxTable() {
           {
             401: idField,
             402: nameField,
-            403: MetaField(c: 'amount', n: 'Amount', dtxi: 20000),
+            403: MetaField(c: 'amount', n: 'Amount', dt: 20000),
           },
         ],
       );
@@ -539,9 +529,9 @@ void _testJxTable() {
         schema: const [
           {
             401: idField,
-            402: MetaField(c: 'n', n: 'Invoice Number', dtxi: 10000),
+            402: MetaField(c: 'n', n: 'Invoice Number', dt: 10000),
           },
-          {501: lineIdField, 502: MetaField(c: 'qty', n: 'Quantity', dtxi: 2)},
+          {501: lineIdField, 502: MetaField(c: 'qty', n: 'Quantity', dt: 2)},
         ],
       );
 
@@ -637,7 +627,7 @@ void _testJxTable() {
           modelType: 370000,
           schema: const [
             {401: idField},
-            {501: MetaField(c: 'i', n: 'Child ID', dtxi: 3)},
+            {501: MetaField(c: 'i', n: 'Child ID', dt: 3)},
           ],
         ),
         throwsFormatException,
@@ -654,8 +644,8 @@ void _testJxTable() {
       mtx: 310000,
       schema: [
         {
-          1: MetaField(c: 'i', n: 'ID', dtxi: 3),
-          2: MetaField(c: 'amount', n: 'Amount', dtxi: 20000),
+          1: MetaField(c: 'i', n: 'ID', dt: 3),
+          2: MetaField(c: 'amount', n: 'Amount', dt: 20000),
         },
       ],
     );
@@ -1437,7 +1427,7 @@ void _testDbContextTable() {
       mtx: 370000,
       schema: [
         _invoiceFields,
-        {20: MetaField(c: 'i', n: 'Line ID', dtxi: 3)},
+        {20: MetaField(c: 'i', n: 'Line ID', dt: 3)},
       ],
     );
     final service = _TestJxService((_, _) async {
@@ -1470,8 +1460,8 @@ void _testDbContextTable() {
 }
 
 const _invoiceFields = {
-  12: MetaField(c: 'number', n: 'Invoice Number', dtxi: 10000),
-  42: MetaField(c: 'amount', n: 'Total Amount', dtxi: 20000),
+  12: MetaField(c: 'number', n: 'Invoice Number', dt: 10000),
+  42: MetaField(c: 'amount', n: 'Total Amount', dt: 20000),
 };
 const _invoice = Meta(
   i: 1,

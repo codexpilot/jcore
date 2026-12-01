@@ -23,7 +23,7 @@ extension _DbContextMetadata on DbContext {
       fieldMap[field.i] = MetaField(
         c: field.c,
         n: field.n,
-        dtxi: field.dt,
+        dt: field.dt,
         fk: false, // TODO: Determine from field metadata when available
       );
     }

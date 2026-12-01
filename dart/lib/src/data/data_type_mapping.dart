@@ -55,7 +55,7 @@ int? parseRegisteredDataTypeId(String typeName) =>
 int? getRequiredDataType(int columnType) {
   // Version (v) and Status (s) columns require INT32
   if (columnType == 200302 || columnType == 200402) {
-    return DataType.int32; // INT32 (2)
+    return 2;
   }
   return null;
 }

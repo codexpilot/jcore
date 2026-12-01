@@ -41,7 +41,7 @@ final class MetaField {
   const MetaField({
     required this.c,
     required this.n,
-    required this.dtxi,
+    required this.dt,
     this.fk = false,
   });
 
@@ -52,7 +52,7 @@ final class MetaField {
   final String n;
 
   /// The data type ID from `FieldX.dt`.
-  final int dtxi;
+  final int dt;
 
   /// Whether the field represents a foreign key.
   final bool fk;

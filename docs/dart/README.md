@@ -10,8 +10,7 @@ planned. They do not have placeholder packages or APIs here.
 
 ## Data type registry
 
-DataTypeX uses `int` IDs in Dart. Use an ID such as `1` directly or use the
-equivalent constant `DataType.smallint`.
+Use DataTypeX IDs directly as Dart integers. For example, `1` identifies `SMALLINT`.
 
 | Type | ID | Notes |
 | --- | ---: | --- |
@@ -36,7 +35,7 @@ Parameterized IDs:
 ~~~dart
 import 'package:jcore/jcore.dart';
 
-const int smallintId = DataType.smallint; // 1
+const smallintId = 1;
 final int? aliasId = DataTypeRegistry.fromName('INT16'); // 1
 final decimalId = DataTypeRegistry.encodeNumeric(precision: 10, scale: 2); // 21002
 final titleId = DataTypeRegistry.encodeText(length: 100); // 10100

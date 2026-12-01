@@ -238,7 +238,7 @@ final class JxTable {
       }
 
       // Convert based on data type
-      converted[key] = _convertValue(value, field.dtxi);
+      converted[key] = _convertValue(value, field.dt);
     }
     return converted;
   }
@@ -253,7 +253,7 @@ final class JxTable {
     if (value == null) return null;
 
     // INT64: convert string to BigInt
-    if (dataType == DataType.int64 && value is String) {
+    if (dataType == 3 && value is String) {
       return BigInt.parse(value);
     }
 
@@ -263,7 +263,7 @@ final class JxTable {
     }
 
     // DATETIME: convert string to int if needed (epoch milliseconds)
-    if (dataType == DataType.datetime && value is String) {
+    if (dataType == 4 && value is String) {
       final parsed = int.tryParse(value);
       if (parsed != null) return parsed;
     }

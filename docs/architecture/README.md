@@ -19,13 +19,18 @@ repository or package split remain planned. The public Dart package name stays
 | Layer | Responsibility | Status in this repository |
 | --- | --- | --- |
 | data | Type IDs, `Numeric`, jsonc, and data validation | Implemented in Dart |
-| metax | MetaX metadata models (DomainX, TableX, ModelX, etc.) | Implemented in Dart and Go |
+| metax | MetaX metadata models (DomainX, TableX, ModelX, etc.) | Implemented in Dart and Go (DataTypeRegistry, Meta, mapping utilities) |
 | jux | Portable UI definitions, bindings, and generic Catalog references | Planned |
 | jsync | Synchronization contracts, topology, and algorithms | Planned |
 
 jux will build on data values and identifiers. jsync will build on data and
 jux contracts. metax models use data types. Transport, rendering, and storage integrations remain outside
 the portable contracts until those designs are specified.
+
+The Go `metax` package includes:
+- `DataTypeRegistry` functions for integer-based type catalog (IDs 0-8, TEXT 10000-19999, NUMERIC 20000-29999)
+- `Meta` and `MetaField` structures for query result schemas
+- Data type mapping utilities for PostgreSQL type conversion and validation
 
 ## MetaX Taxonomy
 
@@ -58,8 +63,8 @@ and preserve their dependency order.
 
 ## Data type registry
 
-DataTypeX is the integer catalog used by the Dart data layer. Dart exposes
-the base IDs through named `int` constants such as `DataType.int64` (`3`).
+DataTypeX is the integer catalog used by the Dart data layer. The registry
+uses the catalog IDs directly as keys, such as `3` for `INT64`.
 
 | Type | ID | Notes |
 | --- | ---: | --- |
