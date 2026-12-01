@@ -10,42 +10,47 @@ planned. They do not have placeholder packages or APIs here.
 
 ## Data type registry
 
-The first decimal digit identifies an ordered storage-size class, not
-necessarily a literal byte count.
+DataTypeX uses `int` IDs in Dart. Use an ID such as `1` directly or use the
+equivalent constant `DataType.smallint`.
 
 | Type | ID | Notes |
 | --- | ---: | --- |
-| BOOLEAN | 10000 | |
-| SMALLINT / INT16 | 20000 | Signed range: -32768 to 32767 |
-| INT32 | 30000 | |
-| INT64 | 40000 | |
-| DATETIME | 40001 | |
-| TIME | 40002 | |
-| UUID | 50000 | |
-| NUMERIC | 60000 | Unlimited precision and scale |
-| TEXT | 70000 | Unlimited length |
-| JSON | 80000 | |
-| JSONB | 80001 | |
+| BOOLEAN | 0 | |
+| SMALLINT / INT16 | 1 | Signed range: -32768 to 32767 |
+| INT32 | 2 | |
+| INT64 | 3 | |
+| DATETIME | 4 | |
+| TIME | 5 | |
+| UUID | 6 | |
+| JSONB | 7 | |
+| BINARY | 8 | PostgreSQL `bytea` |
+| TEXT | 10000 | Unlimited length |
+| NUMERIC | 20000 | Unlimited precision and scale |
 
 Parameterized IDs:
 
-- NUMERIC(p,s): 60000 + p * 100 + s, where precision is 1–99 and scale is
+- `NUMERIC(p,s)` uses `20000 + p * 100 + s`, with precision 1–99 and scale
   0–precision.
-- TEXT(n): 70000 + n, where length is 1–9999.
+- `TEXT(n)` uses `10000 + n`, with length 1–9999.
 
 ~~~dart
 import 'package:jcore/jcore.dart';
 
-final smallint = DataType.fromName('INT16'); // DataType.smallint
-final decimalId = DataTypeRegistry.encodeNumeric(precision: 10, scale: 2); // 61002
-final titleId = DataTypeRegistry.encodeText(length: 100); // 70100
+const int smallintId = DataType.smallint; // 1
+final int? aliasId = DataTypeRegistry.fromName('INT16'); // 1
+final decimalId = DataTypeRegistry.encodeNumeric(precision: 10, scale: 2); // 21002
+final titleId = DataTypeRegistry.encodeText(length: 100); // 10100
 
+assert(aliasId == smallintId);
+print(DataTypeRegistry.nameOf(smallintId)); // SMALLINT
 print(DataTypeRegistry.isValid(decimalId)); // true
 print(DataTypeRegistry.postgresType(decimalId)); // numeric(10,2)
+print(DataTypeRegistry.postgresType(titleId)); // varchar(100)
 ~~~
 
-The registry API includes `DataType`, `DataTypeRegistry`, numeric and text ID
-encoders and decoders, validity checks, and PostgreSQL type mapping.
+`DataTypeRegistry.types` lists base IDs as `List<int>`. Registry lookups by
+name or PostgreSQL type return `int?`. Use the registry to validate IDs and
+encode or decode parameterized types.
 
 ## Numeric and jsonc
 

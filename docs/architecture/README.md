@@ -58,32 +58,30 @@ and preserve their dependency order.
 
 ## Data type registry
 
-The leading decimal digit identifies an ordered storage-size class. It is not
-always a literal byte count.
+DataTypeX is the integer catalog used by the Dart data layer. Dart exposes
+the base IDs through named `int` constants such as `DataType.int64` (`3`).
 
 | Type | ID | Notes |
 | --- | ---: | --- |
-| BOOLEAN | 10000 | |
-| SMALLINT / INT16 | 20000 | Signed range -32768 through 32767 |
-| INT32 | 30000 | |
-| INT64 | 40000 | |
-| DATETIME | 40001 | |
-| TIME | 40002 | |
-| UUID | 50000 | |
-| NUMERIC | 60000 | Unlimited |
-| TEXT | 70000 | Unlimited |
-| JSON | 80000 | |
-| JSONB | 80001 | |
+| BOOLEAN | 0 | |
+| SMALLINT / INT16 | 1 | Signed range -32768 through 32767 |
+| INT32 | 2 | |
+| INT64 | 3 | |
+| DATETIME | 4 | |
+| TIME | 5 | |
+| UUID | 6 | |
+| JSONB | 7 | |
+| BINARY | 8 | PostgreSQL `bytea` |
+| TEXT | 10000 | Unlimited |
+| NUMERIC | 20000 | Unlimited |
 
 Parameterized IDs are:
 
-- NUMERIC(p,s): `60000 + p * 100 + s`, with precision 1–99 and scale 0–p.
-- TEXT(n): `70000 + n`, with length 1–9999.
+- `NUMERIC(p,s)` uses `20000 + p * 100 + s`, with precision 1–99 and scale 0–p.
+- `TEXT(n)` uses `10000 + n`, with length 1–9999.
 
-The Dart entry points are `DataType`, `DataTypeRegistry`,
-`DataTypeRegistry.encodeNumeric`, `DataTypeRegistry.decodeNumeric`,
-`DataTypeRegistry.encodeText`, `DataTypeRegistry.decodeText`, and
-`DataTypeRegistry.isValid`.
+`DataTypeRegistry` looks up and lists integer IDs, validates IDs, and encodes
+or decodes TEXT and NUMERIC parameters.
 
 ## Numeric and jsonc
 

@@ -36,10 +36,12 @@ that contains dart/pubspec.yaml.
 ~~~dart
 import 'package:jcore/jcore.dart';
 
-final smallintId = DataType.smallint.id; // 20000
-final numericId = DataTypeRegistry.encodeNumeric(precision: 10, scale: 2); // 61002
-final textId = DataTypeRegistry.encodeText(length: 100); // 70100
+const int smallintId = DataType.smallint; // 1
+final int? aliasId = DataTypeRegistry.fromName('INT16'); // 1
+final numericId = DataTypeRegistry.encodeNumeric(precision: 10, scale: 2); // 21002
+final textId = DataTypeRegistry.encodeText(length: 100); // 10100
 
+assert(aliasId == smallintId);
 assert(DataTypeRegistry.isValid(smallintId));
 assert(DataTypeRegistry.postgresType(numericId) == 'numeric(10,2)');
 assert(DataTypeRegistry.postgresType(textId) == 'varchar(100)');
@@ -54,10 +56,11 @@ import 'package:jcore/data.dart';
 The previous `package:jcore/jdata.dart` entry point is deprecated and
 re-exported for compatibility.
 
-`DataType` represents the base types in the current catalog. Its first decimal
-digit identifies an ordered storage-size class, not always a literal byte
-count. Parameterized IDs use 60000 + precision * 100 + scale for NUMERIC and
-70000 + length for TEXT. SMALLINT accepts values from -32768 through 32767.
+Use integer DataTypeX IDs in app code and metadata. `DataType` provides named
+constants for IDs `0` through `8`, including JSONB (`7`) and BINARY (`8`),
+as well as unlimited TEXT (`10000`) and NUMERIC (`20000`). Parameterized IDs
+use `10000 + length` for TEXT and `20000 + precision * 100 + scale` for
+NUMERIC. SMALLINT accepts values from -32768 through 32767.
 
 The existing AIX Group 3 APIs remain available separately. JCore does not
 translate Group 3 IDs to current catalog IDs or migrate persisted schemas.

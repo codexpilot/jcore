@@ -37,17 +37,15 @@ void _testDataModule() {
   });
 
   test('jdata compatibility entry point exports the data API', () {
-    expect(
-      legacy_data.DataType.fromName('INT16'),
-      legacy_data.DataType.smallint,
-    );
+    final int? id = legacy_data.DataType.fromName('INT16');
+    expect(id, legacy_data.DataType.smallint);
   });
 }
 
 void _testDataTypeRegistry() {
   group('data type registry', () {
     test('uses the assigned IDs and resolves SMALLINT aliases', () {
-      const ids = {
+      const ids = <int, int>{
         jcore.DataType.boolean: 0,
         jcore.DataType.smallint: 1,
         jcore.DataType.int32: 2,
@@ -56,12 +54,18 @@ void _testDataTypeRegistry() {
         jcore.DataType.time: 5,
         jcore.DataType.uuid: 6,
         jcore.DataType.jsonb: 7,
+        jcore.DataType.binary: 8,
         jcore.DataType.numeric: 20000,
         jcore.DataType.text: 10000,
       };
       for (final entry in ids.entries) {
-        expect(entry.key.id, entry.value, reason: entry.key.name);
+        expect(entry.key, entry.value, reason: 'Catalog ID ${entry.value}');
       }
+      expect(jcore.DataTypeRegistry.types, ids.values);
+      expect(jcore.DataType.values, ids.values);
+      expect(() => jcore.DataTypeRegistry.types.add(9), throwsUnsupportedError);
+      expect(jcore.DataTypeRegistry.nameOf(1), 'SMALLINT');
+      expect(jcore.DataTypeRegistry.fromId(0), 0);
       expect(jcore.DataType.int16, jcore.DataType.smallint);
       expect(jcore.DataType.fromId(10032), isNull);
       expect(jcore.DataType.fromName('CUID'), isNull);
@@ -206,12 +210,17 @@ void _testDataTypeMapping() {
     test('parses base type names', () {
       _expectParsedTypeIds({
         'integer': 2,
+        'int': 2,
+        'int2': 1,
+        'int4': 2,
+        'int8': 3,
         'bigint': 3,
         'boolean': 0,
         'smallint': 1,
         'numeric': 20000,
         'uuid': 6,
         'jsonb': 7,
+        'bytea': 8,
         'text': 10000,
         'CUID': null,
       });
@@ -242,11 +251,13 @@ void _testDataTypeMapping() {
         jcore.DataType.jsonb,
       ];
 
-      for (final type in uniqueTypes) {
+      for (final typeId in uniqueTypes) {
+        final postgresType = jcore.getPostgresType(typeId);
+        expect(postgresType, isNotNull);
         expect(
-          jcore.parseDataTypeId(type.postgresType),
-          type.id,
-          reason: 'PostgreSQL type ${type.postgresType} for ${type.name}',
+          jcore.parseDataTypeId(postgresType!),
+          typeId,
+          reason: 'PostgreSQL type $postgresType for catalog ID $typeId',
         );
       }
     });

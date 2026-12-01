@@ -253,7 +253,7 @@ final class JxTable {
     if (value == null) return null;
 
     // INT64: convert string to BigInt
-    if (dataType == DataType.int64.id && value is String) {
+    if (dataType == DataType.int64 && value is String) {
       return BigInt.parse(value);
     }
 
@@ -263,7 +263,7 @@ final class JxTable {
     }
 
     // DATETIME: convert string to int if needed (epoch milliseconds)
-    if (dataType == DataType.datetime.id && value is String) {
+    if (dataType == DataType.datetime && value is String) {
       final parsed = int.tryParse(value);
       if (parsed != null) return parsed;
     }

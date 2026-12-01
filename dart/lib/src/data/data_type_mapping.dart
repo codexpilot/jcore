@@ -37,17 +37,13 @@ String? getPostgresType(int typeId) {
 /// - Unknown type names
 ///
 /// Note: Use DataTypeRegistry.encodeNumeric or encodeText for sized types
-int? parseDataTypeId(String typeName) {
-  final normalized = typeName.toLowerCase().trim();
-  return DataType.fromPostgresType(normalized)?.id;
-}
+int? parseDataTypeId(String typeName) =>
+    DataTypeRegistry.fromPostgresType(typeName);
 
 /// Parses a current catalog base type name into its catalog ID.
-int? parseRegisteredDataTypeId(String typeName) {
-  final normalized = typeName.trim();
-  final byName = DataType.fromName(normalized);
-  return byName?.id ?? DataType.fromPostgresType(normalized)?.id;
-}
+int? parseRegisteredDataTypeId(String typeName) =>
+    DataTypeRegistry.fromName(typeName) ??
+    DataTypeRegistry.fromPostgresType(typeName);
 
 /// Check if column type requires specific data type
 ///
@@ -59,7 +55,7 @@ int? parseRegisteredDataTypeId(String typeName) {
 int? getRequiredDataType(int columnType) {
   // Version (v) and Status (s) columns require INT32
   if (columnType == 200302 || columnType == 200402) {
-    return DataType.int32.id; // INT32 (2)
+    return DataType.int32; // INT32 (2)
   }
   return null;
 }
