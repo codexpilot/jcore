@@ -31,7 +31,7 @@ class ColumnX {
   /// 200000=User-defined, 200001=i, 200002=d, 200003=e, 200004=a, etc.
   final int ctx;
 
-  /// Data type (TypeX Group 3: JCore types)
+  /// DataTypeX catalog ID for this column.
   final int dt;
 
   /// Optional recursive parent identifier; existence is not guaranteed.

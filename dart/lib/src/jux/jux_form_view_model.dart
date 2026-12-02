@@ -1,3 +1,6 @@
+import '../data/data_type_registry.dart';
+import '../data/numeric.dart';
+import '../data/numeric_value_validation.dart';
 import 'view_model.dart';
 
 /// Generic form ViewModel for JUX framework - works with any dynamic schema.
@@ -146,7 +149,7 @@ class JuxFormViewModel extends ViewModel {
     }
 
     // Type coercion based on DataType
-    final dataTypeId = column['dti'] as int;
+    final dataTypeId = column['dt'] as int;
     final typedValue = _coerceValue(value, dataTypeId);
 
     _draft![fieldCode] = typedValue;
@@ -226,7 +229,7 @@ class JuxFormViewModel extends ViewModel {
       }
 
       // Data type specific validation
-      final dataTypeId = column['dti'] as int;
+      final dataTypeId = column['dt'] as int;
       _validateByDataType(fieldCode, value, dataTypeId, options);
     }
   }
@@ -238,38 +241,78 @@ class JuxFormViewModel extends ViewModel {
     int dataTypeId,
     Map<String, dynamic>? options,
   ) {
-    switch (dataTypeId) {
-      case 1: // INT
-        if (value is! int) {
-          _fieldErrors[fieldCode] = 'Must be a number';
-          return;
-        }
-        if (options?['min'] != null && value < (options!['min'] as int)) {
-          _fieldErrors[fieldCode] = 'Minimum value is ${options['min']}';
-        }
-        if (options?['max'] != null && value > (options!['max'] as int)) {
-          _fieldErrors[fieldCode] = 'Maximum value is ${options['max']}';
-        }
-        break;
+    if (DataTypeRegistry.isValidText(dataTypeId)) {
+      if (value is! String) {
+        _fieldErrors[fieldCode] = 'Must be text';
+        return;
+      }
+      final columnLength = DataTypeRegistry.decodeText(dataTypeId);
+      if (columnLength != null && value.runes.length > columnLength) {
+        _fieldErrors[fieldCode] = 'Maximum length is $columnLength';
+        return;
+      }
+      final minLength = options?['minLength'] as int?;
+      final maxLength = options?['maxLength'] as int?;
+      if (minLength != null && value.length < minLength) {
+        _fieldErrors[fieldCode] = 'Minimum length is $minLength';
+      }
+      if (maxLength != null && value.length > maxLength) {
+        _fieldErrors[fieldCode] = 'Maximum length is $maxLength';
+      }
+      return;
+    }
 
-      case 2: // TEXT
-        if (value is! String) {
-          _fieldErrors[fieldCode] = 'Must be text';
-          return;
-        }
-        if (options?['minLength'] != null && value.length < (options!['minLength'] as int)) {
-          _fieldErrors[fieldCode] = 'Minimum length is ${options['minLength']}';
-        }
-        if (options?['maxLength'] != null && value.length > (options!['maxLength'] as int)) {
-          _fieldErrors[fieldCode] = 'Maximum length is ${options['maxLength']}';
-        }
-        break;
+    final numeric = DataTypeRegistry.decodeNumeric(dataTypeId);
+    if (numeric != null) {
+      final error = value is Numeric
+          ? numericValueError(
+              value,
+              precision: numeric.precision,
+              scale: numeric.scale,
+            )
+          : 'Must be a decimal number';
+      if (error != null) _fieldErrors[fieldCode] = error;
+      return;
+    }
 
-      case 6: // DECIMAL
-        if (value is! double && value is! int) {
-          _fieldErrors[fieldCode] = 'Must be a decimal number';
-        }
-        break;
+    if (dataTypeId >= 1 && dataTypeId <= 3) {
+      _validateInteger(fieldCode, value, dataTypeId, options);
+    }
+  }
+
+  void _validateInteger(
+    String fieldCode,
+    Object value,
+    int dataTypeId,
+    Map<String, dynamic>? options,
+  ) {
+    final integer = switch (value) {
+      int() => BigInt.from(value),
+      BigInt() when dataTypeId == 3 => value,
+      _ => null,
+    };
+    if (integer == null) {
+      _fieldErrors[fieldCode] = 'Must be an integer';
+      return;
+    }
+
+    final signedBits = switch (dataTypeId) {
+      1 => 16,
+      2 => 32,
+      _ => 64,
+    };
+    if (integer.bitLength >= signedBits) {
+      _fieldErrors[fieldCode] = 'Must fit in a signed $signedBits-bit integer';
+      return;
+    }
+
+    final min = options?['min'] as int?;
+    final max = options?['max'] as int?;
+    if (min != null && integer < BigInt.from(min)) {
+      _fieldErrors[fieldCode] = 'Minimum value is $min';
+    }
+    if (max != null && integer > BigInt.from(max)) {
+      _fieldErrors[fieldCode] = 'Maximum value is $max';
     }
   }
 
@@ -338,7 +381,7 @@ class JuxFormViewModel extends ViewModel {
     final empty = <String, dynamic>{};
     for (final entry in _columnMap.entries) {
       final column = entry.value;
-      final dataTypeId = column['dti'] as int;
+      final dataTypeId = column['dt'] as int;
       empty[entry.key] = _getDefaultValue(dataTypeId);
     }
     return empty;
@@ -347,36 +390,40 @@ class JuxFormViewModel extends ViewModel {
   /// Coerce value to appropriate type based on JCore DataType catalog.
   dynamic _coerceValue(dynamic value, int dataTypeId) {
     if (value == null) return null;
+    if (DataTypeRegistry.isValidText(dataTypeId)) return value.toString();
+    if (DataTypeRegistry.isValidNumeric(dataTypeId)) {
+      if (value is Numeric) return value;
+      if (value is String || value is num || value is BigInt) {
+        return Numeric.tryParse(value.toString()) ?? value;
+      }
+      return value;
+    }
 
     switch (dataTypeId) {
-      case 1: // INT
-        if (value is int) return value;
-        if (value is String) return int.tryParse(value);
-        return null;
-
-      case 2: // TEXT
-        return value.toString();
-
-      case 3: // BOOLEAN
+      case 0: // BOOLEAN
         if (value is bool) return value;
         if (value is int) return value == 1;
         if (value is String) return value.toLowerCase() == 'true';
         return false;
 
-      case 5: // TIMESTAMP (epoch ms)
+      case 1: // SMALLINT
+      case 2: // INT32
+        return value is String ? int.tryParse(value) ?? value : value;
+
+      case 3: // INT64
+        return value is String ? BigInt.tryParse(value) ?? value : value;
+
+      case 4: // DATETIME (epoch milliseconds)
         if (value is int) return value;
         if (value is DateTime) return value.millisecondsSinceEpoch;
         if (value is String) {
-          final dt = DateTime.tryParse(value);
-          return dt?.millisecondsSinceEpoch;
+          return int.tryParse(value) ??
+              DateTime.tryParse(value)?.millisecondsSinceEpoch;
         }
         return null;
 
-      case 6: // DECIMAL
-        if (value is double) return value;
-        if (value is int) return value.toDouble();
-        if (value is String) return double.tryParse(value);
-        return null;
+      case 5: // TIME (milliseconds since midnight)
+        return value is String ? int.tryParse(value) : value;
 
       default:
         return value;
@@ -385,17 +432,19 @@ class JuxFormViewModel extends ViewModel {
 
   /// Get default value for a data type.
   dynamic _getDefaultValue(int dataTypeId) {
+    if (DataTypeRegistry.isValidText(dataTypeId)) return '';
+    if (DataTypeRegistry.isValidNumeric(dataTypeId)) return Numeric.parse('0');
+
     switch (dataTypeId) {
-      case 1:
-        return 0;
-      case 2:
-        return '';
-      case 3:
+      case 0:
         return false;
+      case 1:
+      case 2:
+      case 3:
       case 5:
+        return 0;
+      case 4:
         return DateTime.now().millisecondsSinceEpoch;
-      case 6:
-        return 0.0;
       default:
         return null;
     }

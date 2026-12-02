@@ -1,3 +1,4 @@
+import 'column_display.dart';
 import 'view_model.dart';
 
 /// Generic inspection ViewModel for JUX framework - read-only detail views.
@@ -114,7 +115,7 @@ class JuxInspectionViewModel extends ViewModel {
 
   /// Get formatted display value for a field.
   ///
-  /// Uses MetaX column metadata to format values appropriately for their data type.
+  /// Uses the DataTypeX ID in the column's `dt` field.
   String getDisplayValue(String fieldCode) {
     if (_record == null) return '';
 
@@ -125,40 +126,7 @@ class JuxInspectionViewModel extends ViewModel {
     final column = _columnMap[fieldCode];
     if (column == null) return value.toString();
 
-    // Format based on data type
-    final dataTypeId = column['dti'] as int;
-    return _formatValue(value, dataTypeId);
-  }
-
-  /// Format value based on JCore DataType catalog.
-  String _formatValue(dynamic value, int dataTypeId) {
-    switch (dataTypeId) {
-      case 1: // INT
-        return value.toString();
-
-      case 2: // TEXT
-        return value.toString();
-
-      case 3: // BOOLEAN
-        return value == true ? 'Yes' : 'No';
-
-      case 5: // TIMESTAMP (epoch ms)
-        if (value is int) {
-          final date = DateTime.fromMillisecondsSinceEpoch(value);
-          return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')} '
-              '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-        }
-        return value.toString();
-
-      case 6: // DECIMAL
-        if (value is num) {
-          return value.toStringAsFixed(2);
-        }
-        return value.toString();
-
-      default:
-        return value.toString();
-    }
+    return formatColumnValue(value, column['dt'] as int);
   }
 
   /// Get the field value in its raw form.
@@ -182,21 +150,7 @@ class JuxInspectionViewModel extends ViewModel {
     final column = _columnMap[fieldCode];
     if (column == null) return 'unknown';
 
-    final dataTypeId = column['dti'] as int;
-    switch (dataTypeId) {
-      case 1:
-        return 'integer';
-      case 2:
-        return 'text';
-      case 3:
-        return 'boolean';
-      case 5:
-        return 'timestamp';
-      case 6:
-        return 'decimal';
-      default:
-        return 'unknown';
-    }
+    return columnDataTypeName(column['dt'] as int);
   }
 
   /// Clear loaded record data.
