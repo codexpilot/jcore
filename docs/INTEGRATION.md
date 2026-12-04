@@ -61,16 +61,16 @@ re-exported for compatibility.
 ### Go
 
 ~~~go
-import "github.com/codexpilot/jcore/go/metax"
+import "github.com/codexpilot/jcore/go/models"
 
-const smallintId = metax.DataTypeSmallint // 1
-aliasId, ok := metax.FromName("INT16") // 1, true
-numericId, _ := metax.EncodeNumeric(ptr(10), ptr(2)) // 21002
-textId, _ := metax.EncodeText(ptr(100)) // 10100
+const smallintId = models.DataTypeSmallint // 1
+aliasId, ok := models.FromName("INT16") // 1, true
+numericId, _ := models.EncodeNumeric(ptr(10), ptr(2)) // 21002
+textId, _ := models.EncodeText(ptr(100)) // 10100
 
 // Validate and convert
-if metax.IsValid(smallintId) {
-    pgType, _ := metax.PostgresType(numericId) // "numeric(10,2)"
+if models.IsValid(smallintId) {
+    pgType, _ := models.PostgresType(numericId) // "numeric(10,2)"
 }
 
 // Helper for pointer

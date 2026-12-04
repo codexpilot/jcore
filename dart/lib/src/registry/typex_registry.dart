@@ -1,7 +1,7 @@
 /// Type registry with lookup by ID.
 library;
 
-import 'package:jcore/metax.dart';
+import 'package:jcore/models.dart';
 
 /// Type registry with lookup by ID.
 class TypeXRegistry {

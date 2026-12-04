@@ -1,7 +1,7 @@
 /// Encoding and decoding utilities for JX data transport.
 library;
 
-import 'package:jcore/metax.dart';
+import 'package:jcore/models.dart';
 
 import '../data/numeric.dart';
 

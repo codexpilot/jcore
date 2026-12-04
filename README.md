@@ -5,7 +5,22 @@
 JCore is a multi-language foundation for data types, exact numeric values,
 jsonc, UI bindings, catalogs, and synchronization. It serves as the **source of truth** for AIX MetaX taxonomy and type definitions.
 
-**Current jcore version:** `v4.4.0`
+**Current jcore version:** `v4.6.1`
+
+## What's New in 4.6.1
+
+**Breaking Changes:**
+- **Dart:** Renamed `metax.dart` → `models.dart`
+  - Update imports: `package:jcore/metax.dart` → `package:jcore/models.dart`
+- **Go:** Renamed `go/metax` → `go/models`
+  - Update imports: `github.com/codexpilot/jcore/go/metax` → `github.com/codexpilot/jcore/go/models`
+
+**Improvements:**
+- Completed entity → model terminology migration across all documentation
+- Enhanced package documentation with physical vs logical separation explanations
+- Created comprehensive documentation index (docs/INDEX.md)
+- Consolidated duplicate documentation
+- Improved consistency across Dart and Go implementations
 
 ## What's New in 4.4.0
 
@@ -25,18 +40,18 @@ import remain `jcore` and `package:jcore/jcore.dart`.
 
 **Implemented:**
 - **data** - Data types, exact numeric values, JSONC, and QueryService interface
-- **metax** - MetaX models (Go and Dart implementations)
+- **models** - MetaX models (Go and Dart implementations)
 - **jux** - UI/UX framework with reactive ViewModels (Dart)
 
 **Planned:**
 - jsync and other language implementations
 
 The Go implementation lives at [`go`](go) and provides two packages: 
-`metax` (AIX metadata schema models) and `data` (data operations and DbContext).
+`models` (MetaX type definitions) and `data` (data operations and DbContext).
 
 ## Language folders
 
-- `dart` — Dart implementation: data, metax, and jux packages
+- `dart` — Dart implementation: data, models, and jux packages
 - `go` — Go implementation: metax and data packages
 - `pgsql`, `javascript`, `java`, `swift`, `csharp`, and `cplusplus` — coming
   soon.

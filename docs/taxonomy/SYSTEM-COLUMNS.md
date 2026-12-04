@@ -131,7 +131,7 @@ CREATE TABLE [schema].[tablename] (
 
 ### fp (Foreign Parent)
 - Optional recursive parent identifier.
-- Indicates a parent relationship within the same entity type.
+- Indicates a parent relationship within the same model type.
 - A nonzero value does not guarantee that the referenced key exists.
 - Referential integrity is not implied or enforced by the MetaX model.
 

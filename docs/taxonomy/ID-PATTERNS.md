@@ -235,7 +235,7 @@ All AIX schemas must be updated to follow the taxonomy pattern.
 | Parameter Type | ptx | References TypeX catalog (Group 9) |
 | Table Type | ttx | References TypeX catalog (Group 4) |
 
-**Pattern:** `[entity]tx` where entity is what's being typed (column, data, field, parameter, table).
+**Pattern:** `[prefix]tx` where prefix identifies what's being typed (column, data, field, model, parameter, table).
 
 **Example:**
 ```sql

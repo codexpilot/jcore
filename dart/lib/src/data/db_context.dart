@@ -1,7 +1,7 @@
 /// Session-scoped database context and model and schema registries.
 library;
 
-import 'package:jcore/metax.dart';
+import 'package:jcore/models.dart';
 
 import '../codec/jx_codec.dart';
 import '../model/jx_table.dart';

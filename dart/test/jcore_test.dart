@@ -5,7 +5,7 @@ import 'package:jcore/data.dart';
 import 'package:jcore/jcore.dart' as jcore;
 import 'package:jcore/jdata.dart' as legacy_data;
 import 'package:jcore/jux.dart';
-import 'package:jcore/metax.dart';
+import 'package:jcore/models.dart';
 import 'package:test/test.dart';
 
 void main() {

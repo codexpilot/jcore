@@ -570,7 +570,7 @@ func TestMeta(t *testing.T) {
 			},
 		}
 
-		meta := NewMeta(100, 0, "entity", "Entity", 370000, nil, schema)
+		meta := NewMeta(100, 0, "model", "Model", 370000, nil, schema)
 
 		for id := 1; id <= 10; id++ {
 			field := meta.FieldByID(0, id)

@@ -1,5 +1,7 @@
 # JCore Taxonomy Reference
 
+> Shared principles have been consolidated in the [JCore Constitution](../../CONSTITUTION.md). This document remains its detailed taxonomy reference; known conflicts are recorded in the constitution.
+
 **Consolidated from:**
 - docs/JCORE-TAXONOMY-AUTHORITY.md
 - docs/JCORE-ALIGNMENT-SUMMARY.md
@@ -17,7 +19,7 @@
 ### JCore as Source of Truth
 
 **JCore Repository:** https://github.com/codexpilot/jcore  
-**Version:** 4.1.0
+**Version:** 4.6.1
 
 **Authority Level:** ABSOLUTE
 
@@ -116,9 +118,9 @@ JCore uses **group-specific patterns** instead of generic `txi` for type referen
 
 **IMPORTANT:** Use `ttx`, `mtx`, `qtx`, etc. — NOT `tt`, `mt`, `qt`
 
-### Entity Reference Patterns
+### Model Reference Patterns
 
-| Entity | Singular | Plural | Description |
+| MetaX Type | Singular | Plural | Description |
 |---|---|---|---|
 | DomainX | **dxi** | **dxis** | Domain ID reference |
 | TableX | **txi** | **txis** | Table ID reference |
@@ -314,8 +316,6 @@ Where:
 - Family: 0=System, 1=Table, 2=Model
 - Direction: 0=Get, 1=Set
 
-**IMPORTANT:** Use "Model" terminology, NOT "Entity"
-
 ---
 
 ## Model Types (TypeX Group 6)
@@ -487,18 +487,6 @@ Existing taxonomy updates include:
 - `fieldx.ft` → `fieldx.ftx`
 - `paramx.pt` → `paramx.ptx`
 
-### Terminology Migration
-
-**Entity → Model:**
-
-All "entity" references must be changed to "model":
-
-- Class names: `EntityX` → `ModelX`
-- Variables: `entityId` → `modelId`
-- Enums: `QueryType.entityGet` → `QueryType.modelGet`
-- Database: `target_kind='entity'` → `target_kind='model'`
-- JSON: `'entity_get'` → `'model_get'`
-
 ---
 
 ## Verification Checklist
@@ -507,8 +495,8 @@ Before claiming JCore compliance, verify:
 
 - [ ] Database schema uses `mtx`, `qtx`, `ttx`, `dtx`, `ctx`, `ftx`, `ptx`
 - [ ] No references to `mt`, `qt`, `tt`, `dt`, `ct`, `ft`, `pt` in schema
-- [ ] Documentation uses "Model" not "Entity"
-- [ ] API uses `modelId` not `entityId`
+- [ ] Documentation uses correct "Model" terminology
+- [ ] API uses correct identifier names (modelId, mxi, etc.)
 - [ ] JSON keys match JCore taxonomy
 - [ ] Code generation templates use correct field names
 - [ ] Query type categories: system, table, **model** (not entity)

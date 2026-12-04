@@ -1,6 +1,10 @@
-// Package metax provides Go models for the 10 canonical AIX MetaX types.
+// Package models provides Go types for the JCore MetaX system.
 //
-// JCore is the source of truth for AIX MetaX taxonomy and type definitions.
+// JCore is the source of truth for MetaX taxonomy and type definitions.
+//
+// MetaX is JCore's metadata extension system that provides a metadata-driven
+// architecture separating logical models (what the data represents) from
+// physical storage (where the data lives).
 //
 // The 10 canonical MetaX types are:
 //
@@ -17,4 +21,9 @@
 //
 // All models support JSON marshaling/unmarshaling and include helper methods
 // for type detection, validation, and business logic.
-package metax
+//
+// Physical vs Logical Separation:
+//   - TableX/ColumnX: Define physical database schema
+//   - ModelX/FieldX:  Define logical business models
+//   - MapX:           Maps logical models to physical tables
+package models

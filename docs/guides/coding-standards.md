@@ -1,5 +1,7 @@
 # AIX Coding Standards
 
+> Shared principles have been consolidated in the [JCore Constitution](../../CONSTITUTION.md). This document remains its detailed coding-standards reference; known conflicts are recorded in the constitution.
+
 **Consolidated from:**
 - .claude/CLAUDE.md (Database Pattern section)
 - docs/12-IMPLEMENTATION-REFERENCES.md

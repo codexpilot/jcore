@@ -1,4 +1,4 @@
-package metax
+package models
 
 import "strconv"
 

@@ -1,7 +1,7 @@
 /// Model registry with lookup by ID, name, and code.
 library;
 
-import 'package:jcore/metax.dart';
+import 'package:jcore/models.dart';
 
 /// Model registry with lookup by ID, name, and code.
 class ModelRegistry {
