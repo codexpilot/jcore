@@ -1,12 +1,49 @@
 # jcore for Dart
 
-This package implements the jcore data layer in Dart. The repository package
-root is dart; its package name remains jcore, and applications
-continue to import package:jcore/jcore.dart.
+This package implements the jcore framework in Dart with three main modules:
+- **data**: Data type registry, exact Numeric values, DbContext, and data operations
+- **metax**: AIX metadata schema models (the 10 canonical MetaX types)
+- **jux**: UI/UX framework with reactive ViewModels
 
-data provides the data type registry, exact Numeric values, jsonc,
-and data validation. jux, jsync, and implementations in other languages are
-planned. They do not have placeholder packages or APIs here.
+The repository package root is `dart/`; its package name is `jcore`. Applications
+import `package:jcore/jcore.dart` for all modules, or individual modules as needed.
+
+## Modules
+
+### MetaX Schema Models
+
+Import `package:jcore/metax.dart` for the AIX MetaX schema definitions:
+
+```dart
+import 'package:jcore/metax.dart';
+
+// Use schema models
+final model = ModelX(i: 1, c: 'CUST', n: 'Customer');
+final field = FieldX(i: 101, fpi: 1, c: 'name', n: 'Name');
+```
+
+The metax module provides:
+- DomainX, TypeG, TypeX (domain and type catalog)
+- TableX, ColumnX (physical schema)
+- ModelX, FieldX (logical schema)  
+- QueryX, ParamX, SqlX (query operations)
+- MapX (unified registry for constraints and relationships)
+
+### Data Operations
+
+Import `package:jcore/data.dart` for data operations:
+
+```dart
+import 'package:jcore/data.dart';
+
+// Use DbContext and type registry
+final ctx = DbContext();
+print(DataTypeRegistry.nameOf(1)); // SMALLINT
+```
+
+### UI Framework
+
+Import `package:jcore/jux.dart` for ViewModels and UI definitions.
 
 ## Data type registry
 

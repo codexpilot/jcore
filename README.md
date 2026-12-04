@@ -1,5 +1,7 @@
 # JCore
 
+> Shared principles and contract references are consolidated in the [JCore Constitution](CONSTITUTION.md).
+
 JCore is a multi-language foundation for data types, exact numeric values,
 jsonc, UI bindings, catalogs, and synchronization. It serves as the **source of truth** for AIX MetaX taxonomy and type definitions.
 
@@ -29,13 +31,13 @@ import remain `jcore` and `package:jcore/jcore.dart`.
 **Planned:**
 - jsync and other language implementations
 
-The Go MetaX models live at [`go/metax`](go/metax) and are published
-through the [`go`](go) module.
+The Go implementation lives at [`go`](go) and provides two packages: 
+`metax` (AIX metadata schema models) and `data` (data operations and DbContext).
 
 ## Language folders
 
-- `dart` — current data implementation.
-- `go` — current MetaX model implementation.
+- `dart` — Dart implementation: data, metax, and jux packages
+- `go` — Go implementation: metax and data packages
 - `pgsql`, `javascript`, `java`, `swift`, `csharp`, and `cplusplus` — coming
   soon.
 
@@ -52,10 +54,10 @@ dependencies:
 ```
 
 For the data type registry, package APIs, and Numeric behavior, see the
-[Dart package README](docs/dart/README.md). For module boundaries and
+[Dart package README](docs/dart/README.md). For the Go implementation,
+see the [Go README](go/README.md). For module boundaries and
 future language organization, see the
-[architecture overview](docs/architecture/README.md). For the Go MetaX
-models, see the [Go package README](go/metax/README.md).
+[architecture overview](docs/architecture/README.md).
 Browse the documentation index in [docs/README.md](docs/README.md).
 Contributor credit is listed in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
