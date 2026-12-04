@@ -13,7 +13,15 @@ Each operation defines its result groups and fields. QueryX uses the published r
 
 Send the main ModelX ID only in the header. Endpoints with no declared main ModelX omit `X-AIX-MXI`. For QueryX, the route identifies the operation and the existing `X-AIX-QXI` response header may also identify it. The QueryX-to-main-ModelX mapping and handling of missing or ambiguous query mappings remain open. AIXHub's current `X-AIX-OBJ` carries a schema object ID.
 
-The codec must identify the grouped response representation and the actual scalar encodings. A codec identifier, including `8008`, has not been selected for this contract. The earlier [JX body encoding draft](query-request-and-jsonc-encoding.md) describes a different flat response and its identifiers must not be assumed to identify this grouped body.
+The codec must identify the grouped response representation and the actual scalar encodings. **Codec 8118** is selected for this contract, using the encoding formula from the [JX body encoding specification](query-request-and-jsonc-encoding.md):
+
+**Codec 8118:** `encoding = J(8) × 1000 + N(1) × 100 + L(1) × 10 + D(8)`
+- **J=8**: Full JSON objects with field codes as keys
+- **N=1**: NUMERIC as JSON number
+- **L=1**: INT64 as JSON number
+- **D=8**: DateTime as epoch milliseconds (JSON integer)
+
+This encoding applies to row data within each group of the grouped response format.
 
 ## Response body
 
