@@ -6,6 +6,11 @@ import 'package:jcore/metax.dart';
 import '../codec/jx_codec.dart';
 import '../model/jx_table.dart';
 import '../model/meta.dart';
+import '../registry/model_registry.dart';
+import '../registry/typex_registry.dart';
+import '../registry/fieldx_registry.dart';
+import '../registry/query_registry.dart';
+import '../registry/param_registry.dart';
 import 'query_service.dart';
 import 'record_x.dart';
 
@@ -23,11 +28,11 @@ class DbContext {
 
   static final DbContext instance = DbContext();
 
-  final ModelRegistry models = ModelRegistry._();
-  final TypeXRegistry types = TypeXRegistry._();
-  final FieldXRegistry fields = FieldXRegistry._();
-  final QueryRegistry queries = QueryRegistry._();
-  final ParamRegistry params = ParamRegistry._();
+  final ModelRegistry models = ModelRegistry();
+  final TypeXRegistry types = TypeXRegistry();
+  final FieldXRegistry fields = FieldXRegistry();
+  final QueryRegistry queries = QueryRegistry();
+  final ParamRegistry params = ParamRegistry();
 
   QueryTransport? _queryService;
   Map<int, _CachedTable> _modelTables = {};
@@ -195,11 +200,11 @@ class DbContext {
     );
     final inflightCount = _inflightRequests.length;
 
-    models._clear();
-    types._clear();
-    fields._clear();
-    queries._clear();
-    params._clear();
+    models.clear();
+    types.clear();
+    fields.clear();
+    queries.clear();
+    params.clear();
     _modelTables = {};
     _modelBindings = {};
     _inflightRequests = {};

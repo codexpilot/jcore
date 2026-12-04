@@ -1,8 +1,9 @@
 /// data - Data types, exact numeric values, and grouped JX interchange format.
 library;
 
-// Data type registry and exact decimal values.
-export 'src/data/data_type_registry.dart';
+// Data type constants and registry.
+export 'src/model/datatypex.dart';
+export 'src/registry/datatype_registry.dart';
 export 'src/data/data_type_mapping.dart';
 export 'src/data/numeric.dart';
 

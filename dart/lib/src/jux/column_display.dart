@@ -1,4 +1,4 @@
-import '../data/data_type_registry.dart';
+import '../registry/datatype_registry.dart';
 
 String formatColumnValue(Object value, int dataTypeId) {
   switch (dataTypeId) {

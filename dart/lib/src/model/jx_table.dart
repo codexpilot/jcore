@@ -1,7 +1,7 @@
 import 'dart:collection';
 import 'dart:convert';
 
-import '../data/data_type_registry.dart';
+import '../registry/datatype_registry.dart';
 import 'meta.dart';
 import '../data/numeric.dart';
 

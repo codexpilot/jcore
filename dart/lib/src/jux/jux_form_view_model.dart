@@ -1,4 +1,4 @@
-import '../data/data_type_registry.dart';
+import '../registry/datatype_registry.dart';
 import '../data/numeric.dart';
 import '../data/numeric_value_validation.dart';
 import 'view_model.dart';

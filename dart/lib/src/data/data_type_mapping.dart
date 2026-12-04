@@ -1,4 +1,4 @@
-import 'data_type_registry.dart';
+import '../registry/datatype_registry.dart';
 
 /// Data type to PostgreSQL type mapping functions
 
