@@ -4,8 +4,8 @@ library;
 import 'package:jcore/metax.dart';
 
 import '../codec/jx_codec.dart';
-import 'jx_table.dart';
-import 'meta.dart';
+import '../model/jx_table.dart';
+import '../model/meta.dart';
 import 'query_service.dart';
 import 'record_x.dart';
 

@@ -1,9 +1,9 @@
 import 'dart:collection';
 import 'dart:convert';
 
-import 'data_type_registry.dart';
+import '../data/data_type_registry.dart';
 import 'meta.dart';
-import 'numeric.dart';
+import '../data/numeric.dart';
 
 /// A grouped query result decoded from the QueryX projection contract.
 ///

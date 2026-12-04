@@ -1,7 +1,7 @@
 /// Workspace-level view model for managing full views and navigation.
 library;
 
-import '../data/jx_table.dart';
+import '../model/jx_table.dart';
 import '../data/query_service.dart';
 import 'view_model.dart';
 import 'uidef.dart';

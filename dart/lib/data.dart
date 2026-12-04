@@ -14,8 +14,8 @@ export 'src/data/query_service.dart';
 
 // Database context and row structures.
 export 'src/data/db_context.dart';
-export 'src/data/jx_table.dart';
-export 'src/data/meta.dart';
+export 'src/model/jx_table.dart';
+export 'src/model/meta.dart';
 export 'src/data/record_x.dart';
 
 // JX data encoding/decoding.

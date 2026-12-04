@@ -1,6 +1,6 @@
 /// MetaX models for AIX metadata tables
 ///
-/// This library provides Dart models for the 10 canonical AIX MetaX types:
+/// This library provides Dart models for the AIX MetaX types:
 /// - DomainX: Domain hierarchy (cox.domainx)
 /// - TypeG: Type groups (cox.typeg)
 /// - TypeX: Type catalog (cox.typex)
@@ -14,14 +14,14 @@
 /// - MapX: Unified registry for constraints, relationships, and value mappings (mx.mapx)
 library;
 
-export 'src/metax/domainx.dart';
-export 'src/metax/typeg.dart';
-export 'src/metax/typex.dart';
-export 'src/metax/tablex.dart';
-export 'src/metax/columnx.dart';
-export 'src/metax/modelx.dart';
-export 'src/metax/fieldx.dart';
-export 'src/metax/queryx.dart';
-export 'src/metax/paramx.dart';
-export 'src/metax/sqlx.dart';
-export 'src/metax/mapx.dart';
+export 'src/model/domainx.dart';
+export 'src/model/typeg.dart';
+export 'src/model/typex.dart';
+export 'src/model/tablex.dart';
+export 'src/model/columnx.dart';
+export 'src/model/modelx.dart';
+export 'src/model/fieldx.dart';
+export 'src/model/queryx.dart';
+export 'src/model/paramx.dart';
+export 'src/model/sqlx.dart';
+export 'src/model/mapx.dart';
