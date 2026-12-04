@@ -5,27 +5,27 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/codexpilot/jcore/go/metax"
+	"github.com/codexpilot/jcore/go/models"
 )
 
 // ModelRegistry provides lookup by ID, name, and code
 type ModelRegistry struct {
-	byID   map[int]*metax.ModelX
-	byName map[string][]*metax.ModelX
-	byCode map[string]*metax.ModelX
+	byID   map[int]*models.ModelX
+	byName map[string][]*models.ModelX
+	byCode map[string]*models.ModelX
 }
 
 // NewModelRegistry creates an empty registry
 func NewModelRegistry() *ModelRegistry {
 	return &ModelRegistry{
-		byID:   make(map[int]*metax.ModelX),
-		byName: make(map[string][]*metax.ModelX),
-		byCode: make(map[string]*metax.ModelX),
+		byID:   make(map[int]*models.ModelX),
+		byName: make(map[string][]*models.ModelX),
+		byCode: make(map[string]*models.ModelX),
 	}
 }
 
 // Add validates and adds a model to the registry
-func (r *ModelRegistry) Add(model *metax.ModelX) error {
+func (r *ModelRegistry) Add(model *models.ModelX) error {
 	if model == nil {
 		return fmt.Errorf("model is nil")
 	}
@@ -58,12 +58,12 @@ func (r *ModelRegistry) Add(model *metax.ModelX) error {
 }
 
 // ByID looks up model by ID
-func (r *ModelRegistry) ByID(id int) *metax.ModelX {
+func (r *ModelRegistry) ByID(id int) *models.ModelX {
 	return r.byID[id]
 }
 
 // ByName looks up model by name (returns error if ambiguous)
-func (r *ModelRegistry) ByName(name string) (*metax.ModelX, error) {
+func (r *ModelRegistry) ByName(name string) (*models.ModelX, error) {
 	models := r.byName[name]
 	if len(models) == 0 {
 		return nil, nil
@@ -80,7 +80,7 @@ func (r *ModelRegistry) ByName(name string) (*metax.ModelX, error) {
 }
 
 // ByCode looks up model by code
-func (r *ModelRegistry) ByCode(code string) *metax.ModelX {
+func (r *ModelRegistry) ByCode(code string) *models.ModelX {
 	return r.byCode[code]
 }
 
@@ -102,9 +102,9 @@ func (r *ModelRegistry) Contains(id int) bool {
 
 // Clear removes all models
 func (r *ModelRegistry) Clear() {
-	r.byID = make(map[int]*metax.ModelX)
-	r.byName = make(map[string][]*metax.ModelX)
-	r.byCode = make(map[string]*metax.ModelX)
+	r.byID = make(map[int]*models.ModelX)
+	r.byName = make(map[string][]*models.ModelX)
+	r.byCode = make(map[string]*models.ModelX)
 }
 
 // SchemaRegistry provides lookup by model ID
@@ -178,7 +178,7 @@ func NewDBContext() *DBContext {
 }
 
 // Activate validates and activates models and schemas together
-func (ctx *DBContext) Activate(models []*metax.ModelX, schemas map[int]*Schema) error {
+func (ctx *DBContext) Activate(models []*models.ModelX, schemas map[int]*Schema) error {
 	// Create new registries
 	newModels := NewModelRegistry()
 	newSchemas := NewSchemaRegistry()

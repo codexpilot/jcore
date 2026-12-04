@@ -3,24 +3,24 @@ package data
 import (
 	"testing"
 
-	"github.com/codexpilot/jcore/go/metax"
+	"github.com/codexpilot/jcore/go/models"
 )
 
 func TestModelRegistry(t *testing.T) {
 	registry := NewModelRegistry()
 
 	// Create test models
-	model1 := &metax.ModelX{
+	model1 := &models.ModelX{
 		ID: 1,
 		N:  stringPtr("Customer"),
 		C:  stringPtr("CUST"),
 	}
-	model2 := &metax.ModelX{
+	model2 := &models.ModelX{
 		ID: 2,
 		N:  stringPtr("Order"),
 		C:  stringPtr("ORDER"),
 	}
-	model3 := &metax.ModelX{
+	model3 := &models.ModelX{
 		ID: 3,
 		N:  stringPtr("Customer"), // Duplicate name
 		C:  stringPtr("CUST2"),
@@ -58,13 +58,13 @@ func TestModelRegistry(t *testing.T) {
 	}
 
 	// Test duplicate ID
-	duplicate := &metax.ModelX{ID: 1, C: stringPtr("DUP")}
+	duplicate := &models.ModelX{ID: 1, C: stringPtr("DUP")}
 	if err := registry.Add(duplicate); err == nil {
 		t.Error("Should reject duplicate ID")
 	}
 
 	// Test duplicate code
-	duplicateCode := &metax.ModelX{ID: 10, C: stringPtr("CUST")}
+	duplicateCode := &models.ModelX{ID: 10, C: stringPtr("CUST")}
 	if err := registry.Add(duplicateCode); err == nil {
 		t.Error("Should reject duplicate code")
 	}
@@ -74,7 +74,7 @@ func TestDBContext(t *testing.T) {
 	ctx := NewDBContext()
 
 	// Create test model
-	model := &metax.ModelX{
+	model := &models.ModelX{
 		ID: 100,
 		C:  stringPtr("TEST"),
 	}
@@ -91,7 +91,7 @@ func TestDBContext(t *testing.T) {
 	schemas := map[int]*Schema{100: schema}
 
 	// Test activation
-	if err := ctx.Activate([]*metax.ModelX{model}, schemas); err != nil {
+	if err := ctx.Activate([]*models.ModelX{model}, schemas); err != nil {
 		t.Fatalf("Activation failed: %v", err)
 	}
 
@@ -106,8 +106,8 @@ func TestDBContext(t *testing.T) {
 	}
 
 	// Test missing schema error
-	model2 := &metax.ModelX{ID: 200, C: stringPtr("NOSCHEMA")}
-	if err := ctx.Activate([]*metax.ModelX{model2}, schemas); err == nil {
+	model2 := &models.ModelX{ID: 200, C: stringPtr("NOSCHEMA")}
+	if err := ctx.Activate([]*models.ModelX{model2}, schemas); err == nil {
 		t.Error("Should reject model without schema")
 	}
 
@@ -223,7 +223,7 @@ func TestComposedRow(t *testing.T) {
 
 func TestModelXComposedFields(t *testing.T) {
 	// Test non-composed model
-	model1 := &metax.ModelX{
+	model1 := &models.ModelX{
 		ID:   1,
 		MXIS: []int{},
 	}
@@ -233,7 +233,7 @@ func TestModelXComposedFields(t *testing.T) {
 
 	// Test composed model
 	mtx := 370000
-	model2 := &metax.ModelX{
+	model2 := &models.ModelX{
 		ID:   2,
 		MTX:  &mtx,
 		MXIS: []int{10, 20, 30},
