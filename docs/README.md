@@ -3,6 +3,7 @@
 ## Current documentation
 
 - [Architecture and repository layout](architecture/README.md)
+- [Query response contract](architecture/query-response-contract.md) for all AIX JSON endpoints
 - [Dart package API and usage](dart/README.md)
 - [JNF encoding specification](dart/JNF_ENCODING_SPEC.md)
 - [Integration guide](INTEGRATION.md)

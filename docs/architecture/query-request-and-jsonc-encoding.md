@@ -1,6 +1,6 @@
 # JX body encoding
 
-> The agreed target for grouped QueryX response composition is documented in [QueryX response contract](query-response-contract.md). This document describes an earlier flat-body encoding draft; its body structure and codec identifiers are not automatically the grouped contract.
+> This document records an earlier flat-body encoding draft. The [Query response contract](query-response-contract.md) defines the shared target for all AIX JSON endpoints, including QueryX. Codec identifiers for that contract remain open.
 
 Draft for the JCore codec used by Context Studio and Dataset. JCore is a shared library within the query architecture. The Database, Backend, and FrontEnd responsibilities and HTTP headers are defined in the AIX developer note at `docs/apihub/architecture/query-response-developer-note.md`.
 

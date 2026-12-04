@@ -50,7 +50,7 @@ High-level system architecture and master references.
 | [taxonomy.md](architecture/taxonomy.md) | ⭐ **MASTER REFERENCE** | Complete taxonomy, TypeX groups, MetaX tables, naming patterns |
 | [query-system.md](architecture/query-system.md) | Query architecture | QueryX design and execution model |
 | [queryx-redesign.md](architecture/queryx-redesign.md) | Query implementation | Detailed QueryX implementation |
-| [query-response-contract.md](architecture/query-response-contract.md) | Response format | Standard response structure |
+| [Query response contract](architecture/query-response-contract.md) | Shared JSON response format | Grouped rows, metadata, outcome, and pagination across AIX endpoints |
 | [query-response-update-cycle.md](architecture/query-response-update-cycle.md) | Versioning | Schema versioning and evolution |
 | [query-request-and-jsonc-encoding.md](architecture/query-request-and-jsonc-encoding.md) | Request format | Request encoding specifications |
 | [modelx-composition.md](architecture/modelx-composition.md) | Model composition | Composed models and sections |

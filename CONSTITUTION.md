@@ -27,11 +27,11 @@ Detailed rules: [taxonomy](docs/architecture/taxonomy.md), [ID patterns](docs/ta
 
 Detailed rules: [coding standards](docs/guides/coding-standards.md), [system columns](docs/taxonomy/SYSTEM-COLUMNS.md), [parent rules](docs/taxonomy/PARENT-RULES.md), and [DomainX provenance](docs/taxonomy/DOMAINX-SPECIAL.md).
 
-## 4. QueryX response contract
+## 4. Query response contract
 
-The target QueryX response groups all result rows in `data`, carries one corresponding metadata object per group in `meta`, and places the operation outcome in `result`. Optional top-level `pagination` applies only to the main group `data[0]`. The response headers identify the main ModelX with `X-AIX-MXI` and the actual response codec with `X-AIX-CODEC`.
+All AIX HTTP APIs use the same target envelope for JSON responses, including errors. It groups result rows in `data`, carries one corresponding metadata object per group in `meta`, and places the operation outcome in `result`. Optional top-level `pagination` applies only to the main group `data[0]`. The response headers identify the actual codec with `X-AIX-CODEC` and the main ModelX, where declared, with `X-AIX-MXI`.
 
-The [QueryX response contract](docs/architecture/query-response-contract.md) is the detailed specification, including scalar, empty, and error examples. Its codec identifier and QueryX-to-main-ModelX mapping are not yet selected. Existing AIXHub responses do not yet implement this target; migrate and version producers and consumers together.
+The [Query response contract](docs/architecture/query-response-contract.md) governs QueryX and every other AIX endpoint that returns JSON. It includes scalar, empty, and error examples. The codec identifier and QueryX-to-main-ModelX mapping remain open. Existing endpoint formats require a coordinated migration of producers and consumers.
 
 ## 5. Known source conflicts
 

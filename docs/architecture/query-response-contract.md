@@ -1,21 +1,23 @@
-# QueryX response contract
+# Query response contract
 
-This document records the agreed target response composition for QueryX. It is a design contract, not a claim that the current AIXHub, APIHub, or JCore implementation already emits or decodes this shape. The QueryX-to-ModelX mapping, codec identifier and codec details remain to be defined before implementation.
+Every AIX HTTP API must use this envelope for JSON responses, including successes and errors. The rule applies across AIXHub, APIHub, and other AIX services. Authentication, metadata, version, health, and administrative endpoints follow the same contract as `/api/query/{q}`.
+
+Each operation defines its result groups and fields. QueryX uses the published result projection for that definition. This is the target for adoption as services and clients migrate.
 
 ## Response headers
 
 | Header | Meaning |
 | --- | --- |
-| `X-AIX-MXI` | ID of the main ModelX represented by the response. |
+| `X-AIX-MXI` | ID of the main ModelX declared for the response, when the operation has one. |
 | `X-AIX-CODEC` | Identifier of the codec actually used to encode the response. |
 
-The main ModelX ID belongs in the response header, not the body. The route already identifies the QueryX operation; an existing `X-AIX-QXI` response header may also identify it. Do not infer a ModelX ID from the current `X-AIX-OBJ`: the current object ID is not established as a ModelX ID. Define an explicit QueryX-to-main-ModelX mapping and its behavior when missing or ambiguous.
+Send the main ModelX ID only in the header. Endpoints with no declared main ModelX omit `X-AIX-MXI`. For QueryX, the route identifies the operation and the existing `X-AIX-QXI` response header may also identify it. The QueryX-to-main-ModelX mapping and handling of missing or ambiguous query mappings remain open. AIXHub's current `X-AIX-OBJ` carries a schema object ID.
 
 The codec must identify the grouped response representation and the actual scalar encodings. A codec identifier, including `8008`, has not been selected for this contract. The earlier [JX body encoding draft](query-request-and-jsonc-encoding.md) describes a different flat response and its identifiers must not be assumed to identify this grouped body.
 
 ## Response body
 
-A JSON response has `data`, `meta`, and `result`. A paginated response can also have a top-level `pagination` object.
+Every JSON response has `data`, `meta`, and `result`. For paginated responses, `pagination` is a separate, optional top-level object.
 
 ```json
 {
@@ -49,7 +51,13 @@ A JSON response has `data`, `meta`, and `result`. A paginated response can also 
 
 `data` is an array of groups; each group is an array of row objects. `data[0]` is the main group. A scalar is a field in one row in one group, for example `[[{"count":27}]]`. A single row and multiple rows use the same structure. An empty main group is `[[]]`.
 
-The published QueryX projection identifies the groups and their fields. For example, `invoice_i` above expresses the relationship through a data field; a `parent` field is not required merely because groups are related. The representation of relationships that cannot be expressed through returned fields remains open.
+The operation's result definition identifies the groups and fields. For example, `invoice_i` above expresses the relationship through a data field. The representation of relationships that cannot be expressed through returned fields remains open.
+
+A version endpoint uses the same envelope with one group and one row.
+
+```json
+{"data":[[{"version":"1.0.0"}]],"meta":[{}],"result":{"message":"successfull"}}
+```
 
 ### `meta`
 
@@ -77,6 +85,8 @@ A request-wide error may have no result groups:
 {"data":[],"meta":[],"result":{"message":"error-Invalid filter"}}
 ```
 
-## Implementation boundaries
+## Adoption and media types
 
-The active AIXHub grouped QueryX response uses a different shape, including a top-level `parents` array. Its current grouped handler does not negotiate a codec. Introduce the new contract with explicit versioning and migrate producers, decoders, documentation and consumers together. Do not label current output with a codec whose definition it does not satisfy. SQL or binary downloads and HTTP responses without a body are outside this JSON body contract.
+The active AIXHub QueryX handler still serves grouped `data` and top-level `parents` and uses its existing headers. Other API routes still have their own response shapes. Introduce the contract with explicit versioning and migrate producers, decoders, and consumers together.
+
+The envelope applies to HTTP responses with a JSON body, including JSON failures from download endpoints. SQL and binary downloads retain their media types. HTTP responses whose semantics omit the body have no JSON envelope.
