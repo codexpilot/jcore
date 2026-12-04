@@ -1,4 +1,4 @@
-package metax
+package data
 
 // GetPostgresType returns the PostgreSQL DDL type string for a catalog ID.
 //

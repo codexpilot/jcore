@@ -1,4 +1,4 @@
-package metax
+package data
 
 // Meta represents a model's identity and field schemas.
 //

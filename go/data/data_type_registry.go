@@ -1,4 +1,4 @@
-package metax
+package data
 
 import (
 	"fmt"
