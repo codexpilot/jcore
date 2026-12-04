@@ -8,9 +8,6 @@ import '../model/jx_table.dart';
 import '../model/meta.dart';
 import '../registry/model_registry.dart';
 import '../registry/typex_registry.dart';
-import '../registry/fieldx_registry.dart';
-import '../registry/query_registry.dart';
-import '../registry/param_registry.dart';
 import 'query_service.dart';
 import 'record_x.dart';
 

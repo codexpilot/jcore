@@ -102,3 +102,83 @@ extension _DbContextMetadata on DbContext {
   }
 }
 
+
+/// Field registry with lookup by ID and model.
+class FieldXRegistry {
+  FieldXRegistry();
+
+  Map<int, FieldX> _byId = {};
+  Map<int, List<FieldX>> _byModel = {};
+
+  FieldX? byId(int id) => _byId[id];
+  List<FieldX> byModel(int modelId) => _byModel[modelId] ?? const [];
+  Iterable<int> get ids => _byId.keys;
+  Iterable<FieldX> get all => _byId.values;
+  bool contains(int id) => _byId.containsKey(id);
+
+  void activate(List<FieldX> fields) {
+    _byId = {for (final f in fields) f.i: f};
+    _byModel = {};
+    for (final field in fields) {
+      _byModel.putIfAbsent(field.mxi, () => []).add(field);
+    }
+    for (final list in _byModel.values) {
+      list.sort((a, b) => a.i.compareTo(b.i));
+    }
+  }
+
+  void clear() {
+    _byId = {};
+    _byModel = {};
+  }
+}
+
+/// Query registry with lookup by ID and code.
+class QueryRegistry {
+  QueryRegistry();
+
+  Map<int, QueryX> _byId = {};
+  Map<String, QueryX> _byCode = {};
+
+  QueryX? byId(int id) => _byId[id];
+  QueryX? byCode(String code) => _byCode[code];
+  Iterable<int> get ids => _byId.keys;
+  Iterable<QueryX> get all => _byId.values;
+  bool contains(int id) => _byId.containsKey(id);
+
+  void activate(List<QueryX> queries) {
+    _byId = {for (final q in queries) q.i: q};
+    _byCode = {for (final q in queries) q.c: q};
+  }
+
+  void clear() {
+    _byId = {};
+    _byCode = {};
+  }
+}
+
+/// Parameter registry with lookup by query and code.
+class ParamRegistry {
+  ParamRegistry();
+
+  Map<int, List<ParamX>> _byQuery = {};
+  Map<int, Map<String, ParamX>> _byQueryCode = {};
+
+  List<ParamX> byQuery(int queryId) => _byQuery[queryId] ?? const [];
+  ParamX? byCode(int queryId, String code) => _byQueryCode[queryId]?[code];
+  Iterable<int> get queryIds => _byQuery.keys;
+
+  void activate(List<ParamX> params) {
+    _byQuery = {};
+    _byQueryCode = {};
+    for (final param in params) {
+      _byQuery.putIfAbsent(param.qxi, () => []).add(param);
+      _byQueryCode.putIfAbsent(param.qxi, () => {})[param.c] = param;
+    }
+  }
+
+  void clear() {
+    _byQuery = {};
+    _byQueryCode = {};
+  }
+}
