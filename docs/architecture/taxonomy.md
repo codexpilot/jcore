@@ -108,7 +108,7 @@ JCore uses **group-specific patterns** instead of generic `txi` for type referen
 
 | Group | Field Name | Singular | Plural | Description |
 |---:|---|---|---|---|
-| 3 | Data Type | **dtx** | **dtxs** | Data type reference |
+| 3 | Data Type | **dt** | **dts** | Data type reference |
 | 4 | Table Type | **ttx** | **ttxs** | Table type reference |
 | 5 | Column Type | **ctx** | **ctxs** | Column type reference |
 | 6 | Model Type | **mtx** | **mtxs** | Model type reference |
@@ -164,11 +164,11 @@ CREATE TABLE mx.domainx (
 
 ### TableX and ColumnX
 
-TableX owns physical table identity, table type `ttx`, and partition interval `px` where required. ColumnX belongs to a TableX through `txi` and shares its domain. `ctx` identifies the column role and `dtx` the data type. [TableX schema](../../../db/aix/tables/tablex.sql) · [ColumnX schema](../../../db/aix/tables/columnx.sql)
+TableX owns physical table identity, table type `ttx`, and partition interval `px` where required. ColumnX belongs to a TableX through `txi` and shares its domain. `ctx` identifies the column role and `dt` the data type. [TableX schema](../../../db/aix/tables/tablex.sql) · [ColumnX schema](../../../db/aix/tables/columnx.sql)
 
 ### ModelX and FieldX
 
-ModelX owns logical record identity. `mtx` identifies its authoring type and `ps` lists parent ModelX IDs. FieldX belongs to a same-domain ModelX through `mxi`. `ctx` identifies its column role, `dtx` the data type, and `ftx` its input and output eligibility. `ModelX.txis` and `FieldX.cxis` are read-only linkage previews derived from usable MapX rules. Both are sorted, distinct ID arrays and default to `[]`. [ModelX schema](../../../db/aix/tables/modelx.sql) · [FieldX schema](../../../db/aix/tables/fieldx.sql) · [MapX linkage previews](../reference/mapx-design.md#modelx-linkage-preview)
+ModelX owns logical record identity. `mtx` identifies its authoring type and `ps` lists parent ModelX IDs. FieldX belongs to a same-domain ModelX through `mxi`. `ctx` identifies its column role, `dt` the data type, and `ftx` its input and output eligibility. `ModelX.txis` and `FieldX.cxis` are read-only linkage previews derived from usable MapX rules. Both are sorted, distinct ID arrays and default to `[]`. [ModelX schema](../../../db/aix/tables/modelx.sql) · [FieldX schema](../../../db/aix/tables/fieldx.sql) · [MapX linkage previews](../reference/mapx-design.md#modelx-linkage-preview)
 
 ### MapX
 
@@ -180,7 +180,7 @@ ModelX owns logical record identity. `mtx` identifies its authoring type and `ps
 
 ### ParamX
 
-`qxi` identifies the owning same-domain QueryX. `c` is unique within that query. `ptx` identifies purpose, `dtx` identifies value type, `direction` records input and output eligibility, and `req` specifies requiredness. `metadata` is a JSON object for defaults and operation-specific constraints. [ParamX schema](../../../db/aix/tables/paramx.sql) · [Parameter types](../reference/parameter-types.md)
+`qxi` identifies the owning same-domain QueryX. `c` is unique within that query. `ptx` identifies purpose, `dt` identifies value type, `direction` records input and output eligibility, and `req` specifies requiredness. `metadata` is a JSON object for defaults and operation-specific constraints. [ParamX schema](../../../db/aix/tables/paramx.sql) · [Parameter types](../reference/parameter-types.md)
 
 ---
 
@@ -403,7 +403,7 @@ n      -- name
 c      -- code
 p      -- parent
 ttx    -- table type
-dtx    -- data type
+dt     -- data type
 ```
 
 ### Level 2: Variable Names (Code)
@@ -414,7 +414,7 @@ Taxonomy pattern with `v_` prefix:
 v_dxi   -- DomainX ID variable
 v_mxi   -- ModelX ID variable
 v_fxi   -- FieldX ID variable
-v_dtx   -- Data type variable
+v_dt    -- Data type variable
 v_ttx   -- Table type variable
 v_ctx   -- Column type variable
 ```
@@ -466,7 +466,7 @@ pt INT NOT NULL  -- Wrong
 
 **Correct (Taxonomy Compliant):**
 ```sql
-dtx INT NOT NULL  -- Correct
+dt INT NOT NULL   -- Correct
 ttx INT NOT NULL  -- Correct
 ctx INT NOT NULL  -- Correct
 mtx INT NOT NULL  -- Correct
@@ -482,7 +482,6 @@ Existing taxonomy updates include:
 - `modelx.mt` → `modelx.mtx`
 - `queryx.qt` → `queryx.qtx`
 - `tablex.tt` → `tablex.ttx`
-- `columnx.dt` → `columnx.dtx`
 - `columnx.ct` → `columnx.ctx`
 - `fieldx.ft` → `fieldx.ftx`
 - `paramx.pt` → `paramx.ptx`
@@ -493,8 +492,8 @@ Existing taxonomy updates include:
 
 Before claiming JCore compliance, verify:
 
-- [ ] Database schema uses `mtx`, `qtx`, `ttx`, `dtx`, `ctx`, `ftx`, `ptx`
-- [ ] No references to `mt`, `qt`, `tt`, `dt`, `ct`, `ft`, `pt` in schema
+- [ ] Database schema uses `mtx`, `qtx`, `ttx`, `dt`, `ctx`, `ftx`, `ptx`
+- [ ] No references to `mt`, `qt`, `tt`, `ct`, `ft`, `pt` as type fields in schema
 - [ ] Documentation uses correct "Model" terminology
 - [ ] API uses correct identifier names (modelId, mxi, etc.)
 - [ ] JSON keys match JCore taxonomy
@@ -518,7 +517,7 @@ mapxi/mapxis           tx/txs
 
 ### Type Patterns
 ```
-dtx/dtxs (Group 3)    ttx/ttxs (Group 4)    ctx/ctxs (Group 5)
+dt/dts (Group 3)      ttx/ttxs (Group 4)    ctx/ctxs (Group 5)
 mtx/mtxs (Group 6)    ftx/ftxs (Group 7)    qtx/qtxs (Group 8)
 ptx/ptxs (Group 9)
 ```

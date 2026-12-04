@@ -34,7 +34,7 @@ Each TypeX group has its own pattern to distinguish the reference context:
 
 | TypeX Group | Singular | Plural | Description |
 |-------------|----------|--------|-------------|
-| Group 3 | dtx | dtxs | Data type (for ColumnX) |
+| Group 3 | dt | dts | Data type (for ColumnX) |
 | Group 4 | ttx | ttxs | Table type (for TableX) |
 | Group 5 | ctx | ctxs | Column type (for ColumnX) |
 | Group 6 | mtx | mtxs | Model type (for ModelX) |
@@ -53,18 +53,18 @@ Using `txi/txis` for type references would be confusing:
 
 Group-specific patterns solve this:
 - `txi` = TableX ID reference
-- `dtx` = Data type ID reference (TypeX group 3)
+- `dt` = Data type ID reference (TypeX group 3)
 - `ttx` = Table type ID reference (TypeX group 4)
 
 ---
 
 ## Pattern Rules
 
-1. **Column names** use the taxonomy pattern: `dtx`, `ttx`, `ctx`, `mtx`, `ftx`
-2. **Variable names** add `v_` prefix: `v_dtx`, `v_ttx`, `v_ctx`, `v_mtx`, `v_ftx`
-3. **Plural forms** add `s`: `dtxs`, `ttxs`, `ctxs`, `mtxs`, `ftxs`
+1. **Column names** use the taxonomy pattern: `dt`, `ttx`, `ctx`, `mtx`, `ftx`
+2. **Variable names** add `v_` prefix: `v_dt`, `v_ttx`, `v_ctx`, `v_mtx`, `v_ftx`
+3. **Plural forms** add `s`: `dts`, `ttxs`, `ctxs`, `mtxs`, `ftxs`
 4. **SQLX** is a special case using `sqtx` (not just `sx`)
-5. **JSON keys** use the taxonomy pattern: `"dtx"`, `"ttx"`, `"ctx"`, etc.
+5. **JSON keys** use the taxonomy pattern: `"dt"`, `"ttx"`, `"ctx"`, etc.
 
 ---
 
@@ -86,7 +86,7 @@ CREATE TABLE mx.columnx (
     i BIGINT PRIMARY KEY,
     dxi INT NOT NULL REFERENCES mx.domainx(i),
     txi BIGINT NOT NULL,                       -- Parent table reference
-    dtx INT NOT NULL REFERENCES cox.typex(i),  -- Data type
+    dt INT NOT NULL REFERENCES cox.typex(i),   -- Data type
     ctx INT NOT NULL REFERENCES cox.typex(i),  -- Column type
     n TEXT NOT NULL
 );
@@ -129,25 +129,25 @@ CREATE FUNCTION setcolumnx(input jsonb) RETURNS jsonb AS $$
 DECLARE
     v_dxi INT;
     v_txi BIGINT;
-    v_dtx INT;                 -- Data type variable
+    v_dt INT;                  -- Data type variable
     v_ctx INT;                 -- Column type variable
 BEGIN
     v_dxi := (input->>'dxi')::int;
     v_txi := (input->>'txi')::bigint;
-    v_dtx := (input->>'dtx')::int;
+    v_dt := (input->>'dt')::int;
     v_ctx := (input->>'ctx')::int;
     
-    -- Validate v_dtx is in group 3, v_ctx in group 5
-    IF NOT EXISTS (SELECT 1 FROM cox.typex WHERE i = v_dtx AND g = 3) THEN
-        RAISE EXCEPTION 'Invalid data type: % must be in TypeX group 3', v_dtx;
+    -- Validate v_dt is in group 3, v_ctx in group 5
+    IF NOT EXISTS (SELECT 1 FROM cox.typex WHERE i = v_dt AND g = 3) THEN
+        RAISE EXCEPTION 'Invalid data type: % must be in TypeX group 3', v_dt;
     END IF;
     
     IF NOT EXISTS (SELECT 1 FROM cox.typex WHERE i = v_ctx AND g = 5) THEN
         RAISE EXCEPTION 'Invalid column type: % must be in TypeX group 5', v_ctx;
     END IF;
     
-    INSERT INTO mx.columnx (i, dxi, txi, dtx, ctx, n)
-    VALUES (v_i, v_dxi, v_txi, v_dtx, v_ctx, v_n)
+    INSERT INTO mx.columnx (i, dxi, txi, dt, ctx, n)
+    VALUES (v_i, v_dxi, v_txi, v_dt, v_ctx, v_n)
     RETURNING *;
 END;
 $$ LANGUAGE plpgsql;
@@ -161,7 +161,7 @@ $$ LANGUAGE plpgsql;
   "dxi": 1,
   "txi": 100,
   "ttx": 400001,
-  "dtx": 300007,
+  "dt": 300007,
   "ctx": 500002,
   "n": "Example Table"
 }
@@ -192,7 +192,7 @@ The API layer translates between descriptive names and taxonomy patterns.
 
 | Schema Column | Variable | JSON Key | API Field | TypeX Group |
 |---------------|----------|----------|-----------|-------------|
-| dtx | v_dtx | "dtx" | dataType | 3 |
+| dt | v_dt | "dt" | dataType | 3 |
 | ttx | v_ttx | "ttx" | tableType | 4 |
 | ctx | v_ctx | "ctx" | columnType | 5 |
 | mtx | v_mtx | "mtx" | modelType | 6 |
@@ -211,9 +211,9 @@ When validating type references, use the group-specific variable names:
 -- Validate data type is in correct group
 IF NOT EXISTS (
     SELECT 1 FROM cox.typex 
-    WHERE i = v_dtx AND g = 3
+    WHERE i = v_dt AND g = 3
 ) THEN
-    RAISE EXCEPTION 'Invalid data type: % must be in TypeX group 3', v_dtx;
+    RAISE EXCEPTION 'Invalid data type: % must be in TypeX group 3', v_dt;
 END IF;
 
 -- Validate table type
@@ -227,32 +227,21 @@ END IF;
 
 ---
 
-## Migration Note
+## Implementation Note
 
-AIX schemas currently use `dt`, `tt`, `ct`, `mt`, `ft` instead of `dtx`, `ttx`, `ctx`, `mtx`, `ftx`. This is incorrect and requires migration:
+**Data Type Field Exception:** Group 3 (Data Type) uses the shorter `dt` pattern instead of `dtx`:
+- Schema column: `dt` (not `dtx`)
+- Variable: `v_dt` (not `v_dtx`)  
+- JSON key: `"dt"` (not `"dtx"`)
 
-**Current (incorrect):**
-```sql
-dt INT NOT NULL  -- Wrong
-tt INT NOT NULL  -- Wrong
-ct INT NOT NULL  -- Wrong
-```
-
-**Correct (taxonomy compliant):**
-```sql
-dtx INT NOT NULL  -- Correct
-ttx INT NOT NULL  -- Correct
-ctx INT NOT NULL  -- Correct
-```
-
-All AIX schemas must be updated to follow the taxonomy pattern.
+This exception maintains consistency with the actual JCore implementation across Dart, Go, and database schemas. All other type groups use the full three-letter pattern (`ttx`, `ctx`, `mtx`, `ftx`, `qtx`, `ptx`).
 
 ---
 
 ## Summary
 
 - **Generic:** Use `tx/txs` when type group is unknown or mixed
-- **Specific:** Use group pattern (`dtx`, `ttx`, `ctx`, etc.) for type references
+- **Specific:** Use group pattern (`dt`, `ttx`, `ctx`, etc.) for type references
 - **Never:** Use `txi/txis` for TypeX references (conflicts with TableX)
 - **Always:** Match the pattern to the TypeX group being referenced
 - **Consistency:** Use the same pattern in columns, variables, and JSON keys

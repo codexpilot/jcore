@@ -20,7 +20,7 @@ The query type identifies system, table, or model Get/Set behavior. A separate Q
 
 ## ParamX and SQLX
 
-A ParamX belongs to one QueryX through `qxi`. AIX enforces same-domain ownership and unique argument code `c` within that query. The setter derives the domain from QueryX. `ptx` records the argument's purpose, `dtx` its value type, `direction` its flow, and `req` whether it is required. `metadata` is an object for defaults and operation-specific constraints. The dedicated operation interprets these declarations through the runtime contract. [ParamX schema](../../../db/aix/tables/paramx.sql) · [ParamX CRUD](../../../db/aix/functions/paramx_crud.sql) · [Parameter types](../reference/parameter-types.md)
+A ParamX belongs to one QueryX through `qxi`. AIX enforces same-domain ownership and unique argument code `c` within that query. The setter derives the domain from QueryX. `ptx` records the argument's purpose, `dt` its value type, `direction` its flow, and `req` whether it is required. `metadata` is an object for defaults and operation-specific constraints. The dedicated operation interprets these declarations through the runtime contract. [ParamX schema](../../../db/aix/tables/paramx.sql) · [ParamX CRUD](../../../db/aix/functions/paramx_crud.sql) · [Parameter types](../reference/parameter-types.md)
 
 SQLX stores the SQL body in `s`. Its key `(qxi, dbt)` selects one implementation for the QueryX and database type. QueryX's `c` names the function used by the proposed dispatch contract. [SQLX schema](../../../db/aix/tables/sqlx.sql)
 

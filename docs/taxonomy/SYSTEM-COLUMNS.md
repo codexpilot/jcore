@@ -143,7 +143,7 @@ CREATE TABLE [schema].[tablename] (
 
 ### t (Type)
 - Legacy column for type references
-- **Deprecated:** Use group-specific patterns (dtx, ttx, ctx, etc.) instead
+- **Deprecated:** Use group-specific patterns (dt, ttx, ctx, etc.) instead
 - May still appear in older schemas
 
 ### n (Name)

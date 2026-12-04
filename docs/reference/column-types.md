@@ -745,7 +745,7 @@ INSERT INTO aix.typex (i, n, c, parent_group)
 VALUES (200701, 'UUID Not Null', 'UUID_NOT_NULL', 200700);
 
 -- 3. Update FieldX metadata
-INSERT INTO aix.fieldx (mx, n, c, dtx, ctx)
+INSERT INTO aix.fieldx (mx, n, c, dt, ctx)
 VALUES (100, 'Product UUID', 'c9', 10007, 200701);
 ```
 

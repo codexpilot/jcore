@@ -1,6 +1,6 @@
 # Parameter types
 
-`ParamX.ptx` references TypeX Group 9 and identifies a parameter's purpose. `ParamX.dtx` identifies its value type through TypeX Group 3. `qxi` identifies the owning query, and `c` names the argument within that query. [ParamX schema](../../../db/aix/tables/paramx.sql) · [Data types](data-types.md)
+`ParamX.ptx` references TypeX Group 9 and identifies a parameter's purpose. `ParamX.dt` identifies its value type through TypeX Group 3. `qxi` identifies the owning query, and `c` names the argument within that query. [ParamX schema](../../../db/aix/tables/paramx.sql) · [Data types](data-types.md)
 
 | `ptx` | Purpose |
 | --- | --- |

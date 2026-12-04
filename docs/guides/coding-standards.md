@@ -501,7 +501,7 @@ DECLARE
     v_mxi BIGINT;     -- Model ID
     v_fxi BIGINT;     -- Field ID
     v_ttx INT;        -- Table type
-    v_dtx INT;        -- Data type
+    v_dt INT;         -- Data type
 BEGIN
     ...
 END;
@@ -569,8 +569,8 @@ END IF;
 ### Type Validation
 
 ```sql
-IF NOT valid_data_type((p_params->>'dtx')::int) THEN
-    RAISE EXCEPTION 'Invalid data type: %', p_params->>'dtx';
+IF NOT valid_data_type((p_params->>'dt')::int) THEN
+    RAISE EXCEPTION 'Invalid data type: %', p_params->>'dt';
 END IF;
 ```
 

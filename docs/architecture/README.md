@@ -37,7 +37,7 @@ The Go `metax` package includes:
 JCore is the **source of truth** for AIX MetaX taxonomy. All AIX implementations must follow these definitions:
 
 - **[ID Patterns](../taxonomy/ID-PATTERNS.md)** - Singular/plural ID naming conventions
-- **[Type Patterns](../taxonomy/TYPE-PATTERNS.md)** - TypeX reference patterns (dtx, ttx, ctx, etc.)
+- **[Type Patterns](../taxonomy/TYPE-PATTERNS.md)** - TypeX reference patterns (dt, ttx, ctx, etc.)
 - **[System Columns](../taxonomy/SYSTEM-COLUMNS.md)** - Standard column definitions
 - **[Parent Rules](../taxonomy/PARENT-RULES.md)** - Self-referential p/ps constraints
 - **[DomainX Special](../taxonomy/DOMAINX-SPECIAL.md)** - Provenance tracking columns

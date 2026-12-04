@@ -229,7 +229,7 @@ All AIX schemas must be updated to follow the taxonomy pattern.
 | Reference | Pattern | Usage |
 |-----------|---------|-------|
 | Column Type | ctx | References TypeX catalog (Group 5) |
-| Data Type | dtx | References TypeX catalog (Group 3) |
+| Data Type | dt | References TypeX catalog (Group 3) |
 | Field Type | ftx | References TypeX catalog (Group 7) |
 | Model Type | mtx | References TypeX catalog (Group 6) |
 | Parameter Type | ptx | References TypeX catalog (Group 9) |
@@ -243,8 +243,8 @@ CREATE TABLE mx.columnx (
     i BIGINT PRIMARY KEY,
     txi BIGINT NOT NULL,  -- References tablex.i (MetaX table row)
     ctx INT NOT NULL,     -- Column type (TypeX catalog entry)
-    dtx INT NOT NULL      -- Data type (TypeX catalog entry)
+    dt INT NOT NULL       -- Data type (TypeX catalog entry)
 );
 ```
 
-**Note:** Use `tyxi/tyxis` when referencing the typex TABLE ROW itself (rare), and `ctx/dtx/ftx/ptx/ttx` when referencing a TYPE CATALOG ENTRY (common).
+**Note:** Use `tyxi/tyxis` when referencing the typex TABLE ROW itself (rare), and `ctx/dt/ftx/ptx/ttx` when referencing a TYPE CATALOG ENTRY (common).

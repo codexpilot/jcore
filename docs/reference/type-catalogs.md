@@ -485,7 +485,7 @@ Query result shape is configured separately on QueryX, not in the type itself. T
 
 ## Group 9: Parameter Types (600000-699999)
 
-ParamX records purpose in `ptx` (Group 9) and value type in `dtx` (Group 3). `direction`, `req`, and `metadata` describe flow, requiredness, defaults, and declared constraints. See the Parameter Types reference for seeded controls and data roles. [Parameter types](parameter-types.md)
+ParamX records purpose in `ptx` (Group 9) and value type in `dt` (Group 3). `direction`, `req`, and `metadata` describe flow, requiredness, defaults, and declared constraints. See the Parameter Types reference for seeded controls and data roles. [Parameter types](parameter-types.md)
 
 ## Group 12: MapX operations (900000–999999)
 
@@ -506,7 +506,7 @@ TypeX references use group-specific patterns instead of generic `txi` pattern to
 
 | TypeX Group | Column | Singular | Plural | Description |
 |---|---|---|---|---|
-| Group 3 | dtx | dtx | dtxs | Data type |
+| Group 3 | dt | dt | dts | Data type |
 | Group 4 | ttx | ttx | ttxs | Table type |
 | Group 5 | ctx | ctx | ctxs | Column type |
 | Group 6 | mtx | mtx | mtxs | Model type |
