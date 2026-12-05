@@ -5,81 +5,69 @@ import '../registry/datatype_registry.dart';
 import 'meta.dart';
 import '../data/numeric.dart';
 
-/// A grouped query result decoded from the QueryX projection contract.
-///
-/// Each group contains zero or more rows returned in QueryX order. Group 0
-/// is the root. Child groups track their parent row via zero-based offsets.
-///
-/// Example structure:
-/// ```json
-/// {
-///   "data": [
-///     [{"i": "1001", "n": "INV-1001"}, {"i": "1002", "n": "INV-1002"}],
-///     [{"i": "501", "qty": 2}, {"i": "502", "qty": 4}],
-///   ],
-///   "parents": [[], [0, 1]]
-/// }
-/// ```
-///
-/// The result is immutable. Drafts receive their own mutable copies of values.
+/// An immutable grouped query result decoded from the JCore response contract.
+/// Relationship fields remain in their returned rows; no parent offsets are
+/// inferred. Drafts receive their own mutable copies of values.
 final class JxTable {
   /// Creates a grouped table from decoded JSON and metadata.
-  JxTable({
-    required this.meta,
-    required this._data,
-    required this._parents,
-  }) {
-    _validate();
-    _buildParentIndex();
+  JxTable({required this.meta, required this._data}) {
+    if (_data.isEmpty) {
+      throw FormatException('A successful result must contain a main group');
+    }
   }
 
-  /// Decodes a grouped JSON response using the query metadata.
-  ///
-  /// Throws [FormatException] when the structure is invalid or parent offsets
-  /// are out of bounds.
-  factory JxTable.fromJson({
-    required String body,
-    required Meta meta,
-  }) {
-    final json = jsonDecode(body) as Map<String, dynamic>;
-    final dataJson = json['data'] as List<dynamic>?;
-    final parentsJson = json['parents'] as List<dynamic>?;
-
-    if (dataJson == null || parentsJson == null) {
-      throw FormatException('Missing required "data" or "parents" field');
+  /// Decodes and validates a successful grouped response.
+  factory JxTable.fromJson({required String body, required Meta meta}) {
+    final decoded = _decodeExactJson(body);
+    if (decoded is! Map<String, dynamic>) {
+      throw FormatException('Response must be an object');
+    }
+    final message = decoded['result'];
+    if (message is! Map || message['message'] is! String) {
+      throw FormatException('Missing result message');
+    }
+    final result = message['message'] as String;
+    if (result.startsWith('error-') && result.length > 6) {
+      throw FormatException(result);
+    }
+    if (result != 'successfull') {
+      throw FormatException('Invalid result message');
+    }
+    final dataJson = decoded['data'];
+    final groupMeta = decoded['meta'];
+    if (dataJson is! List ||
+        groupMeta is! List ||
+        dataJson.isEmpty ||
+        dataJson.length != groupMeta.length ||
+        groupMeta.any((element) => element is! Map)) {
+      throw FormatException('Invalid data or group metadata');
     }
 
     final data = <List<Map<String, dynamic>>>[];
-    for (int groupIndex = 0; groupIndex < dataJson.length; groupIndex++) {
+    for (var groupIndex = 0; groupIndex < dataJson.length; groupIndex++) {
       final group = dataJson[groupIndex];
-      final schema = groupIndex < meta.schema.length ? meta.schema[groupIndex] : null;
+      if (group is! List) throw FormatException('Group must be an array');
+      final schema = groupIndex < meta.schema.length
+          ? meta.schema[groupIndex]
+          : null;
       final rows = <Map<String, dynamic>>[];
-      for (final row in group as List<dynamic>) {
-        final rawRow = row as Map<String, dynamic>;
-        final convertedRow = _convertRowTypes(rawRow, schema);
-        rows.add(Map<String, dynamic>.unmodifiable(convertedRow));
+      for (final row in group) {
+        if (row is! Map<String, dynamic>) {
+          throw FormatException('Row must be an object');
+        }
+        rows.add(
+          Map<String, dynamic>.unmodifiable(_convertRowTypes(row, schema)),
+        );
       }
       data.add(List.unmodifiable(rows));
     }
-
-    final parents = <List<int>>[];
-    for (final group in parentsJson) {
-      final offsets = <int>[];
-      for (final offset in group as List<dynamic>) {
-        offsets.add(offset as int);
-      }
-      parents.add(List.unmodifiable(offsets));
-    }
-
-    return JxTable(meta: meta, data: data, parents: parents);
+    return JxTable(meta: meta, data: List.unmodifiable(data));
   }
 
   /// The model metadata including schema for each group.
   final Meta meta;
 
   final List<List<Map<String, dynamic>>> _data;
-  final List<List<int>> _parents;
-  final Map<_ParentKey, List<int>> _childIndex = {};
 
   /// The number of groups in this result.
   int get groupCount => _data.length;
@@ -110,33 +98,6 @@ final class JxTable {
     return group[rowIndex];
   }
 
-  /// Get the parent row offset for a child row.
-  ///
-  /// Returns null for root group (group 0) rows, which have no parent.
-  int? parentOffset(int groupIndex, int rowIndex) {
-    _checkGroupIndex(groupIndex);
-    if (groupIndex == 0) return null;
-    final offsets = _parents[groupIndex];
-    if (rowIndex < 0 || rowIndex >= offsets.length) {
-      throw RangeError.index(rowIndex, offsets, 'rowIndex');
-    }
-    return offsets[rowIndex];
-  }
-
-  /// Get all child row indices in a specific group for a parent row.
-  ///
-  /// Returns empty list if the parent has no children in that group.
-  List<int> childRowIndices({
-    required int parentGroupIndex,
-    required int parentRowIndex,
-    required int childGroupIndex,
-  }) {
-    _checkGroupIndex(parentGroupIndex);
-    _checkGroupIndex(childGroupIndex);
-    final key = _ParentKey(parentGroupIndex, parentRowIndex, childGroupIndex);
-    return _childIndex[key] ?? const [];
-  }
-
   /// Read a field value from a row by field code.
   ///
   /// Returns null for unknown field codes or null values.
@@ -165,49 +126,6 @@ final class JxTable {
     return Map<String, dynamic>.of(row);
   }
 
-  void _validate() {
-    if (_data.length != _parents.length) {
-      throw FormatException(
-        'Group count mismatch: ${_data.length} data groups, ${_parents.length} parent arrays',
-      );
-    }
-
-    if (_data.isEmpty) {
-      throw FormatException('Result must have at least one group (root)');
-    }
-
-    if (_parents[0].isNotEmpty) {
-      throw FormatException('Root group (index 0) must have empty parents array');
-    }
-
-    for (var groupIndex = 1; groupIndex < _data.length; groupIndex++) {
-      final rowCount = _data[groupIndex].length;
-      final parentCount = _parents[groupIndex].length;
-      if (rowCount != parentCount) {
-        throw FormatException(
-          'Group $groupIndex: $rowCount rows but $parentCount parent offsets',
-        );
-      }
-    }
-  }
-
-  void _buildParentIndex() {
-    for (var childGroup = 1; childGroup < _data.length; childGroup++) {
-      final offsets = _parents[childGroup];
-      for (var childRow = 0; childRow < offsets.length; childRow++) {
-        final parentOffset = offsets[childRow];
-        // The handoff doesn't specify which parent group each child group references,
-        // so we need to determine this from the QueryX projection metadata.
-        // For now, assume child groups reference the immediately preceding group.
-        // This will need to be refined when QueryX projection metadata is integrated.
-        final parentGroup = childGroup - 1;
-
-        final key = _ParentKey(parentGroup, parentOffset, childGroup);
-        _childIndex.putIfAbsent(key, () => []).add(childRow);
-      }
-    }
-  }
-
   void _checkGroupIndex(int groupIndex) {
     if (groupIndex < 0 || groupIndex >= _data.length) {
       throw RangeError.index(groupIndex, _data, 'groupIndex');
@@ -219,7 +137,7 @@ final class JxTable {
     Map<String, dynamic> row,
     Map<int, MetaField>? schema,
   ) {
-    if (schema == null) return row;
+    if (schema == null) return _ordinaryValue(row) as Map<String, dynamic>;
 
     final converted = <String, dynamic>{};
     for (final entry in row.entries) {
@@ -233,7 +151,7 @@ final class JxTable {
       );
 
       if (field == null) {
-        converted[key] = value;
+        converted[key] = _ordinaryValue(value);
         continue;
       }
 
@@ -243,51 +161,109 @@ final class JxTable {
     return converted;
   }
 
-  /// Converts a single value based on its data type.
-  ///
-  /// - INT64 (3): string → BigInt
-  /// - NUMERIC (20000-29999): string → Numeric
-  /// - DATETIME (4): string → int (epoch milliseconds)
-  /// - Others: keep as-is
+  /// Converts an exact JSON number according to its declared field type.
   static dynamic _convertValue(dynamic value, int dataType) {
     if (value == null) return null;
-
-    // INT64: convert string to BigInt
-    if (dataType == 3 && value is String) {
-      return BigInt.parse(value);
+    if (dataType == 3) {
+      if (value is! _JsonNumber) {
+        throw FormatException('INT64 must be a JSON number');
+      }
+      final numeric = Numeric.parse(value.source);
+      if (!numeric.isInteger) throw FormatException('INT64 must be an integer');
+      final integer = numeric.toBigInt();
+      final limit = BigInt.one << 63;
+      if (integer < -limit || integer >= limit) {
+        throw FormatException('INT64 is outside its supported range');
+      }
+      return integer;
     }
-
-    // NUMERIC: convert string to Numeric
-    if (DataTypeRegistry.isValidNumeric(dataType) && value is String) {
-      return Numeric.parse(value);
+    if (DataTypeRegistry.isValidNumeric(dataType)) {
+      if (value is! _JsonNumber) {
+        throw FormatException('NUMERIC must be a JSON number');
+      }
+      return Numeric.parse(value.source);
     }
-
-    // DATETIME: convert string to int if needed (epoch milliseconds)
-    if (dataType == 4 && value is String) {
-      final parsed = int.tryParse(value);
-      if (parsed != null) return parsed;
-    }
-
-    return value;
+    return _ordinaryValue(value);
   }
 }
 
-/// Key for parent-to-child index lookup.
-class _ParentKey {
-  const _ParentKey(this.parentGroup, this.parentRow, this.childGroup);
+final class _JsonNumber {
+  const _JsonNumber(this.source);
+  final String source;
+}
 
-  final int parentGroup;
-  final int parentRow;
-  final int childGroup;
+// Preserve number lexemes before dart:convert can round them on Flutter Web.
+// Scan decoded property names as well as raw text so escaped user keys cannot
+// collide with the marker. dart:convert validates the original JSON syntax.
+dynamic _decodeExactJson(String input) {
+  final original = jsonDecode(input);
+  bool hasKey(dynamic value, String marker) {
+    if (value is Map<String, dynamic>) {
+      return value.containsKey(marker) ||
+          value.values.any((v) => hasKey(v, marker));
+    }
+    return value is List && value.any((v) => hasKey(v, marker));
+  }
 
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is _ParentKey &&
-          parentGroup == other.parentGroup &&
-          parentRow == other.parentRow &&
-          childGroup == other.childGroup;
+  var marker = '__jcore_json_number__';
+  while (hasKey(original, marker)) {
+    marker += '_';
+  }
+  final numberPattern = RegExp(
+    r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?',
+  );
+  final out = StringBuffer();
+  var inString = false;
+  var escaped = false;
+  for (var i = 0; i < input.length;) {
+    final c = input[i];
+    if (inString) {
+      out.write(c);
+      if (escaped) {
+        escaped = false;
+      } else if (c == r'\') {
+        escaped = true;
+      } else if (c == '"') {
+        inString = false;
+      }
+      i++;
+      continue;
+    }
+    if (c == '"') {
+      inString = true;
+      out.write(c);
+      i++;
+      continue;
+    }
+    if (c == '-' || (c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57)) {
+      final match = numberPattern.matchAsPrefix(input, i);
+      if (match == null) throw FormatException('Invalid JSON number');
+      out.write('{"$marker":${jsonEncode(match.group(0))}}');
+      i = match.end;
+      continue;
+    }
+    out.write(c);
+    i++;
+  }
+  dynamic restore(dynamic value) {
+    if (value is Map<String, dynamic>) {
+      if (value.length == 1 && value[marker] is String) {
+        return _JsonNumber(value[marker] as String);
+      }
+      return value.map((key, item) => MapEntry(key, restore(item)));
+    }
+    if (value is List) return value.map(restore).toList();
+    return value;
+  }
 
-  @override
-  int get hashCode => Object.hash(parentGroup, parentRow, childGroup);
+  return restore(jsonDecode(out.toString()));
+}
+
+dynamic _ordinaryValue(dynamic value) {
+  if (value is _JsonNumber) return num.parse(value.source);
+  if (value is List) return value.map(_ordinaryValue).toList();
+  if (value is Map<String, dynamic>) {
+    return value.map((key, item) => MapEntry(key, _ordinaryValue(item)));
+  }
+  return value;
 }

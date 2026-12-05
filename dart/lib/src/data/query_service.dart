@@ -109,39 +109,12 @@ abstract class QueryService implements QueryTransport {
   Future<dynamic> executeQuery(int queryId, Map<String, dynamic> params);
 }
 
-/// A grouped JX query response returned by a transport before JSON decoding.
+/// A grouped JCore query response returned by a transport before decoding.
 ///
-/// ## Grouped JSON Format
-///
-/// The response body is a JSON object with two parallel arrays:
-///
-/// ```json
-/// {
-///   "data": [
-///     [{"i": "1001", "n": "INV-1001"}, {"i": "1002", "n": "INV-1002"}],
-///     [{"i": "501", "qty": 2}, {"i": "502", "qty": 4}, {"i": "503", "qty": 1}],
-///     []
-///   ],
-///   "parents": [[], [0, 0, 1], []]
-/// }
-/// ```
-///
-/// - `data[group][row]` is one record object keyed by field code. Group 0 is
-///   the root. Each group contains zero or more rows in QueryX order. A simple
-///   result has one group. A successful empty simple result is
-///   `{"data":[[]],"parents":[[]]}`. An empty section keeps its group as `[]`.
-///
-/// - `parents[0]` is empty. Each child group has one parent offset per child
-///   row. The offset is zero-based in the parent group declared by QueryX.
-///   In the example, child rows 501 and 502 belong to root row 0, and 503
-///   belongs to root row 1.
-///
-/// - Projected INT64 and NUMERIC scalars are sent as JSON strings to preserve
-///   exact values (e.g., "9007199254740993", "1234.5000"). Smaller integer
-///   types use numbers. DATETIME uses epoch milliseconds, TIME uses milliseconds
-///   since midnight. Explicit JSON nulls and empty arrays are preserved.
-///
-/// No encoding header is included in the grouped format.
+/// Its JSON body contains `data` as groups of row objects, matching `meta`
+/// entries, and `result.message`. Relationships are represented by returned
+/// fields. Codec 8118 uses JSON numbers for INT64 and NUMERIC, and epoch
+/// milliseconds for DATETIME.
 final class JxQueryResponse {
   const JxQueryResponse({required this.body});
 

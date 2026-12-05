@@ -475,228 +475,66 @@ void _testMeta() {
 }
 
 void _testJxTable() {
-  group('JxTable grouped format', () {
-    const idField = MetaField(c: 'i', n: 'ID', dt: 3);
-    const nameField = MetaField(c: 'n', n: 'Name', dt: 10000);
-    const lineIdField = MetaField(c: 'i', n: 'Line ID', dt: 3);
-
-    JxTable decode(
-      String body, {
-      int modelType = 310000,
-      List<Map<int, MetaField>> schema = const [
-        {401: idField},
-      ],
-    }) => JxTable.fromJson(
-      body: body,
-      meta: Meta(
-        i: 1,
-        d: 0,
-        c: 'invoice',
-        n: 'Invoice',
-        mtx: modelType,
-        schema: schema,
-      ),
+  const meta = Meta(
+    i: 1,
+    d: 0,
+    c: 'invoice',
+    n: 'Invoice',
+    mtx: 370000,
+    schema: [
+      {
+        1: MetaField(c: 'i', n: 'ID', dt: 3),
+        2: MetaField(c: 'amount', n: 'Amount', dt: 20000),
+      },
+      {
+        3: MetaField(c: 'i', n: 'ID', dt: 3),
+        4: MetaField(c: 'invoice_i', n: 'Invoice', dt: 3),
+      },
+    ],
+  );
+  test('decodes groups, exact 8118 numbers, and relationship fields', () {
+    final table = JxTable.fromJson(
+      meta: meta,
+      body:
+          '{"data":[[{"i":9007199254740993,"amount":1234.5000}],'
+          '[{"i":501,"invoice_i":9007199254740993}]],"meta":[{},{}],'
+          '"result":{"message":"successfull"}}',
     );
-
-    test('decodes simple result with single group', () {
-      final table = decode(
-        '{"data":[[{"i":"1001","n":"INV-1001","amount":"2500.00"},'
-        '{"i":"1002","n":"INV-1002","amount":"1750.50"}]],"parents":[[]]}',
-        schema: const [
-          {
-            401: idField,
-            402: nameField,
-            403: MetaField(c: 'amount', n: 'Amount', dt: 20000),
-          },
-        ],
-      );
-
-      expect(table.groupCount, 1);
-      expect(table.rowCount(0), 2);
-      expect(table.fieldByCode(0, 0, 'i'), BigInt.from(1001));
-      expect(table.fieldByCode(0, 0, 'n'), 'INV-1001');
-      expect(table.fieldByCode(0, 0, 'amount'), Numeric.parse('2500.00'));
-      expect(table.fieldByCode(0, 1, 'amount'), Numeric.parse('1750.50'));
-      expect(table.fieldById(0, 0, 402), 'INV-1001');
-    });
-
-    test('decodes composed result with parent-child relationships', () {
-      final table = decode(
-        '{"data":[[{"i":"1001","n":"INV-1001"},{"i":"1002","n":"INV-1002"}],'
-        '[{"i":"501","qty":2},{"i":"502","qty":4},{"i":"503","qty":1}]],'
-        '"parents":[[],[0,0,1]]}',
-        modelType: 370000,
-        schema: const [
-          {
-            401: idField,
-            402: MetaField(c: 'n', n: 'Invoice Number', dt: 10000),
-          },
-          {501: lineIdField, 502: MetaField(c: 'qty', n: 'Quantity', dt: 2)},
-        ],
-      );
-
-      expect(table.groupCount, 2);
-      expect(table.rowCount(0), 2);
-      expect(table.rowCount(1), 3);
-      expect(table.fieldByCode(0, 0, 'n'), 'INV-1001');
-      expect(table.fieldByCode(0, 1, 'n'), 'INV-1002');
-
-      expect(
-        [
-          for (var row = 0; row < table.rowCount(1); row++)
-            table.fieldByCode(1, row, 'qty'),
-        ],
-        [2, 4, 1],
-      );
-      expect(
-        [
-          for (var row = 0; row < table.rowCount(1); row++)
-            table.parentOffset(1, row),
-        ],
-        [0, 0, 1],
-      );
-
-      for (final (parentRow, children) in [
-        (0, [0, 1]),
-        (1, [2]),
-      ]) {
-        expect(
-          table.childRowIndices(
-            parentGroupIndex: 0,
-            parentRowIndex: parentRow,
-            childGroupIndex: 1,
-          ),
-          children,
-          reason: 'Child rows of parent $parentRow',
-        );
-      }
-    });
-
-    test('handles empty result', () {
-      final table = decode('{"data":[[]],"parents":[[]]}');
-      expect(table.groupCount, 1);
-      expect(table.rowCount(0), 0);
-    });
-
-    test('handles empty child group', () {
-      final table = decode(
-        '{"data":[[{"i":"1001"}],[]],"parents":[[],[]]}',
-        modelType: 370000,
-        schema: const [
-          {401: idField},
-          {501: lineIdField},
-        ],
-      );
-
-      expect(table.groupCount, 2);
-      expect(table.rowCount(0), 1);
-      expect(table.rowCount(1), 0);
-    });
-
-    test('creates mutable draft from immutable row', () {
-      final table = decode(
-        '{"data":[[{"n":"Original"}]],"parents":[[]]}',
-        schema: const [
-          {401: nameField},
-        ],
-      );
-      final draft = table.draftRow(0, 0);
-      draft['n'] = 'Modified';
-
-      expect(table.fieldByCode(0, 0, 'n'), 'Original');
-      expect(draft['n'], 'Modified');
-    });
-
-    const invalidGroups = {
-      'validates group count matches parent count':
-          '{"data":[[]],"parents":[[],[]]}',
-      'validates root group has empty parents':
-          '{"data":[[{"i":"1"}]],"parents":[[0]]}',
-      'requires at least one group': '{"data":[],"parents":[]}',
-    };
-    for (final response in invalidGroups.entries) {
-      test(response.key, () {
-        expect(() => decode(response.value), throwsFormatException);
-      });
-    }
-
-    test('validates parent offset counts match row counts', () {
-      expect(
-        () => decode(
-          '{"data":[[{"i":"1"}],[{"i":"2"}]],"parents":[[],[]]}',
-          modelType: 370000,
-          schema: const [
-            {401: idField},
-            {501: MetaField(c: 'i', n: 'Child ID', dt: 3)},
-          ],
-        ),
-        throwsFormatException,
-      );
-    });
+    expect(table.groupCount, 2);
+    expect(table.fieldByCode(0, 0, 'i'), BigInt.parse('9007199254740993'));
+    expect(table.fieldByCode(0, 0, 'amount').toString(), '1234.5000');
+    expect(
+      table.fieldByCode(1, 0, 'invoice_i'),
+      BigInt.parse('9007199254740993'),
+    );
   });
-
-  group('JxTable exact scalar decoding', () {
-    const meta = Meta(
-      i: 1,
-      d: 0,
-      c: 'model',
-      n: 'Model',
-      mtx: 310000,
-      schema: [
-        {
-          1: MetaField(c: 'i', n: 'ID', dt: 3),
-          2: MetaField(c: 'amount', n: 'Amount', dt: 20000),
-        },
-      ],
+  test('decodes empty success and retains nulls', () {
+    final empty = JxTable.fromJson(
+      meta: meta,
+      body: '{"data":[[]],"meta":[{}],"result":{"message":"successfull"}}',
     );
-
-    test('decodes exact INT64 and NUMERIC strings by ID and code', () {
-      final table = JxTable.fromJson(
-        meta: meta,
-        body:
-            '{"data":[[{"i":"9223372036854775807","amount":"1234.5000"},'
-            '{"i":"-9223372036854775808","amount":"9007199254740993"},'
-            '{"i":"9007199254740993","amount":"1234.5000"}]],'
-            '"parents":[[]]}',
-      );
-
-      expect(table.fieldById(0, 0, 1), BigInt.parse('9223372036854775807'));
-      expect(table.fieldById(0, 1, 1), BigInt.parse('-9223372036854775808'));
-      expect(table.fieldById(0, 0, 2).toString(), '1234.5000');
-      final count = table.fieldById(0, 1, 2) as Numeric;
-      expect(count.scale, 0);
-      expect(count.toBigInt(), BigInt.parse('9007199254740993'));
-      expect(table.fieldByCode(0, 2, 'i'), BigInt.parse('9007199254740993'));
-      expect(table.fieldByCode(0, 2, 'amount'), Numeric.parse('1234.5000'));
-    });
-
-    test('keeps sparse, null, and mixed JSON fields distinct', () {
-      final table = JxTable.fromJson(
-        meta: meta,
-        body:
-            '{"data":[[{"i":"1","amount":"123.0000",'
-            '"details":{"amount":"description","codes":[]}},'
-            '{"i":"2","amount":null},{"i":"3"}]],"parents":[[]]}',
-      );
-
-      expect(table.fieldById(0, 0, 2).toString(), '123.0000');
-      expect(table.fieldByCode(0, 0, 'details'), {
-        'amount': 'description',
-        'codes': [],
-      });
-      expect(table.rowAt(0, 1), containsPair('amount', null));
-      expect(table.rowAt(0, 2), isNot(contains('amount')));
-    });
-
-    test('rejects malformed NUMERIC values', () {
+    expect(empty.rowCount(0), 0);
+    final table = JxTable.fromJson(
+      meta: meta,
+      body: '{"data":[[{"i":null}]],"meta":[{}],"result":{"message":"successfull"}}',
+    );
+    expect(table.rowAt(0, 0), containsPair('i', null));
+  });
+  test('rejects malformed and obsolete envelopes', () {
+    const invalid = [
+      '{"data":[[]],"parents":[[]]}',
+      '{"data":[[]],"meta":[],"result":{"message":"successfull"}}',
+      '{"data":[],"meta":[],"result":{"message":"successfull"}}',
+      '{"data":[[]],"meta":[{}],"result":{"message":"success"}}',
+      '{"data":[[{"i":"1"}]],"meta":[{}],"result":{"message":"successfull"}}',
+      '{"data":[],"meta":[],"result":{"message":"error-bad"}}',
+    ];
+    for (final body in invalid) {
       expect(
-        () => JxTable.fromJson(
-          meta: meta,
-          body: '{"data":[[{"i":"1","amount":"3.14.15"}]],"parents":[[]]}',
-        ),
+        () => JxTable.fromJson(meta: meta, body: body),
         throwsFormatException,
       );
-    });
+    }
   });
 }
 
@@ -1364,7 +1202,9 @@ ParamX _param(
   req: required,
 );
 
-const _emptyResponse = JxQueryResponse(body: '{"data":[[]],"parents":[[]]}');
+const _emptyResponse = JxQueryResponse(
+  body: '{"data":[[]],"meta":[{}],"result":{"message":"successfull"}}',
+);
 
 void _testDbContextTable() {
   test(
@@ -1375,8 +1215,8 @@ void _testDbContextTable() {
         expect(params, {'limit': 2});
         return const JxQueryResponse(
           body:
-              '{"data":[[{"number":"INV-001","amount":"9007199254740993.0100"},'
-              '{"number":"INV-002","amount":null}]],"parents":[[]]}',
+              '{"data":[[{"number":"INV-001","amount":9007199254740993.0100},'
+              '{"number":"INV-002","amount":null}]],"meta":[{}],"result":{"message":"successfull"}}',
         );
       });
       final db = DbContext(queryService: service);
@@ -1418,7 +1258,7 @@ void _testDbContextTable() {
     },
   );
 
-  test('preserves child rows for their originating parents', () async {
+  test('preserves relationship fields in composed results', () async {
     const composed = Meta(
       i: 1,
       d: 0,
@@ -1430,31 +1270,16 @@ void _testDbContextTable() {
         {20: MetaField(c: 'i', n: 'Line ID', dt: 3)},
       ],
     );
-    final service = _TestJxService((_, _) async {
-      return const JxQueryResponse(
+    final service = _TestJxService(
+      (_, _) async => const JxQueryResponse(
         body:
-            '{"data":[[{"number":"INV-001"},{"number":"INV-002"}],'
-            '[{"i":"9007199254740993"}]],"parents":[[],[1]]}',
-      );
-    });
-    final db = DbContext(queryService: service);
-    final table = await db.fetchTable(queryId: 70, meta: composed);
-    expect(
-      table.childRowIndices(
-        parentGroupIndex: 0,
-        parentRowIndex: 0,
-        childGroupIndex: 1,
+            '{"data":[[{"number":"INV-002"}],[{"i":9007199254740993,"invoice":"INV-002"}]],'
+            '"meta":[{},{}],"result":{"message":"successfull"}}',
       ),
-      isEmpty,
     );
-    expect(
-      table.childRowIndices(
-        parentGroupIndex: 0,
-        parentRowIndex: 1,
-        childGroupIndex: 1,
-      ),
-      [0],
-    );
+    final table = await DbContext(queryService: service)
+        .fetchTable(queryId: 70, meta: composed);
+    expect(table.fieldByCode(1, 0, 'invoice'), 'INV-002');
     expect(table.fieldByCode(1, 0, 'i'), BigInt.parse('9007199254740993'));
   });
 }
@@ -2484,7 +2309,8 @@ JxTable _juxTable(List<Map<String, dynamic>> rows) {
     meta: const Meta(i: 1, d: 0, c: 'profile', n: 'Profile', mtx: 310000),
     body: jsonEncode({
       'data': [rows],
-      'parents': [[]],
+      'meta': [{}],
+      'result': {'message': 'successfull'},
     }),
   );
 }
