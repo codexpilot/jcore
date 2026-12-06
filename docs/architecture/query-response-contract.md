@@ -69,7 +69,7 @@ A version endpoint uses the same envelope with one group and one row.
 
 ### `meta`
 
-`meta` is a single-level array containing one object for each data group. `meta[0]` describes `data[0]`, `meta[1]` describes `data[1]`, and so on. Thus `data` and `meta` have the same number of groups. The contents of each metadata object remain to be defined; empty objects are placeholders. JCore exposes the response metadata in `JxTable.groupMetadata` alongside the model schema in `JxTable.meta`. The top-level `parents` field is not part of this response contract. Operation outcome and pagination belong in their separate top-level tags.
+`meta` is a single-level array containing one object for each data group. `meta[0]` describes `data[0]`, `meta[1]` describes `data[1]`, and so on. Thus `data` and `meta` have the same number of groups. The contents of each metadata object remain to be defined; empty objects are placeholders. JCore validates the response metadata and decodes each row group into a `DataModel` using the registered field schema. It returns these models in group order. The top-level `parents` field is not part of this response contract. Operation outcome and pagination belong in their separate top-level tags.
 
 ### `result`
 

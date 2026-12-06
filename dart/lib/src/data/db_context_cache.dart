@@ -4,13 +4,13 @@ extension _DbContextCache on DbContext {
   void _bindModel(
     int modelId,
     String uiId,
-    void Function(JxTable table, int revision) callback,
+    void Function(List<DataModel> result, int revision) callback,
   ) {
     final bindings = _modelBindings.putIfAbsent(modelId, () => {});
     bindings[uiId] = (uiId: uiId, callback: callback);
 
-    // Check for cached table
-    final cached = _modelTables[modelId];
+    // Check for cached results
+    final cached = _cachedModels[modelId];
     final hasCache = cached != null;
 
     _logCacheOperation(
@@ -21,10 +21,10 @@ extension _DbContextCache on DbContext {
           'uiId="$uiId" totalBindings=${bindings.length} hasCache=$hasCache',
     );
 
-    // Deliver current table if available
+    // Deliver current results if available
     if (cached != null) {
       try {
-        callback(cached.table, cached.revision);
+        callback(cached.models, cached.revision);
         _logCacheOperation(
           'BIND_IMMEDIATE_DELIVERY',
           modelId: modelId,
@@ -32,8 +32,8 @@ extension _DbContextCache on DbContext {
           queryId: cached.queryId,
           requestTime: cached.fetchRequestTime,
           responseTime: cached.fetchResponseTime,
-          rowCount: cached.table.rowCount(0),
-          reason: 'uiId="$uiId" delivered cached table',
+          rowCount: cached.models.first.rows.length,
+          reason: 'uiId="$uiId" delivered cached results',
         );
       } catch (e) {
         _logCacheOperation(
@@ -63,8 +63,8 @@ extension _DbContextCache on DbContext {
     }
   }
 
-  JxTable? _getCachedTable(int modelId) {
-    final cached = _modelTables[modelId];
+  List<DataModel>? _getCachedModels(int modelId) {
+    final cached = _cachedModels[modelId];
 
     if (cached != null) {
       final age =
@@ -76,29 +76,28 @@ extension _DbContextCache on DbContext {
         queryId: cached.queryId,
         requestTime: cached.fetchRequestTime,
         responseTime: cached.fetchResponseTime,
-        rowCount: cached.table.rowCount(0),
+        rowCount: cached.models.first.rows.length,
         reason: 'age=${age}ms',
       );
     } else {
       _logCacheOperation('CACHE_MISS', modelId: modelId);
     }
 
-    return cached?.table;
+    return cached?.models;
   }
 
-  JxTable _cacheAndNotify(
+  List<DataModel> _cacheAndNotify(
     int modelId,
     int queryId,
-    JxTable table,
-    Object scope,
+    List<DataModel> result,
     int requestScope,
     int fetchRequestTime,
     int fetchResponseTime,
   ) {
     // Check if this is still the newest request for this model
-    final cached = _modelTables[modelId];
+    final cached = _cachedModels[modelId];
     if (cached != null && requestScope < cached.revision) {
-      // An older request - don't update cache, but return the new table
+      // An older request - don't update cache, but return the fetched results
       _logCacheOperation(
         'CACHE_SKIP_OLD',
         modelId: modelId,
@@ -110,15 +109,14 @@ extension _DbContextCache on DbContext {
         reason:
             'Older request (rev $requestScope < cached rev ${cached.revision})',
       );
-      return table;
+      return result;
     }
 
     // Update cache
     final revision = ++_revision;
-    _modelTables[modelId] = (
-      table: table,
+    _cachedModels[modelId] = (
+      models: result,
       revision: revision,
-      scope: scope,
       fetchRequestTime: fetchRequestTime,
       fetchResponseTime: fetchResponseTime,
       queryId: queryId,
@@ -131,12 +129,12 @@ extension _DbContextCache on DbContext {
       requestTime: fetchRequestTime,
       responseTime: fetchResponseTime,
       revision: revision,
-      rowCount: table.rowCount(0),
+      rowCount: result.first.rows.length,
       previousRevision: cached?.revision,
     );
 
     // Notify bound UIs
-    final bindingCount = _notifyBindings(modelId, table, revision);
+    final bindingCount = _notifyBindings(modelId, result, revision);
 
     if (bindingCount > 0) {
       _logCacheOperation(
@@ -147,7 +145,7 @@ extension _DbContextCache on DbContext {
       );
     }
 
-    return table;
+    return result;
   }
 
   void _logCacheOperation(
@@ -182,14 +180,14 @@ extension _DbContextCache on DbContext {
     print(parts.join(' '));
   }
 
-  int _notifyBindings(int modelId, JxTable table, int revision) {
+  int _notifyBindings(int modelId, List<DataModel> result, int revision) {
     final bindings = _modelBindings[modelId];
     if (bindings == null) return 0;
 
     var notifiedCount = 0;
     for (final binding in bindings.values) {
       try {
-        binding.callback(table, revision);
+        binding.callback(result, revision);
         notifiedCount++;
       } catch (e) {
         // Log but don't throw - one binding failure shouldn't break others
@@ -205,10 +203,9 @@ extension _DbContextCache on DbContext {
   }
 }
 
-typedef _CachedTable = ({
-  JxTable table,
+typedef _CachedModels = ({
+  List<DataModel> models,
   int revision,
-  Object scope,
   int fetchRequestTime,
   int fetchResponseTime,
   int queryId,
@@ -216,5 +213,5 @@ typedef _CachedTable = ({
 
 typedef _Binding = ({
   String uiId,
-  void Function(JxTable table, int revision) callback,
+  void Function(List<DataModel> result, int revision) callback,
 });

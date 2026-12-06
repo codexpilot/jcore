@@ -1,7 +1,7 @@
 /// Workspace-level view model for managing full views and navigation.
 library;
 
-import '../model/jx_table.dart';
+import '../model/data_model.dart';
 import '../data/query_service.dart';
 import 'view_model.dart';
 import 'uidef.dart';
@@ -80,7 +80,7 @@ class ComposedViewModel extends ViewModel {
   final QueryService _queryService;
   final FullViewDef _fullView;
 
-  List<Map<String, dynamic>> _records = [];
+  List<DataModel> _models = const [];
   Map<String, dynamic>? _selectedRecord;
   Map<String, dynamic>? _draftRecord;
   String? _activePanel;
@@ -91,8 +91,12 @@ class ComposedViewModel extends ViewModel {
   /// Full view definition.
   FullViewDef get fullView => _fullView;
 
-  /// Collection records.
-  List<Map<String, dynamic>> get records => List.unmodifiable(_records);
+  /// The models returned by the collection query, in query order.
+  List<DataModel> get models => _models;
+
+  /// The rows of the collection's main model.
+  List<Map<String, dynamic>> get records =>
+      _models.isEmpty ? const [] : _models.first.rows;
 
   /// Currently selected record.
   Map<String, dynamic>? get selectedRecord => _selectedRecord;
@@ -139,8 +143,10 @@ class ComposedViewModel extends ViewModel {
         return; // Keep fresh data from save, discard stale load results
       }
 
-      final rows = result is JxTable ? result.groupRows(0) : result as List;
-      _records = List<Map<String, dynamic>>.from(rows);
+      if (result.isEmpty) {
+        throw const FormatException('A collection must return its main model.');
+      }
+      _models = List<DataModel>.unmodifiable(result);
       _isReading = false;
       clearError();
       notifyListeners();
@@ -222,24 +228,21 @@ class ComposedViewModel extends ViewModel {
       print('DEBUG saveDraft: payload = $payload');
 
       final result = await _queryService.executeQuery(saveOperationId, payload);
-      final Map<String, dynamic> saved;
-      if (result is JxTable) {
-        if (result.rowCount(0) != 1) {
-          throw const FormatException(
-            'A record save must return one root row.',
-          );
-        }
-        saved = result.rowAt(0, 0);
-      } else {
-        saved = result as Map<String, dynamic>;
+      if (result.isEmpty || result.first.rows.length != 1) {
+        throw const FormatException('A record save must return one main row.');
       }
+      final saved = result.first.rows.single;
 
-      // Update selected record and collection atomically
-      _selectedRecord = Map.unmodifiable(saved);
+      // Update the selected record and its collection row together.
+      _selectedRecord = saved;
       final id = saved['i'];
-      final index = _records.indexWhere((r) => r['i'] == id);
+      final index = records.indexWhere((r) => r['i'] == id);
       if (index >= 0) {
-        _records[index] = Map<String, dynamic>.from(saved);
+        final rows = List<Map<String, dynamic>>.of(records)..[index] = saved;
+        _models = List<DataModel>.unmodifiable([
+          DataModel(rows: rows, schema: _models.first.schema),
+          ..._models.skip(1),
+        ]);
       }
 
       _draftRecord = null;

@@ -1,13 +1,12 @@
 part of 'db_context.dart';
 
 extension _DbContextQueries on DbContext {
-  Future<dynamic> _executeQuery(
+  Future<List<DataModel>> _executeQuery(
     int queryId,
     Map<String, dynamic> op,
     dynamic data,
     bool cache,
   ) async {
-    // Validate early - before deduplication check
     final query = queries.byId(queryId);
     if (query == null) {
       throw ArgumentError('Query not found: $queryId');
@@ -17,124 +16,55 @@ extension _DbContextQueries on DbContext {
     _validateParams(op, queryParams);
     _validateRequestShape(query, data);
 
-    // Generate unique key for this request
-    final requestKey = _makeRequestKey(queryId, op, data);
+    final request = JxCodec.encodeRequest(op, data, queryParams);
+    final cacheResult = cache && query.isGet && !query.isSingle;
+    if (!query.isGet) return _fetchModels(query, request, cacheResult);
 
-    // Check if this exact request is already in-flight
+    final requestKey = '$cacheResult:${_makeRequestKey(queryId, op, data)}';
     final existing = _inflightRequests[requestKey];
     if (existing != null) {
       _logCacheOperation(
         'FETCH_DEDUP',
         modelId: query.modelId,
         queryId: queryId,
-        reason: 'Request already in-flight',
       );
       return existing;
     }
 
-    // Start new request and track it
-    final future = _executeQueryImpl(
-      queryId,
-      query,
-      op,
-      data,
-      cache,
-      queryParams,
-    );
+    final future = _fetchModels(query, request, cacheResult);
     _inflightRequests[requestKey] = future;
-
-    // Clean up when complete (success or failure)
-    future.whenComplete(() {
-      _inflightRequests.remove(requestKey);
-    });
-
-    return future;
-  }
-
-  /// Internal implementation of query execution.
-  Future<dynamic> _executeQueryImpl(
-    int queryId,
-    QueryX query,
-    Map<String, dynamic> op,
-    dynamic data,
-    bool cache,
-    List<ParamX> queryParams,
-  ) async {
-    final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
-
-    // Build and encode request
-    final request = JxCodec.encodeRequest(op, data, queryParams);
-
-    final scope = _scope;
-    final requestScope = _revision;
-
-    // For flat table queries, try to use JxQueryService for proper JxTable decoding
-    if (query.modelId != null && cache) {
-      final service = _queryService;
-      if (service is JxQueryService) {
-        _logCacheOperation(
-          'FETCH_START',
-          modelId: query.modelId,
-          queryId: queryId,
-          requestTime: fetchRequestTime,
-          revision: requestScope,
-        );
-
-        final response = await service.executeJxQuery(queryId, request);
-        final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
-
-        _requireScope(scope);
-
-        final meta = _schemaByModelId(query.modelId!);
-        if (meta == null) {
-          throw StateError('No schema available for model ${query.modelId}');
-        }
-
-        final table = JxTable.fromJson(body: response.body, meta: meta);
-
-        _logCacheOperation(
-          'FETCH_COMPLETE',
-          modelId: query.modelId,
-          queryId: queryId,
-          requestTime: fetchRequestTime,
-          responseTime: fetchResponseTime,
-          duration: fetchResponseTime - fetchRequestTime,
-          rowCount: table.rowCount(0),
-          revision: requestScope,
-        );
-
-        return _cacheAndNotify(
-          query.modelId!,
-          queryId,
-          table,
-          scope,
-          requestScope,
-          fetchRequestTime,
-          fetchResponseTime,
-        );
+    try {
+      return await future;
+    } finally {
+      if (identical(_inflightRequests[requestKey], future)) {
+        _inflightRequests.remove(requestKey);
       }
     }
+  }
 
-    // Fall back to regular QueryService
-    final service = _requireService<QueryService>(
-      'Executing queries requires a QueryService.',
-    );
-    final result = await service.executeQuery(queryId, request);
+  Future<List<DataModel>> _fetchModels(
+    QueryX query,
+    Map<String, dynamic> request,
+    bool cacheResult,
+  ) async {
+    final scope = _scope;
+    final requestScope = _revision;
+    final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
+    final modelId = query.modelId;
+    final result = await _executeModels(query.i, request);
+    _requireScope(scope);
     final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
 
-    _requireScope(scope);
-
-    if (query.modelId != null) {
-      _logCacheOperation(
-        'FETCH_NO_CACHE',
-        modelId: query.modelId,
-        queryId: queryId,
-        requestTime: fetchRequestTime,
-        responseTime: fetchResponseTime,
-        duration: fetchResponseTime - fetchRequestTime,
+    if (modelId != null && cacheResult) {
+      return _cacheAndNotify(
+        modelId,
+        query.i,
+        result,
+        requestScope,
+        fetchRequestTime,
+        fetchResponseTime,
       );
     }
-
     return result;
   }
 

@@ -4,8 +4,7 @@ library;
 import 'package:jcore/models.dart';
 
 import '../codec/jx_codec.dart';
-import '../model/jx_table.dart';
-import '../model/meta.dart';
+import '../model/data_model.dart';
 import '../registry/model_registry.dart';
 import '../registry/typex_registry.dart';
 import 'query_service.dart';
@@ -31,36 +30,20 @@ class DbContext {
   final QueryRegistry queries = QueryRegistry();
   final ParamRegistry params = ParamRegistry();
 
-  QueryTransport? _queryService;
-  Map<int, _CachedTable> _modelTables = {};
+  QueryService? _queryService;
+  Map<int, _CachedModels> _cachedModels = {};
   Map<int, Map<String, _Binding>> _modelBindings = {};
-  Map<String, Future<dynamic>> _inflightRequests = {};
+  Map<String, Future<List<DataModel>>> _inflightRequests = {};
   int _revision = 0;
   Object _scope = Object();
 
   /// Replace the service and invalidate work from the previous service.
-  void setQueryService(QueryTransport service) {
+  void setQueryService(QueryService service) {
     if (identical(_queryService, service)) return;
     _queryService = service;
+    _cachedModels.clear();
+    _inflightRequests.clear();
     _scope = Object();
-  }
-
-  /// Fetch a grouped JX result with metadata.
-  ///
-  /// Pass the [meta] with model and field schemas. The caller holds the
-  /// returned table for as long as it needs the result.
-  Future<JxTable> fetchTable({
-    required int queryId,
-    required Meta meta,
-    Map<String, dynamic> params = const {},
-  }) async {
-    final service = _requireService<JxQueryService>(
-      'Fetching a JX table requires a JxQueryService.',
-    );
-    final scope = _scope;
-    final response = await service.executeJxQuery(queryId, params);
-    _requireScope(scope);
-    return JxTable.fromJson(body: response.body, meta: meta);
   }
 
   /// Fetch a record as a map using the query for the model.
@@ -96,14 +79,14 @@ class DbContext {
   }) async =>
       _queryRecord(queryId, record.modelId, record.recordId, draft: record);
 
-  /// Bind a UI instance to a model's cached table.
+  /// Binds a UI instance to a model's cached results.
   ///
-  /// The UI receives the current table immediately if available, then future
+  /// The UI receives the current results immediately if available, then future
   /// updates. Call [unbindModel] when the UI is dismissed or released.
   void bindModel({
     required int modelId,
     required String uiId,
-    required void Function(JxTable table, int revision) callback,
+    required void Function(List<DataModel> models, int revision) callback,
   }) => _bindModel(modelId, uiId, callback);
 
   /// Unbind a UI instance from a model.
@@ -112,8 +95,8 @@ class DbContext {
   void unbindModel({required int modelId, required String uiId}) =>
       _unbindModel(modelId, uiId);
 
-  /// Get the cached table for a model, if available.
-  JxTable? getCachedTable(int modelId) => _getCachedTable(modelId);
+  /// Returns the cached results for a model, if available.
+  List<DataModel>? getCachedModels(int modelId) => _getCachedModels(modelId);
 
   /// Find the designated list query for a model.
   ///
@@ -137,32 +120,17 @@ class DbContext {
     throw StateError('No list query found for model $modelId');
   }
 
-  /// Fetch and cache the list for a model using its designated query.
-  Future<JxTable> fetchModelList({
+  /// Fetches and caches the model results using the designated list query.
+  Future<List<DataModel>> fetchModelList({
     required int modelId,
     Map<String, dynamic> filters = const {},
-  }) async {
-    final listQuery = getModelListQuery(modelId);
-    final result = await executeQuery(
-      queryId: listQuery.i,
-      op: filters,
-      data: const [],
-      cache: true,
-    );
-    return result as JxTable;
-  }
+  }) => executeQuery(queryId: getModelListQuery(modelId).i, op: filters);
 
-  /// Execute a QueryX operation with validation and caching.
+  /// Executes a QueryX operation and returns its models in query order.
   ///
-  /// Prevents duplicate requests - if the same query with the same parameters
-  /// is already in-flight, returns the existing Future instead of starting
-  /// a new network request.
-  ///
-  /// Builds request from [op] (parameter code/value pairs) and [data] (record data).
-  /// Validates parameters using the query's declared ParamX definitions.
-  /// Returns the decoded result, caching it if appropriate for collection queries.
-  /// Logs request/response timing and cache operations.
-  Future<dynamic> executeQuery({
+  /// Identical reads with the same cache policy use the pending request.
+  /// When [cache] is true, collection reads update the model's cached results.
+  Future<List<DataModel>> executeQuery({
     required int queryId,
     Map<String, dynamic> op = const {},
     dynamic data = const [],
@@ -182,15 +150,16 @@ class DbContext {
     List<ParamX> params = const [],
   }) {
     _activateMetadata(models, types, fields, queries, params);
-    _modelTables = {};
+    _cachedModels = {};
     _modelBindings = {};
+    _inflightRequests = {};
     _revision = 0;
     _scope = Object();
   }
 
   /// Clear metadata and invalidate outstanding requests, rows, and drafts.
   void clear() {
-    final cachedModelCount = _modelTables.length;
+    final cachedModelCount = _cachedModels.length;
     final totalBindings = _modelBindings.values.fold(
       0,
       (sum, m) => sum + m.length,
@@ -202,7 +171,7 @@ class DbContext {
     fields.clear();
     queries.clear();
     params.clear();
-    _modelTables = {};
+    _cachedModels = {};
     _modelBindings = {};
     _inflightRequests = {};
     _queryService = null;
@@ -215,13 +184,19 @@ class DbContext {
     );
   }
 
-  T _requireService<T extends QueryTransport>(String wrongService) {
+  Future<List<DataModel>> _executeModels(
+    int queryId,
+    Map<String, dynamic> request,
+  ) async {
     final service = _queryService;
     if (service == null) {
       throw StateError('No query service set. Call setQueryService() first.');
     }
-    if (service is! T) throw StateError(wrongService);
-    return service;
+    final result = await service.executeQuery(queryId, request);
+    if (result.isEmpty) {
+      throw const FormatException('A query result requires its main model.');
+    }
+    return List<DataModel>.unmodifiable(result);
   }
 
   void _requireScope(Object scope) {

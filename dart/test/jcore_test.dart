@@ -15,10 +15,9 @@ void main() {
   _testNumeric();
   _testJxCodec();
   _testMeta();
-  _testJxTable();
   _testDbContext();
   _testDbContextQueryX();
-  _testDbContextTable();
+  _testDbContextModels();
   _testRecordX();
   _testMetaX();
   _testJuxCatalog();
@@ -474,150 +473,6 @@ void _testMeta() {
   });
 }
 
-void _testJxTable() {
-  const meta = Meta(
-    i: 1,
-    d: 0,
-    c: 'invoice',
-    n: 'Invoice',
-    mtx: 370000,
-    schema: [
-      {
-        1: MetaField(c: 'i', n: 'ID', dt: 3),
-        2: MetaField(c: 'amount', n: 'Amount', dt: 20000),
-      },
-      {
-        3: MetaField(c: 'i', n: 'ID', dt: 3),
-        4: MetaField(c: 'invoice_i', n: 'Invoice', dt: 3),
-      },
-    ],
-  );
-  test('decodes groups, exact 8118 numbers, and relationship fields', () {
-    final table = JxTable.fromJson(
-      meta: meta,
-      body:
-          '{"data":[[{"i":9007199254740993,"amount":1234.5000}],'
-          '[{"i":501,"invoice_i":9007199254740993}]],"meta":[{},{}],'
-          '"result":{"message":"successfull"}}',
-    );
-    expect(table.groupCount, 2);
-    expect(table.fieldByCode(0, 0, 'i'), BigInt.parse('9007199254740993'));
-    expect(table.fieldByCode(0, 0, 'amount').toString(), '1234.5000');
-    expect(
-      table.fieldByCode(1, 0, 'invoice_i'),
-      BigInt.parse('9007199254740993'),
-    );
-  });
-  test('preserves immutable per-group response metadata', () {
-    final table = JxTable.fromJson(
-      meta: meta,
-      body:
-          '{"data":[[],[]],"meta":[{"path":[]},'
-          '{"path":["items"],"info":{"labels":["line"],"count":2}}],'
-          '"result":{"message":"successfull"},"pagination":{"limit":10}}',
-    );
-    expect(table.groupMetadata, [
-      {'path': []},
-      {
-        'path': ['items'],
-        'info': {
-          'labels': ['line'],
-          'count': 2,
-        },
-      },
-    ]);
-    expect(jsonDecode(jsonEncode(table.groupMetadata)), [
-      {'path': []},
-      {
-        'path': ['items'],
-        'info': {
-          'labels': ['line'],
-          'count': 2,
-        },
-      },
-    ]);
-    expect(table.rowCount(1), 0);
-    expect(() => table.groupMetadata.add({}), throwsUnsupportedError);
-    expect(() => table.groupMetadata[1]['path'] = [], throwsUnsupportedError);
-    expect(
-      () => (table.groupMetadata[1]['path'] as List).add('other'),
-      throwsUnsupportedError,
-    );
-    final info = table.groupMetadata[1]['info'] as Map<String, dynamic>;
-    expect(() => info['count'] = 3, throwsUnsupportedError);
-    expect(() => (info['labels'] as List).add('other'), throwsUnsupportedError);
-  });
-  test(
-    'snapshots supplied metadata and defaults each group to an empty object',
-    () {
-      final source = <Map<String, dynamic>>[
-        {
-          'path': ['items'],
-        },
-      ];
-      final table = JxTable(meta: meta, data: [[]], groupMetadata: source);
-      (source[0]['path'] as List).add('other');
-      source.clear();
-      expect(table.groupMetadata, [
-        {
-          'path': ['items'],
-        },
-      ]);
-      expect(JxTable(meta: meta, data: [[], []]).groupMetadata, [{}, {}]);
-      expect(
-        () => JxTable(meta: meta, data: [[], []], groupMetadata: [{}]),
-        throwsFormatException,
-      );
-    },
-  );
-  test('preserves exact numbers in nested response metadata', () {
-    final table = JxTable.fromJson(
-      meta: meta,
-      body:
-          '{"data":[[]],"meta":[{"nested":{"values":'
-          '[9007199254740993,-9007199254740993,1234.5000,1e-20]}}],'
-          '"result":{"message":"successfull"}}',
-    );
-    final nested = table.groupMetadata.single['nested'] as Map<String, dynamic>;
-    final values = nested['values'] as List;
-    expect(values[0], BigInt.parse('9007199254740993'));
-    expect(values[1], BigInt.parse('-9007199254740993'));
-    expect(values[2], Numeric.parse('1234.5000'));
-    expect((values[2] as Numeric).scale, 4);
-    expect(values[3], Numeric.parse('1e-20'));
-  });
-  test('decodes empty success and retains nulls', () {
-    final empty = JxTable.fromJson(
-      meta: meta,
-      body: '{"data":[[]],"meta":[{}],"result":{"message":"successfull"}}',
-    );
-    expect(empty.rowCount(0), 0);
-    final table = JxTable.fromJson(
-      meta: meta,
-      body: '{"data":[[{"i":null}]],"meta":[{}],"result":{"message":"successfull"}}',
-    );
-    expect(table.rowAt(0, 0), containsPair('i', null));
-  });
-  test('rejects malformed and obsolete envelopes', () {
-    const invalid = [
-      '{"data":[[]],"parents":[[]]}',
-      '{"data":[[]],"meta":[{}],"result":{"message":"successfull"},"parents":[[]]}',
-      '{"data":[[]],"meta":[{}],"result":{"message":"successfull"},"parents":null}',
-      '{"data":[[]],"meta":[],"result":{"message":"successfull"}}',
-      '{"data":[],"meta":[],"result":{"message":"successfull"}}',
-      '{"data":[[]],"meta":[{}],"result":{"message":"success"}}',
-      '{"data":[[{"i":"1"}]],"meta":[{}],"result":{"message":"successfull"}}',
-      '{"data":[],"meta":[],"result":{"message":"error-bad"}}',
-    ];
-    for (final body in invalid) {
-      expect(
-        () => JxTable.fromJson(meta: meta, body: body),
-        throwsFormatException,
-      );
-    }
-  });
-}
-
 // Standard TypeX for tests
 final _testType = TypeX(
   i: 300007,
@@ -722,14 +577,18 @@ void _testDbContext() {
     });
 
     test('rejects a response that completes after scope is cleared', () async {
-      final pending = Completer<Object?>();
+      final pending = Completer<List<DataModel>>();
       final context = _activateContext(_TestService((_, _) => pending.future));
       final fetch = context.fetchRecord(modelId: 1, recordId: 51);
       final rejected = expectLater(fetch, throwsStateError);
       context.clear();
       context.setQueryService(_TestService.cost('2.00'));
       _activateMetadata(context);
-      pending.complete({'cost': '1.00'});
+      pending.complete(
+        _testModels([
+          {'cost': '1.00'},
+        ]),
+      );
       await rejected;
       expect(
         (await context.fetchRecord(modelId: 1, recordId: 51))['cost'],
@@ -738,10 +597,16 @@ void _testDbContext() {
     });
 
     test('rejects a save result after query service changes', () async {
-      final pending = Completer<Object?>();
+      final pending = Completer<List<DataModel>>();
       final context = _activateContext(
         _TestService((queryId, _) {
-          if (queryId == 5000) return Future.value({'cost': '1.00'});
+          if (queryId == 5000) {
+            return Future.value(
+              _testModels([
+                {'cost': '1.00'},
+              ]),
+            );
+          }
           return pending.future;
         }),
       );
@@ -753,7 +618,11 @@ void _testDbContext() {
       );
       final replacement = _TestService.cost('2.00');
       context.setQueryService(replacement);
-      pending.complete({'cost': '1.00'});
+      pending.complete(
+        _testModels([
+          {'cost': '1.00'},
+        ]),
+      );
       await rejected;
       await expectLater(context.saveChanges(draft), throwsStateError);
       expect(replacement.calls, 0);
@@ -762,9 +631,15 @@ void _testDbContext() {
     test('decodes by wire code and saves the loaded record version', () async {
       final context = _activateContext(
         _TestService((queryId, params) async {
-          if (queryId == 5000) return {'cost': '9007199254740993.01', 'v': 8};
+          if (queryId == 5000) {
+            return _testModels([
+              {'cost': '9007199254740993.01', 'v': 8},
+            ]);
+          }
           expect(params, {'i': 51, 'v': 8, 'cost': null});
-          return {'cost': null, 'v': 9};
+          return _testModels([
+            {'cost': null, 'v': 9},
+          ]);
         }),
       );
 
@@ -784,7 +659,11 @@ void _testDbContext() {
     test(
       'rejects standalone drafts that lose the loaded ID or version',
       () async {
-        final service = _TestService((_, _) async => {'cost': '1.00', 'v': 8});
+        final service = _TestService(
+          (_, _) async => _testModels([
+            {'cost': '1.00', 'v': 8},
+          ]),
+        );
         final context = _activateContext(service);
         final row = await context.fetchRecord(modelId: 1, recordId: 51);
 
@@ -819,8 +698,9 @@ void _testDbContext() {
       'keeps values from separate queries distinct for the same model',
       () async {
         final service = _TestService(
-          (queryId, _) async =>
-              queryId == 1 ? {'cost': '1.00'} : {'name': 'Order'},
+          (queryId, _) async => _testModels([
+            queryId == 1 ? {'cost': '1.00'} : {'name': 'Order'},
+          ]),
         );
         final context = _activateContext(service);
 
@@ -843,7 +723,9 @@ void _testDbContext() {
     test('binds a new draft and reads its server-assigned identity', () async {
       final service = _TestService((_, params) async {
         expect(params, {'i': 0, 'cost': '3.00'});
-        return {'i': 99, 'cost': '3.00', 'v': 1};
+        return _testModels([
+          {'i': 99, 'cost': '3.00', 'v': 1},
+        ]);
       });
       final context = _activateContext(service);
       final staleDraft = context.openForCreate(modelId: 1);
@@ -995,13 +877,23 @@ final _testModel = _contextModel(1, 'Order', 'order');
 class _TestService implements QueryService {
   _TestService(this.respond);
 
-  _TestService.cost(String cost) : this((_, _) async => {'cost': cost});
+  _TestService.cost(String cost)
+    : this(
+        (_, _) async => _testModels([
+          {'cost': cost},
+        ]),
+      );
 
-  final Future<Object?> Function(int, Map<String, dynamic>) respond;
+  _TestService.empty() : this((_, _) async => _testModels([]));
+
+  final Future<List<DataModel>> Function(int, Map<String, dynamic>) respond;
   int calls = 0;
 
   @override
-  Future<Object?> executeQuery(int queryId, Map<String, dynamic> params) {
+  Future<List<DataModel>> executeQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) {
     calls++;
     return respond(queryId, params);
   }
@@ -1042,7 +934,7 @@ void _testDbContextQueryX() {
       test(description, () async {
         final operation = query ?? _getModelX;
         final context = _context(
-          service: _TestService((_, _) async => {'data': []}),
+          service: _TestService.empty(),
           queries: [operation],
           params: params,
         );
@@ -1108,27 +1000,27 @@ void _testDbContextQueryX() {
       expect(() => context.getModelListQuery(104), throwsStateError);
     });
 
-    test('bindModel delivers current cached table immediately', () async {
-      final context = _context(service: _TestJxService.empty());
+    test('bindModel delivers current cached models immediately', () async {
+      final context = _context(service: _TestService.empty());
       await context.executeQuery(queryId: 207);
 
-      JxTable? receivedTable;
+      List<DataModel>? receivedModels;
       int? receivedRevision;
       context.bindModel(
         modelId: 104,
         uiId: 'test-ui-1',
         callback: (table, revision) {
-          receivedTable = table;
+          receivedModels = table;
           receivedRevision = revision;
         },
       );
 
-      expect(receivedTable, isNotNull);
+      expect(receivedModels, isNotNull);
       expect(receivedRevision, greaterThan(0));
     });
 
     test('cache refreshes notify only the current model bindings', () async {
-      final context = _context(service: _TestJxService.empty());
+      final context = _context(service: _TestService.empty());
       var firstCalls = 0;
       var secondCalls = 0;
       context.bindModel(
@@ -1157,24 +1049,25 @@ void _testDbContextQueryX() {
     });
 
     test('executeQuery deduplicates concurrent requests', () async {
-      final response = Completer<JxQueryResponse>();
-      final service = _TestJxService((_, _) => response.future);
+      final response = Completer<List<DataModel>>();
+      final service = _TestService((_, _) => response.future);
       final context = _context(service: service);
 
       final first = context.executeQuery(queryId: 207);
       final second = context.executeQuery(queryId: 207);
-      response.complete(_emptyResponse);
+      response.complete(_testModels([]));
 
-      expect(await first, isA<JxTable>());
-      expect(await second, isA<JxTable>());
+      final result = await first;
+      expect(result.single.rows, isEmpty);
+      expect(await second, same(result));
       expect(service.calls, 1);
     });
 
     test(
       'executeQuery allows different models to refresh concurrently',
       () async {
-        final response = Completer<JxQueryResponse>();
-        final service = _TestJxService((_, _) => response.future);
+        final response = Completer<List<DataModel>>();
+        final service = _TestService((_, _) => response.future);
         final context = _context(
           service: service,
           models: [_modelX, _fieldX],
@@ -1185,7 +1078,7 @@ void _testDbContextQueryX() {
         final first = context.executeQuery(queryId: 207);
         final second = context.executeQuery(queryId: 208);
         final callsBeforeRelease = service.calls;
-        response.complete(_emptyResponse);
+        response.complete(_testModels([]));
         await first;
         await second;
 
@@ -1197,7 +1090,7 @@ void _testDbContextQueryX() {
 }
 
 DbContext _context({
-  QueryTransport? service,
+  QueryService? service,
   List<ModelX>? models,
   List<FieldX>? fields,
   List<QueryX>? queries,
@@ -1282,117 +1175,101 @@ ParamX _param(
   req: required,
 );
 
-const _emptyResponse = JxQueryResponse(
-  body: '{"data":[[]],"meta":[{}],"result":{"message":"successfull"}}',
-);
+List<DataModel> _testModels(List<Map<String, dynamic>> rows) => [
+  DataModel(rows: rows),
+];
 
-void _testDbContextTable() {
-  test(
-    'decodes one transport response using the requested field schema',
-    () async {
-      final service = _TestJxService((queryId, params) async {
-        expect(queryId, 70);
-        expect(params, {'limit': 2});
-        return const JxQueryResponse(
-          body:
-              '{"data":[[{"number":"INV-001","amount":9007199254740993.0100},'
-              '{"number":"INV-002","amount":null}]],"meta":[{}],"result":{"message":"successfull"}}',
-        );
-      });
-      final db = DbContext(queryService: service);
-      final table = await db.fetchTable(
-        queryId: 70,
-        meta: _invoice,
-        params: {'limit': 2},
-      );
-
-      expect(table.meta, same(_invoice));
-      expect(table.rowCount(0), 2);
-      expect(table.fieldByCode(0, 0, 'number'), 'INV-001');
-      expect(table.fieldById(0, 0, 42).toString(), '9007199254740993.0100');
-      expect(table.rowAt(0, 1), containsPair('amount', null));
-      expect(service.calls, 1);
-    },
-  );
-
-  test('keeps the declared schema in an empty result', () async {
-    final service = _TestJxService.empty();
-    final db = DbContext(queryService: service);
-    final table = await db.fetchTable(queryId: 70, meta: _invoice);
-    expect(table.meta, same(_invoice));
-    expect(table.rowCount(0), 0);
-  });
-
-  test(
-    'rejects a response that arrives after its context is cleared',
-    () async {
-      final response = Completer<JxQueryResponse>();
-      final service = _TestJxService((_, _) => response.future);
-      final db = DbContext(queryService: service);
-      final pending = db.fetchTable(queryId: 70, meta: _invoice);
-      final rejected = expectLater(pending, throwsStateError);
-
-      db.clear();
-      response.complete(_emptyResponse);
-      await rejected;
-    },
-  );
-
-  test('preserves relationship fields in composed results', () async {
-    const composed = Meta(
-      i: 1,
+void _testDbContextModels() {
+  test('caches composed query results as models in query order', () async {
+    const invoiceId = '9007199254740993';
+    const projection = Meta(
+      i: 104,
       d: 0,
       c: 'invoice',
       n: 'Invoice',
       mtx: 370000,
       schema: [
-        _invoiceFields,
-        {20: MetaField(c: 'i', n: 'Line ID', dt: 3)},
+        {1: MetaField(c: 'i', n: 'Invoice ID', dt: 3)},
+        {2: MetaField(c: 'f', n: 'Invoice ID', dt: 3)},
+        {3: MetaField(c: 'amount', n: 'Payment amount', dt: 20000)},
       ],
     );
-    final service = _TestJxService(
-      (_, _) async => const JxQueryResponse(
+    final service = _TestService((queryId, params) async {
+      expect(queryId, 207);
+      expect(params, {'data': []});
+      return DataModel.decodeResponse(
+        meta: projection,
         body:
-            '{"data":[[{"number":"INV-002"}],[{"i":9007199254740993,"invoice":"INV-002"}]],'
-            '"meta":[{},{}],"result":{"message":"successfull"}}',
-      ),
+            '{"data":[[{"i":$invoiceId}],[{"f":$invoiceId}],[]],'
+            '"meta":[{},{},{}],"result":{"message":"successfull"}}',
+      );
+    });
+    final db = _context(service: service);
+    List<DataModel>? published;
+    db.bindModel(
+      modelId: 104,
+      uiId: 'invoice-ui',
+      callback: (models, _) => published = models,
     );
-    final table = await DbContext(queryService: service)
-        .fetchTable(queryId: 70, meta: composed);
-    expect(table.fieldByCode(1, 0, 'invoice'), 'INV-002');
-    expect(table.fieldByCode(1, 0, 'i'), BigInt.parse('9007199254740993'));
+    final result = await db.fetchModelList(modelId: 104);
+
+    expect(db.getCachedModels(104), same(result));
+    expect(published, same(result));
+    expect(result, hasLength(3));
+    expect(result[0].fieldById(0, 1), BigInt.parse(invoiceId));
+    expect(result[1].fieldById(0, 2), result[0].fieldById(0, 1));
+    expect(result[2].rows, isEmpty);
+    expect(result[2].schema[3]?.c, 'amount');
   });
-}
 
-const _invoiceFields = {
-  12: MetaField(c: 'number', n: 'Invoice Number', dt: 10000),
-  42: MetaField(c: 'amount', n: 'Total Amount', dt: 20000),
-};
-const _invoice = Meta(
-  i: 1,
-  d: 0,
-  c: 'invoice',
-  n: 'Invoice',
-  mtx: 310000,
-  schema: [_invoiceFields],
-);
+  test(
+    'a point query or write does not replace the cached collection',
+    () async {
+      final db = _context(
+        service: _TestService(
+          (queryId, _) async => _testModels([
+            {'i': queryId},
+          ]),
+        ),
+        queries: [_getModelX, _getSingleModelX, _setModelX],
+      );
+      final collection = await db.fetchModelList(modelId: 104);
+      final point = await db.executeQuery(queryId: 209);
+      final saved = await db.executeQuery(queryId: 208, data: {'i': 208});
 
-class _TestJxService implements JxQueryService {
-  _TestJxService(this.respond);
+      expect(point.single.rows.single['i'], 209);
+      expect(saved.single.rows.single['i'], 208);
+      expect(db.getCachedModels(104), same(collection));
+    },
+  );
 
-  _TestJxService.empty() : this((_, _) async => _emptyResponse);
+  test(
+    'rejects an old refresh without removing the new in-flight request',
+    () async {
+      final oldResponse = Completer<List<DataModel>>();
+      final newResponse = Completer<List<DataModel>>();
+      final db = _context(service: _TestService((_, _) => oldResponse.future));
+      final pending = db.executeQuery(queryId: 207);
+      final rejected = expectLater(pending, throwsStateError);
 
-  final Future<JxQueryResponse> Function(int, Map<String, dynamic>) respond;
-  int calls = 0;
+      final newService = _TestService((_, _) => newResponse.future);
+      db.setQueryService(newService);
+      final current = db.executeQuery(queryId: 207);
+      oldResponse.complete(_testModels([]));
+      await rejected;
+      final duplicate = db.executeQuery(queryId: 207);
+      newResponse.complete(
+        _testModels([
+          {'i': 42},
+        ]),
+      );
 
-  @override
-  Future<JxQueryResponse> executeJxQuery(
-    int queryId,
-    Map<String, dynamic> params,
-  ) {
-    calls++;
-    return respond(queryId, params);
-  }
+      final published = await current;
+      expect(await duplicate, same(published));
+      expect(db.getCachedModels(104), same(published));
+      expect(newService.calls, 1);
+    },
+  );
 }
 
 void _testRecordX() {
@@ -2059,7 +1936,7 @@ void _testJuxValidation() {
   group('ComposedViewModel state management', () {
     test('saveDraft guards against duplicate calls', () async {
       var saveCount = 0;
-      final saveResult = Completer<Map<String, dynamic>>();
+      final saveResult = Completer<List<DataModel>>();
       final vm = _editingJuxViewModel(
         _JuxQueryService(
           onSave: (_) {
@@ -2071,7 +1948,7 @@ void _testJuxValidation() {
 
       final save = vm.saveDraft(2001);
       await expectLater(vm.saveDraft(2001), throwsStateError);
-      saveResult.complete(_juxSavedRecord);
+      saveResult.complete(_testModels([_juxSavedRecord]));
       await save;
       expect(saveCount, 1);
     });
@@ -2083,7 +1960,7 @@ void _testJuxValidation() {
           onSave: (_) {
             saveCount++;
             if (saveCount == 1) throw Exception('Network error');
-            return _juxSavedRecord;
+            return _testModels([_juxSavedRecord]);
           },
         ),
       );
@@ -2101,7 +1978,7 @@ void _testJuxValidation() {
     test('prevents load during save to avoid race condition', () async {
       var saveCount = 0;
       var loadCount = 0;
-      final saveResult = Completer<Map<String, dynamic>>();
+      final saveResult = Completer<List<DataModel>>();
       final vm = _editingJuxViewModel(
         _JuxQueryService(
           onSave: (_) {
@@ -2110,9 +1987,9 @@ void _testJuxValidation() {
           },
           onLoad: (_) {
             loadCount++;
-            return [
+            return _testModels([
               {'i': 1, 'name': 'Record 1'},
-            ];
+            ]);
           },
         ),
       );
@@ -2122,7 +1999,7 @@ void _testJuxValidation() {
       expect(loadCount, 0, reason: 'Load should not execute during save');
       await expectLater(vm.saveDraft(2001), throwsStateError);
 
-      saveResult.complete(_juxSavedRecord);
+      saveResult.complete(_testModels([_juxSavedRecord]));
       await save;
       expect(saveCount, 1, reason: 'Only one save should have executed');
 
@@ -2131,7 +2008,7 @@ void _testJuxValidation() {
     });
 
     test('prevents selection changes during save', () async {
-      final saveResult = Completer<Map<String, dynamic>>();
+      final saveResult = Completer<List<DataModel>>();
       final vm = _editingJuxViewModel(
         _JuxQueryService(onSave: (_) => saveResult.future),
       );
@@ -2145,25 +2022,25 @@ void _testJuxValidation() {
       expect(vm.startEdit, throwsStateError);
       expect(vm.cancelEdit, throwsStateError);
 
-      saveResult.complete(_juxSavedRecord);
+      saveResult.complete(_testModels([_juxSavedRecord]));
       await save;
     });
 
     test('prevents load during save', () async {
-      final saveResult = Completer<Map<String, dynamic>>();
+      final saveResult = Completer<List<DataModel>>();
       final vm = _editingJuxViewModel(
         _JuxQueryService(
           onSave: (_) => saveResult.future,
-          onLoad: (_) => [
+          onLoad: (_) => _testModels([
             {'i': 1, 'name': 'Record 1'},
-          ],
+          ]),
         ),
       );
       final save = vm.saveDraft(2001);
 
       await expectLater(vm.load(listOperationId: 2000), throwsStateError);
 
-      saveResult.complete(_juxSavedRecord);
+      saveResult.complete(_testModels([_juxSavedRecord]));
       await save;
     });
   });
@@ -2191,11 +2068,14 @@ void _editFirstJuxRecord(ComposedViewModel vm, String name) {
 class _JuxQueryService implements QueryService {
   _JuxQueryService({this.onLoad, this.onSave});
 
-  final FutureOr<Object> Function(Map<String, dynamic>)? onLoad;
-  final FutureOr<Object> Function(Map<String, dynamic>)? onSave;
+  final FutureOr<List<DataModel>> Function(Map<String, dynamic>)? onLoad;
+  final FutureOr<List<DataModel>> Function(Map<String, dynamic>)? onSave;
 
   @override
-  Future<Object> executeQuery(int queryId, Map<String, dynamic> params) async {
+  Future<List<DataModel>> executeQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) async {
     final respond = switch (queryId) {
       2000 => onLoad,
       2001 => onSave,
@@ -2215,15 +2095,18 @@ class _JuxProfileQueryService implements QueryService {
   Future<void>? pendingSave;
 
   @override
-  Future<Object> executeQuery(int queryId, Map<String, dynamic> params) async {
+  Future<List<DataModel>> executeQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) async {
     switch (queryId) {
       case 2000:
-        return pendingLoad ?? List.of(rows);
+        return _testModels(await pendingLoad ?? rows);
       case 2001:
         await pendingSave;
         final index = rows.indexWhere((row) => row['i'] == params['i']);
         if (index < 0) throw StateError('Record not found: ${params['i']}');
-        return rows[index] = Map.of(params);
+        return _testModels([rows[index] = Map.of(params)]);
       default:
         throw StateError('Unexpected query: $queryId');
     }
@@ -2243,11 +2126,11 @@ void _testJuxWorkspaceViewModel() {
     });
 
     test('loads and updates grouped QueryX root rows', () async {
-      final loaded = _juxTable([
+      final loaded = _testModels([
         {'i': 1, 'name': 'Profile 1'},
         {'i': 2, 'name': 'Profile 2'},
       ]);
-      final saved = _juxTable([
+      final saved = _testModels([
         {'i': 1, 'name': 'Updated'},
       ]);
       final vm = _juxViewModel(
@@ -2261,22 +2144,22 @@ void _testJuxWorkspaceViewModel() {
       );
 
       await vm.load();
-      expect(vm.records, loaded.groupRows(0));
+      expect(vm.records, loaded.single.rows);
       _editFirstJuxRecord(vm, 'Updated');
 
-      expect(await vm.saveDraft(2001), saved.rowAt(0, 0));
-      expect(vm.selectedRecord, saved.rowAt(0, 0));
-      expect(vm.records.first, saved.rowAt(0, 0));
-      expect(loaded.rowAt(0, 0)['name'], 'Profile 1');
+      expect(await vm.saveDraft(2001), saved.single.rows.single);
+      expect(vm.selectedRecord, saved.single.rows.single);
+      expect(vm.records.first, saved.single.rows.single);
+      expect(loaded.single.rows.first['name'], 'Profile 1');
     });
 
     test('retains a draft when a grouped save returns no root row', () async {
       final vm = _juxViewModel(
         _JuxQueryService(
-          onLoad: (_) => _juxTable([
+          onLoad: (_) => _testModels([
             {'i': 1, 'name': 'Profile 1'},
           ]),
-          onSave: (_) => _juxTable([]),
+          onSave: (_) => _testModels([]),
         ),
       );
 
@@ -2382,15 +2265,4 @@ void _testJuxWorkspaceViewModel() {
       await save;
     });
   });
-}
-
-JxTable _juxTable(List<Map<String, dynamic>> rows) {
-  return JxTable.fromJson(
-    meta: const Meta(i: 1, d: 0, c: 'profile', n: 'Profile', mtx: 310000),
-    body: jsonEncode({
-      'data': [rows],
-      'meta': [{}],
-      'result': {'message': 'successfull'},
-    }),
-  );
 }

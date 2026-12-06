@@ -40,20 +40,23 @@ extension _DbContextRecords on DbContext {
     dynamic recordId, {
     RecordX? draft,
   }) async {
-    final service = _requireService<QueryService>(
-      'Fetching and saving records requires a QueryService.',
-    );
     final scope = _scope;
     if (draft != null) _checkDraft(draft);
     if (draft != null) _draftScopes[draft] = scope;
 
-    final result = await service.executeQuery(
+    final result = await _executeModels(
       queryId,
       draft?.toJson() ?? {'i': recordId},
     );
     _requireScope(scope);
-    return _decodeResult(
-      result,
+    final rows = result.first.rows;
+    if (rows.length != 1) {
+      throw const FormatException(
+        'A record operation must return one main row.',
+      );
+    }
+    return _trackRecord(
+      rows.single,
       modelId,
       draft != null && recordId == 0 ? null : recordId,
     );
@@ -94,12 +97,11 @@ extension _DbContextRecords on DbContext {
     return origin;
   }
 
-  Map<String, dynamic> _decodeResult(
-    Object? result,
+  Map<String, dynamic> _trackRecord(
+    Map<String, dynamic> data,
     int modelId,
     dynamic recordId,
   ) {
-    final data = result as Map<String, dynamic>;
     final resultId = data['i'];
 
     // Validate and update recordId from result

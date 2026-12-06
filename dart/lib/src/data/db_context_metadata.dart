@@ -1,44 +1,6 @@
 part of 'db_context.dart';
 
 extension _DbContextMetadata on DbContext {
-  /// Generate Meta on-the-fly from FieldX metadata for a model.
-  ///
-  /// Returns null if model not found or has no fields.
-  Meta? _schemaByModelId(int modelId) {
-    final model = models.byId(modelId);
-    if (model == null) return null;
-
-    final fieldsList = fields.byModel(modelId);
-    if (fieldsList.isEmpty) return null;
-
-    final fieldMap = <int, MetaField>{};
-    for (final field in fieldsList) {
-      final type = types.byId(field.dt);
-      if (type == null) {
-        throw StateError(
-          'Field ${field.i} (${field.c}) references unknown type ${field.dt}',
-        );
-      }
-
-      fieldMap[field.i] = MetaField(
-        c: field.c,
-        n: field.n,
-        dt: field.dt,
-        fk: false, // TODO: Determine from field metadata when available
-      );
-    }
-
-    return Meta(
-      i: model.i,
-      d: model.d,
-      c: model.c,
-      n: model.n,
-      mtx: model.mtx,
-      txis: const [], // TODO: Link TableX IDs when available
-      schema: [fieldMap], // Single group for flat model
-    );
-  }
-
   void _activateMetadata(
     List<ModelX> models,
     List<TypeX> types,
@@ -101,7 +63,6 @@ extension _DbContextMetadata on DbContext {
     this.params.activate(params);
   }
 }
-
 
 /// Field registry with lookup by ID and model.
 class FieldXRegistry {
