@@ -31,9 +31,9 @@ class DbContext {
   final ParamRegistry params = ParamRegistry();
 
   QueryService? _queryService;
-  Map<int, _CachedModels> _cachedModels = {};
+  Map<int, _CachedModel> _cachedResults = {};
   Map<int, Map<String, _Binding>> _modelBindings = {};
-  Map<String, Future<List<DataModel>>> _inflightRequests = {};
+  Map<String, Future<DataModel>> _inflightRequests = {};
   int _revision = 0;
   Object _scope = Object();
 
@@ -41,7 +41,7 @@ class DbContext {
   void setQueryService(QueryService service) {
     if (identical(_queryService, service)) return;
     _queryService = service;
-    _cachedModels.clear();
+    _cachedResults.clear();
     _inflightRequests.clear();
     _scope = Object();
   }
@@ -86,7 +86,7 @@ class DbContext {
   void bindModel({
     required int modelId,
     required String uiId,
-    required void Function(List<DataModel> models, int revision) callback,
+    required void Function(DataModel result, int revision) callback,
   }) => _bindModel(modelId, uiId, callback);
 
   /// Unbind a UI instance from a model.
@@ -95,8 +95,8 @@ class DbContext {
   void unbindModel({required int modelId, required String uiId}) =>
       _unbindModel(modelId, uiId);
 
-  /// Returns the cached results for a model, if available.
-  List<DataModel>? getCachedModels(int modelId) => _getCachedModels(modelId);
+  /// Returns the cached query result for a model, if available.
+  DataModel? getCachedModel(int modelId) => _getCachedModel(modelId);
 
   /// Find the designated list query for a model.
   ///
@@ -120,17 +120,17 @@ class DbContext {
     throw StateError('No list query found for model $modelId');
   }
 
-  /// Fetches and caches the model results using the designated list query.
-  Future<List<DataModel>> fetchModelList({
+  /// Fetches and caches the result of the designated list query.
+  Future<DataModel> fetchModelList({
     required int modelId,
     Map<String, dynamic> filters = const {},
   }) => executeQuery(queryId: getModelListQuery(modelId).i, op: filters);
 
-  /// Executes a QueryX operation and returns its models in query order.
+  /// Executes a QueryX operation and returns its result.
   ///
   /// Identical reads with the same cache policy use the pending request.
   /// When [cache] is true, collection reads update the model's cached results.
-  Future<List<DataModel>> executeQuery({
+  Future<DataModel> executeQuery({
     required int queryId,
     Map<String, dynamic> op = const {},
     dynamic data = const [],
@@ -150,7 +150,7 @@ class DbContext {
     List<ParamX> params = const [],
   }) {
     _activateMetadata(models, types, fields, queries, params);
-    _cachedModels = {};
+    _cachedResults = {};
     _modelBindings = {};
     _inflightRequests = {};
     _revision = 0;
@@ -159,7 +159,7 @@ class DbContext {
 
   /// Clear metadata and invalidate outstanding requests, rows, and drafts.
   void clear() {
-    final cachedModelCount = _cachedModels.length;
+    final cachedModelCount = _cachedResults.length;
     final totalBindings = _modelBindings.values.fold(
       0,
       (sum, m) => sum + m.length,
@@ -171,7 +171,7 @@ class DbContext {
     fields.clear();
     queries.clear();
     params.clear();
-    _cachedModels = {};
+    _cachedResults = {};
     _modelBindings = {};
     _inflightRequests = {};
     _queryService = null;
@@ -184,7 +184,7 @@ class DbContext {
     );
   }
 
-  Future<List<DataModel>> _executeModels(
+  Future<DataModel> _executeModel(
     int queryId,
     Map<String, dynamic> request,
   ) async {
@@ -192,11 +192,7 @@ class DbContext {
     if (service == null) {
       throw StateError('No query service set. Call setQueryService() first.');
     }
-    final result = await service.executeQuery(queryId, request);
-    if (result.isEmpty) {
-      throw const FormatException('A query result requires its main model.');
-    }
-    return List<DataModel>.unmodifiable(result);
+    return service.executeQuery(queryId, request);
   }
 
   void _requireScope(Object scope) {

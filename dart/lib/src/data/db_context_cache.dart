@@ -4,13 +4,13 @@ extension _DbContextCache on DbContext {
   void _bindModel(
     int modelId,
     String uiId,
-    void Function(List<DataModel> result, int revision) callback,
+    void Function(DataModel result, int revision) callback,
   ) {
     final bindings = _modelBindings.putIfAbsent(modelId, () => {});
     bindings[uiId] = (uiId: uiId, callback: callback);
 
     // Check for cached results
-    final cached = _cachedModels[modelId];
+    final cached = _cachedResults[modelId];
     final hasCache = cached != null;
 
     _logCacheOperation(
@@ -24,7 +24,7 @@ extension _DbContextCache on DbContext {
     // Deliver current results if available
     if (cached != null) {
       try {
-        callback(cached.models, cached.revision);
+        callback(cached.result, cached.revision);
         _logCacheOperation(
           'BIND_IMMEDIATE_DELIVERY',
           modelId: modelId,
@@ -32,7 +32,7 @@ extension _DbContextCache on DbContext {
           queryId: cached.queryId,
           requestTime: cached.fetchRequestTime,
           responseTime: cached.fetchResponseTime,
-          rowCount: cached.models.first.rows.length,
+          rowCount: cached.result.data.first.length,
           reason: 'uiId="$uiId" delivered cached results',
         );
       } catch (e) {
@@ -63,8 +63,8 @@ extension _DbContextCache on DbContext {
     }
   }
 
-  List<DataModel>? _getCachedModels(int modelId) {
-    final cached = _cachedModels[modelId];
+  DataModel? _getCachedModel(int modelId) {
+    final cached = _cachedResults[modelId];
 
     if (cached != null) {
       final age =
@@ -76,26 +76,26 @@ extension _DbContextCache on DbContext {
         queryId: cached.queryId,
         requestTime: cached.fetchRequestTime,
         responseTime: cached.fetchResponseTime,
-        rowCount: cached.models.first.rows.length,
+        rowCount: cached.result.data.first.length,
         reason: 'age=${age}ms',
       );
     } else {
       _logCacheOperation('CACHE_MISS', modelId: modelId);
     }
 
-    return cached?.models;
+    return cached?.result;
   }
 
-  List<DataModel> _cacheAndNotify(
+  DataModel _cacheAndNotify(
     int modelId,
     int queryId,
-    List<DataModel> result,
+    DataModel result,
     int requestScope,
     int fetchRequestTime,
     int fetchResponseTime,
   ) {
     // Check if this is still the newest request for this model
-    final cached = _cachedModels[modelId];
+    final cached = _cachedResults[modelId];
     if (cached != null && requestScope < cached.revision) {
       // An older request - don't update cache, but return the fetched results
       _logCacheOperation(
@@ -114,8 +114,8 @@ extension _DbContextCache on DbContext {
 
     // Update cache
     final revision = ++_revision;
-    _cachedModels[modelId] = (
-      models: result,
+    _cachedResults[modelId] = (
+      result: result,
       revision: revision,
       fetchRequestTime: fetchRequestTime,
       fetchResponseTime: fetchResponseTime,
@@ -129,7 +129,7 @@ extension _DbContextCache on DbContext {
       requestTime: fetchRequestTime,
       responseTime: fetchResponseTime,
       revision: revision,
-      rowCount: result.first.rows.length,
+      rowCount: result.data.first.length,
       previousRevision: cached?.revision,
     );
 
@@ -180,7 +180,7 @@ extension _DbContextCache on DbContext {
     print(parts.join(' '));
   }
 
-  int _notifyBindings(int modelId, List<DataModel> result, int revision) {
+  int _notifyBindings(int modelId, DataModel result, int revision) {
     final bindings = _modelBindings[modelId];
     if (bindings == null) return 0;
 
@@ -203,8 +203,8 @@ extension _DbContextCache on DbContext {
   }
 }
 
-typedef _CachedModels = ({
-  List<DataModel> models,
+typedef _CachedModel = ({
+  DataModel result,
   int revision,
   int fetchRequestTime,
   int fetchResponseTime,
@@ -213,5 +213,5 @@ typedef _CachedModels = ({
 
 typedef _Binding = ({
   String uiId,
-  void Function(List<DataModel> result, int revision) callback,
+  void Function(DataModel result, int revision) callback,
 });

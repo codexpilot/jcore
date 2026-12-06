@@ -21,43 +21,58 @@ const _invoice = Meta(
 );
 
 void main() {
-  test('decodes a normal result as one model with typed rows', () {
-    final models = DataModel.decodeResponse(
+  test('decodes a normal result as one table with typed rows', () {
+    final model = DataModel.decodeResponse(
       meta: _invoice,
       body:
           '{"data":[[{"i":9007199254740993,"amount":1234.5000},'
           '{"i":null}]],"meta":[{}],"result":{"message":"successfull"}}',
     );
 
-    final model = models.single;
-    expect(model.fieldById(0, 1), BigInt.parse('9007199254740993'));
-    expect(model.rows.first['amount'].toString(), '1234.5000');
-    expect(model.rows.last, containsPair('i', null));
-    expect(model.schema.keys, [1, 2]);
+    expect(model.fieldById(0, 0, 1), BigInt.parse('9007199254740993'));
+    expect(model.data.single.first['amount'].toString(), '1234.5000');
+    expect(model.data.single.last, containsPair('i', null));
+    expect(model.schema.single.keys, [1, 2]);
   });
 
-  test('decodes composed results as models and keeps empty groups', () {
-    final models = DataModel.decodeResponse(
+  test('decodes composed results as tables and keeps empty groups', () {
+    final model = DataModel.decodeResponse(
       meta: _invoice,
       body:
           '{"data":[[{"i":9007199254740993}],[{"i":501,"f":9007199254740993}],'
           '[]],"meta":[{},{},{}],"result":{"message":"successfull"}}',
     );
 
-    expect(models, hasLength(3));
-    expect(models[1].fieldById(0, 4), models[0].fieldById(0, 1));
-    expect(models[2].rows, isEmpty);
-    expect(models[2].schema.keys, [5]);
-    expect(() => models.clear(), throwsUnsupportedError);
+    expect(model.data, hasLength(3));
+    expect(model.fieldById(1, 0, 4), model.fieldById(0, 0, 1));
+    expect(model.data[2], isEmpty);
+    expect(model.schema[2].keys, [5]);
+    expect(() => model.data.clear(), throwsUnsupportedError);
   });
 
-  test('keeps one empty model for a successful query with no rows', () {
-    final models = DataModel.decodeResponse(
+  test('keeps one empty table for a successful query with no rows', () {
+    final model = DataModel.decodeResponse(
       meta: _invoice,
       body: '{"data":[[]],"meta":[{}],"result":{"message":"successfull"}}',
     );
 
-    expect(models.single.rows, isEmpty);
+    expect(model.data.single, isEmpty);
+  });
+
+  test('supports Dart row keys and snapshots the table and row lists', () {
+    final input = [
+      [
+        <dynamic, dynamic>{3: 'by ID', 'n': 'by code'},
+      ],
+    ];
+    final model = DataModel(data: input);
+
+    input[0][0][3] = 'changed';
+    input[0].clear();
+    expect(model.data[0][0][3], 'by ID');
+    expect(model.data[0][0]['n'], 'by code');
+    expect(() => model.data[0].clear(), throwsUnsupportedError);
+    expect(() => model.data[0][0][3] = 'other', throwsUnsupportedError);
   });
 
   test('rejects malformed and obsolete envelopes', () {

@@ -1,7 +1,7 @@
 part of 'db_context.dart';
 
 extension _DbContextQueries on DbContext {
-  Future<List<DataModel>> _executeQuery(
+  Future<DataModel> _executeQuery(
     int queryId,
     Map<String, dynamic> op,
     dynamic data,
@@ -18,7 +18,7 @@ extension _DbContextQueries on DbContext {
 
     final request = JxCodec.encodeRequest(op, data, queryParams);
     final cacheResult = cache && query.isGet && !query.isSingle;
-    if (!query.isGet) return _fetchModels(query, request, cacheResult);
+    if (!query.isGet) return _fetchModel(query, request, cacheResult);
 
     final requestKey = '$cacheResult:${_makeRequestKey(queryId, op, data)}';
     final existing = _inflightRequests[requestKey];
@@ -31,7 +31,7 @@ extension _DbContextQueries on DbContext {
       return existing;
     }
 
-    final future = _fetchModels(query, request, cacheResult);
+    final future = _fetchModel(query, request, cacheResult);
     _inflightRequests[requestKey] = future;
     try {
       return await future;
@@ -42,7 +42,7 @@ extension _DbContextQueries on DbContext {
     }
   }
 
-  Future<List<DataModel>> _fetchModels(
+  Future<DataModel> _fetchModel(
     QueryX query,
     Map<String, dynamic> request,
     bool cacheResult,
@@ -51,7 +51,7 @@ extension _DbContextQueries on DbContext {
     final requestScope = _revision;
     final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
     final modelId = query.modelId;
-    final result = await _executeModels(query.i, request);
+    final result = await _executeModel(query.i, request);
     _requireScope(scope);
     final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
 

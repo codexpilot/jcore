@@ -80,7 +80,7 @@ class ComposedViewModel extends ViewModel {
   final QueryService _queryService;
   final FullViewDef _fullView;
 
-  List<DataModel> _models = const [];
+  DataModel? _model;
   Map<String, dynamic>? _selectedRecord;
   Map<String, dynamic>? _draftRecord;
   String? _activePanel;
@@ -91,12 +91,17 @@ class ComposedViewModel extends ViewModel {
   /// Full view definition.
   FullViewDef get fullView => _fullView;
 
-  /// The models returned by the collection query, in query order.
-  List<DataModel> get models => _models;
+  /// The current collection result.
+  DataModel? get model => _model;
 
-  /// The rows of the collection's main model.
-  List<Map<String, dynamic>> get records =>
-      _models.isEmpty ? const [] : _models.first.rows;
+  /// The rows of the collection's main table.
+  List<Map<String, dynamic>> get records {
+    final model = _model;
+    if (model == null) return const [];
+    return List.unmodifiable(
+      model.data.first.map((row) => row.cast<String, dynamic>()),
+    );
+  }
 
   /// Currently selected record.
   Map<String, dynamic>? get selectedRecord => _selectedRecord;
@@ -143,10 +148,7 @@ class ComposedViewModel extends ViewModel {
         return; // Keep fresh data from save, discard stale load results
       }
 
-      if (result.isEmpty) {
-        throw const FormatException('A collection must return its main model.');
-      }
-      _models = List<DataModel>.unmodifiable(result);
+      _model = result;
       _isReading = false;
       clearError();
       notifyListeners();
@@ -228,21 +230,28 @@ class ComposedViewModel extends ViewModel {
       print('DEBUG saveDraft: payload = $payload');
 
       final result = await _queryService.executeQuery(saveOperationId, payload);
-      if (result.isEmpty || result.first.rows.length != 1) {
+      if (result.data.first.length != 1) {
         throw const FormatException('A record save must return one main row.');
       }
-      final saved = result.first.rows.single;
+      final savedRow = result.data.first.single;
+      final saved = savedRow.cast<String, dynamic>();
 
       // Update the selected record and its collection row together.
       _selectedRecord = saved;
       final id = saved['i'];
-      final index = records.indexWhere((r) => r['i'] == id);
-      if (index >= 0) {
-        final rows = List<Map<String, dynamic>>.of(records)..[index] = saved;
-        _models = List<DataModel>.unmodifiable([
-          DataModel(rows: rows, schema: _models.first.schema),
-          ..._models.skip(1),
-        ]);
+      final collection = _model;
+      if (collection != null) {
+        final rows = collection.data.first;
+        final index = rows.indexWhere((row) => row['i'] == id);
+        if (index >= 0) {
+          _model = DataModel(
+            data: [
+              List.of(rows)..[index] = savedRow,
+              ...collection.data.skip(1),
+            ],
+            schema: collection.schema,
+          );
+        }
       }
 
       _draftRecord = null;

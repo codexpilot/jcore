@@ -4,35 +4,48 @@ import '../data/numeric.dart';
 import '../registry/datatype_registry.dart';
 import 'meta.dart';
 
-/// One group of rows sharing a field schema.
+/// A query result containing one or more tables of rows.
 final class DataModel {
-  /// Creates a model from rows that are already decoded.
+  /// Creates a result from data that has already been decoded.
   DataModel({
-    required List<Map<String, dynamic>> rows,
-    Map<int, MetaField> schema = const {},
-  }) : rows = List.unmodifiable(rows.map(Map<String, dynamic>.unmodifiable)),
-       schema = Map.unmodifiable(schema);
-
-  /// The rows in the order returned by the operation.
-  final List<Map<String, dynamic>> rows;
-
-  /// The fields in this group's projection, keyed by FieldX ID.
-  final Map<int, MetaField> schema;
-
-  /// Returns the value for [fieldId] in the row at [rowIndex].
-  dynamic fieldById(int rowIndex, int fieldId) {
-    final field = schema[fieldId];
-    return field == null ? null : rows[rowIndex][field.c];
+    required List<List<Map<dynamic, dynamic>>> data,
+    List<Map<int, MetaField>> schema = const [],
+  }) : data = List.unmodifiable(
+         data.map(
+           (table) => List<Map<dynamic, dynamic>>.unmodifiable(
+             table.map(Map<dynamic, dynamic>.unmodifiable),
+           ),
+         ),
+       ),
+       schema = List.unmodifiable(
+         List.generate(
+           data.length,
+           (index) => index < schema.length
+               ? Map<int, MetaField>.unmodifiable(schema[index])
+               : const <int, MetaField>{},
+         ),
+       ) {
+    if (data.isEmpty) {
+      throw const FormatException('A query result requires its main table.');
+    }
   }
 
-  /// Decodes each response group as a model using [meta]'s field schemas.
+  /// The tables in query order, each containing its rows.
+  final List<List<Map<dynamic, dynamic>>> data;
+
+  /// The projected fields for each table, keyed by FieldX ID.
+  final List<Map<int, MetaField>> schema;
+
+  /// Returns the value for [fieldId] at the given table and row indexes.
+  dynamic fieldById(int tableIndex, int rowIndex, int fieldId) {
+    final field = schema[tableIndex][fieldId];
+    return field == null ? null : data[tableIndex][rowIndex][field.c];
+  }
+
+  /// Decodes a query result using the field schemas from [meta].
   ///
-  /// A normal query returns one model. A composed query returns one model per
-  /// group in response order, including a model for each empty group.
-  static List<DataModel> decodeResponse({
-    required String body,
-    required Meta meta,
-  }) {
+  /// Each wire group becomes a table at the same index, even when it is empty.
+  static DataModel decodeResponse({required String body, required Meta meta}) {
     final decoded = _decodeExactJson(body);
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Response must be an object');
@@ -64,7 +77,7 @@ final class DataModel {
       throw const FormatException('Invalid data or group metadata');
     }
 
-    final models = <DataModel>[];
+    final tables = <List<Map<dynamic, dynamic>>>[];
     for (var index = 0; index < data.length; index++) {
       final group = data[index];
       if (group is! List) {
@@ -81,9 +94,9 @@ final class DataModel {
         }
         rows.add(_convertRowTypes(row, fields));
       }
-      models.add(DataModel(rows: rows, schema: schema));
+      tables.add(rows);
     }
-    return List.unmodifiable(models);
+    return DataModel(data: tables, schema: meta.schema);
   }
 
   // Converts row values from JSON representation to Dart types based on schema.

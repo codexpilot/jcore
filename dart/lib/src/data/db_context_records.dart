@@ -44,19 +44,19 @@ extension _DbContextRecords on DbContext {
     if (draft != null) _checkDraft(draft);
     if (draft != null) _draftScopes[draft] = scope;
 
-    final result = await _executeModels(
+    final result = await _executeModel(
       queryId,
       draft?.toJson() ?? {'i': recordId},
     );
     _requireScope(scope);
-    final rows = result.first.rows;
+    final rows = result.data.first;
     if (rows.length != 1) {
       throw const FormatException(
         'A record operation must return one main row.',
       );
     }
     return _trackRecord(
-      rows.single,
+      rows.single.cast<String, dynamic>(),
       modelId,
       draft != null && recordId == 0 ? null : recordId,
     );
