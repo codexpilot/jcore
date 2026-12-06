@@ -508,6 +508,84 @@ void _testJxTable() {
       BigInt.parse('9007199254740993'),
     );
   });
+  test('preserves immutable per-group response metadata', () {
+    final table = JxTable.fromJson(
+      meta: meta,
+      body:
+          '{"data":[[],[]],"meta":[{"path":[]},'
+          '{"path":["items"],"info":{"labels":["line"],"count":2}}],'
+          '"result":{"message":"successfull"},"pagination":{"limit":10}}',
+    );
+    expect(table.groupMetadata, [
+      {'path': []},
+      {
+        'path': ['items'],
+        'info': {
+          'labels': ['line'],
+          'count': 2,
+        },
+      },
+    ]);
+    expect(jsonDecode(jsonEncode(table.groupMetadata)), [
+      {'path': []},
+      {
+        'path': ['items'],
+        'info': {
+          'labels': ['line'],
+          'count': 2,
+        },
+      },
+    ]);
+    expect(table.rowCount(1), 0);
+    expect(() => table.groupMetadata.add({}), throwsUnsupportedError);
+    expect(() => table.groupMetadata[1]['path'] = [], throwsUnsupportedError);
+    expect(
+      () => (table.groupMetadata[1]['path'] as List).add('other'),
+      throwsUnsupportedError,
+    );
+    final info = table.groupMetadata[1]['info'] as Map<String, dynamic>;
+    expect(() => info['count'] = 3, throwsUnsupportedError);
+    expect(() => (info['labels'] as List).add('other'), throwsUnsupportedError);
+  });
+  test(
+    'snapshots supplied metadata and defaults each group to an empty object',
+    () {
+      final source = <Map<String, dynamic>>[
+        {
+          'path': ['items'],
+        },
+      ];
+      final table = JxTable(meta: meta, data: [[]], groupMetadata: source);
+      (source[0]['path'] as List).add('other');
+      source.clear();
+      expect(table.groupMetadata, [
+        {
+          'path': ['items'],
+        },
+      ]);
+      expect(JxTable(meta: meta, data: [[], []]).groupMetadata, [{}, {}]);
+      expect(
+        () => JxTable(meta: meta, data: [[], []], groupMetadata: [{}]),
+        throwsFormatException,
+      );
+    },
+  );
+  test('preserves exact numbers in nested response metadata', () {
+    final table = JxTable.fromJson(
+      meta: meta,
+      body:
+          '{"data":[[]],"meta":[{"nested":{"values":'
+          '[9007199254740993,-9007199254740993,1234.5000,1e-20]}}],'
+          '"result":{"message":"successfull"}}',
+    );
+    final nested = table.groupMetadata.single['nested'] as Map<String, dynamic>;
+    final values = nested['values'] as List;
+    expect(values[0], BigInt.parse('9007199254740993'));
+    expect(values[1], BigInt.parse('-9007199254740993'));
+    expect(values[2], Numeric.parse('1234.5000'));
+    expect((values[2] as Numeric).scale, 4);
+    expect(values[3], Numeric.parse('1e-20'));
+  });
   test('decodes empty success and retains nulls', () {
     final empty = JxTable.fromJson(
       meta: meta,
@@ -523,6 +601,8 @@ void _testJxTable() {
   test('rejects malformed and obsolete envelopes', () {
     const invalid = [
       '{"data":[[]],"parents":[[]]}',
+      '{"data":[[]],"meta":[{}],"result":{"message":"successfull"},"parents":[[]]}',
+      '{"data":[[]],"meta":[{}],"result":{"message":"successfull"},"parents":null}',
       '{"data":[[]],"meta":[],"result":{"message":"successfull"}}',
       '{"data":[],"meta":[],"result":{"message":"successfull"}}',
       '{"data":[[]],"meta":[{}],"result":{"message":"success"}}',

@@ -69,7 +69,7 @@ A version endpoint uses the same envelope with one group and one row.
 
 ### `meta`
 
-`meta` is a single-level array containing one object for each data group. `meta[0]` describes `data[0]`, `meta[1]` describes `data[1]`, and so on. Thus `data` and `meta` have the same number of groups. The contents of each metadata object remain to be defined; empty objects are placeholders. Operation outcome and pagination belong in their separate top-level tags.
+`meta` is a single-level array containing one object for each data group. `meta[0]` describes `data[0]`, `meta[1]` describes `data[1]`, and so on. Thus `data` and `meta` have the same number of groups. The contents of each metadata object remain to be defined; empty objects are placeholders. JCore exposes the response metadata in `JxTable.groupMetadata` alongside the model schema in `JxTable.meta`. The top-level `parents` field is not part of this response contract. Operation outcome and pagination belong in their separate top-level tags.
 
 ### `result`
 
@@ -95,6 +95,6 @@ A request-wide error may have no result groups:
 
 ## Adoption and media types
 
-The active AIXHub QueryX handler still serves grouped `data` and top-level `parents` and uses its existing headers. Other API routes still have their own response shapes. Introduce the contract with explicit versioning and migrate producers, decoders, and consumers together.
+AIXHub QueryX serves the `data`, `meta`, and `result` envelope. Some other routes still need to adopt it. Migrate producers, decoders, and consumers together with explicit versioning.
 
 The envelope applies to HTTP responses with a JSON body, including JSON failures from download endpoints. SQL and binary downloads retain their media types. HTTP responses whose semantics omit the body have no JSON envelope.

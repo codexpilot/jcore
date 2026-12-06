@@ -10,9 +10,23 @@ import '../data/numeric.dart';
 /// inferred. Drafts receive their own mutable copies of values.
 final class JxTable {
   /// Creates a grouped table from decoded JSON and metadata.
-  JxTable({required this.meta, required this._data}) {
+  ///
+  /// [groupMetadata] contains response metadata in group order. If omitted,
+  /// each group receives an empty metadata object.
+  JxTable({
+    required this.meta,
+    required this._data,
+    List<Map<String, dynamic>>? groupMetadata,
+  }) : groupMetadata = List.unmodifiable(
+         (groupMetadata ??
+                 List.generate(_data.length, (_) => <String, dynamic>{}))
+             .map((item) => _freezeMetadata(item) as Map<String, dynamic>),
+       ) {
     if (_data.isEmpty) {
       throw FormatException('A successful result must contain a main group');
+    }
+    if (this.groupMetadata.length != _data.length) {
+      throw FormatException('Data and metadata groups must have equal length');
     }
   }
 
@@ -21,6 +35,9 @@ final class JxTable {
     final decoded = _decodeExactJson(body);
     if (decoded is! Map<String, dynamic>) {
       throw FormatException('Response must be an object');
+    }
+    if (decoded.containsKey('parents')) {
+      throw FormatException('The parents response field is not supported');
     }
     final message = decoded['result'];
     if (message is! Map || message['message'] is! String) {
@@ -39,7 +56,7 @@ final class JxTable {
         groupMeta is! List ||
         dataJson.isEmpty ||
         dataJson.length != groupMeta.length ||
-        groupMeta.any((element) => element is! Map)) {
+        groupMeta.any((element) => element is! Map<String, dynamic>)) {
       throw FormatException('Invalid data or group metadata');
     }
 
@@ -61,11 +78,21 @@ final class JxTable {
       }
       data.add(List.unmodifiable(rows));
     }
-    return JxTable(meta: meta, data: List.unmodifiable(data));
+    return JxTable(
+      meta: meta,
+      data: List.unmodifiable(data),
+      groupMetadata: groupMeta.cast<Map<String, dynamic>>(),
+    );
   }
 
   /// The model metadata including schema for each group.
   final Meta meta;
+
+  /// Immutable response metadata for each group, in the order of [groups].
+  ///
+  /// Integer values beyond JavaScript's exact range are [BigInt] values.
+  /// Decimal and exponent values are [Numeric] to preserve their precision.
+  final List<Map<String, dynamic>> groupMetadata;
 
   final List<List<Map<String, dynamic>>> _data;
 
@@ -264,6 +291,26 @@ dynamic _ordinaryValue(dynamic value) {
   if (value is List) return value.map(_ordinaryValue).toList();
   if (value is Map<String, dynamic>) {
     return value.map((key, item) => MapEntry(key, _ordinaryValue(item)));
+  }
+  return value;
+}
+
+// Snapshot response metadata so callers cannot mutate nested objects or lists.
+dynamic _freezeMetadata(dynamic value) {
+  if (value is _JsonNumber) {
+    final source = value.source;
+    if (source.contains('.') || source.contains('e') || source.contains('E')) {
+      return Numeric.parse(source);
+    }
+    final integer = BigInt.parse(source);
+    final safeLimit = BigInt.from(9007199254740991);
+    return integer.abs() <= safeLimit ? integer.toInt() : integer;
+  }
+  if (value is List) return List.unmodifiable(value.map(_freezeMetadata));
+  if (value is Map<String, dynamic>) {
+    return Map<String, dynamic>.unmodifiable(
+      value.map((key, item) => MapEntry(key, _freezeMetadata(item))),
+    );
   }
   return value;
 }
