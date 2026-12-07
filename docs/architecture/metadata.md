@@ -8,12 +8,13 @@ immutable Dart class available from `package:jcore/jcore.dart`.
 | `i` | `int` | ID of the item described |
 | `c` | `String` | Code of the item described |
 | `n` | `String` | Display name |
-| `type` | `int` | Required TypeX catalog ID that classifies the item |
+| `t` | `int` | Required TypeX catalog ID that classifies the item |
+| `p` | `int` | Required parent ID |
 | `dt` | `int?` | DataTypeX ID of the item's value, when applicable |
 
-This example describes the ModelX Name field. Its ID is `400006`, its TypeX
-classification is an input-output field (`400000`), and its value type is
-unlimited text (`10000`).
+This example describes the Name field (`400006`) with its ModelX (`104`) as
+parent. Its TypeX classification is an input-output field (`400000`), and
+its value type is unlimited text (`10000`).
 
 ```dart
 import 'package:jcore/jcore.dart';
@@ -22,7 +23,8 @@ const nameField = Metadata(
   i: 400006,
   c: 'n',
   n: 'Name',
-  type: 400000,
+  t: 400000,
+  p: 104,
   dt: 10000,
 );
 ```

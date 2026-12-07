@@ -5,7 +5,8 @@ final class Metadata {
     required this.i,
     required this.c,
     required this.n,
-    required this.type,
+    required this.t,
+    required this.p,
     this.dt,
   });
 
@@ -19,7 +20,10 @@ final class Metadata {
   final String n;
 
   /// The TypeX catalog ID that classifies the item.
-  final int type;
+  final int t;
+
+  /// The ID of the parent described by another descriptor.
+  final int p;
 
   /// The DataTypeX ID of the item's value, when applicable.
   final int? dt;
