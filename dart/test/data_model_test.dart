@@ -1,59 +1,48 @@
 import 'package:jcore/data.dart';
 import 'package:test/test.dart';
 
-const _invoice = Meta(
-  i: 1,
-  d: 0,
-  c: 'invoice',
-  n: 'Invoice',
-  mtx: 370000,
-  schema: [
-    {
-      1: MetaField(c: 'i', n: 'ID', dt: 3),
-      2: MetaField(c: 'amount', n: 'Amount', dt: 20000),
-    },
-    {
-      3: MetaField(c: 'i', n: 'ID', dt: 3),
-      4: MetaField(c: 'f', n: 'Invoice', dt: 3),
-    },
-    {5: MetaField(c: 'payment', n: 'Payment', dt: 3)},
-  ],
-);
+const _m1 = '{"i":10,"c":"invoice","n":"Invoice","t":370000,"p":0,"dt":0}';
+const _m2 = '{"i":11,"c":"line","n":"Line","t":300000,"p":0,"dt":0}';
+const _m3 = '{"i":12,"c":"payment","n":"Payment","t":300000,"p":0,"dt":0}';
+const _i1 = '{"i":1,"c":"i","n":"ID","t":400000,"p":10,"dt":3}';
+const _amount =
+    '{"i":2,"c":"amount","n":"Amount","t":400000,"p":10,"dt":20000}';
+const _i2 = '{"i":3,"c":"i","n":"ID","t":400000,"p":11,"dt":3}';
+const _f = '{"i":4,"c":"f","n":"Invoice","t":400000,"p":11,"dt":3}';
+const _payment = '{"i":5,"c":"payment","n":"Payment","t":400000,"p":12,"dt":3}';
 
 void main() {
   test('decodes a normal result as one table with typed rows', () {
     final model = DataModel.decodeResponse(
-      meta: _invoice,
       body:
           '{"data":[[{"i":9007199254740993,"amount":1234.5000},'
-          '{"i":null}]],"meta":[{}],"result":{"message":"successfull"}}',
+          '{"i":null}]],"meta":[[$_m1,$_i1,$_amount]],"result":{"message":"successfull"}}',
     );
 
     expect(model.fieldById(0, 0, 1), BigInt.parse('9007199254740993'));
     expect(model.data.single.first['amount'].toString(), '1234.5000');
     expect(model.data.single.last, containsPair('i', null));
-    expect(model.schema.single.keys, [1, 2]);
+    expect(model.meta.single.skip(1).map((field) => field.i), [1, 2]);
   });
 
   test('decodes composed results as tables and keeps empty groups', () {
     final model = DataModel.decodeResponse(
-      meta: _invoice,
       body:
           '{"data":[[{"i":9007199254740993}],[{"i":501,"f":9007199254740993}],'
-          '[]],"meta":[{},{},{}],"result":{"message":"successfull"}}',
+          '[]],"meta":[[$_m1,$_i1,$_amount],[$_m2,$_i2,$_f],[$_m3,$_payment]],"result":{"message":"successfull"}}',
     );
 
     expect(model.data, hasLength(3));
     expect(model.fieldById(1, 0, 4), model.fieldById(0, 0, 1));
     expect(model.data[2], isEmpty);
-    expect(model.schema[2].keys, [5]);
+    expect(model.meta[2].last.i, 5);
     expect(() => model.data.clear(), throwsUnsupportedError);
   });
 
   test('keeps one empty table for a successful query with no rows', () {
     final model = DataModel.decodeResponse(
-      meta: _invoice,
-      body: '{"data":[[]],"meta":[{}],"result":{"message":"successfull"}}',
+      body:
+          '{"data":[[]],"meta":[[$_m1,$_i1]],"result":{"message":"successfull"}}',
     );
 
     expect(model.data.single, isEmpty);
@@ -80,7 +69,6 @@ void main() {
       '{"data":[[]],"parents":[[]]}',
       '{"data":[[]],"meta":[{}],"result":{"message":"successfull"},"parents":null}',
       '{"data":[[]],"meta":[],"result":{"message":"successfull"}}',
-      '{"data":[[]],"meta":[[]],"result":{"message":"successfull"}}',
       '{"data":[],"meta":[],"result":{"message":"successfull"}}',
       '{"data":[[]],"meta":[{}],"result":{"message":"success"}}',
       '{"data":[[{"i":"1"}]],"meta":[{}],"result":{"message":"successfull"}}',
@@ -88,7 +76,7 @@ void main() {
 
     for (final body in invalid) {
       expect(
-        () => DataModel.decodeResponse(meta: _invoice, body: body),
+        () => DataModel.decodeResponse(body: body),
         throwsFormatException,
         reason: body,
       );
@@ -98,7 +86,6 @@ void main() {
   test('surfaces the query error message', () {
     expect(
       () => DataModel.decodeResponse(
-        meta: _invoice,
         body: '{"data":[],"meta":[],"result":{"message":"error-denied"}}',
       ),
       throwsA(

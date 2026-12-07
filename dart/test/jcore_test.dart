@@ -14,7 +14,6 @@ void main() {
   _testDataTypeMapping();
   _testNumeric();
   _testJxCodec();
-  _testMeta();
   _testDbContext();
   _testDbContextQueryX();
   _testDbContextModels();
@@ -408,68 +407,6 @@ void _testJxCodec() {
         ],
       });
     });
-  });
-}
-
-void _testMeta() {
-  test('holds the model header and maps field IDs to field properties', () {
-    const meta = Meta(
-      i: 1,
-      d: 6,
-      c: 'invoice',
-      n: 'Invoice',
-      mtx: 310000,
-      txis: [9],
-      schema: [
-        {
-          401: MetaField(c: 'customer_id', n: 'Customer', dt: 3, fk: true),
-          402: MetaField(c: 'n', n: 'Name', dt: 10000),
-        },
-      ],
-    );
-
-    expect(meta.i, 1);
-    expect(meta.d, 6);
-    expect(meta.c, 'invoice');
-    expect(meta.n, 'Invoice');
-    expect(meta.mtx, 310000);
-    expect(meta.txis, [9]);
-    expect(meta.schema.single.keys, [401, 402]);
-
-    final customer = meta.schema.single[401]!;
-    expect(customer.c, 'customer_id');
-    expect(customer.n, 'Customer');
-    expect(customer.dt, 3);
-    expect(customer.fk, isTrue);
-    expect(meta.schema.single[402]!.fk, isFalse);
-  });
-
-  test('holds the root schema before component schemas', () {
-    const meta = Meta(
-      i: 1,
-      d: 6,
-      c: 'invoice',
-      n: 'Invoice',
-      mtx: 370000,
-      schema: [
-        {},
-        {501: MetaField(c: 'qty', n: 'Quantity', dt: 2)},
-        {601: MetaField(c: 'amount', n: 'Amount', dt: 20000)},
-      ],
-    );
-
-    expect(meta.schema.map((fields) => fields.keys.toList()), [
-      [],
-      [501],
-      [601],
-    ]);
-  });
-
-  test('defaults to no table links and one empty root schema', () {
-    const meta = Meta(i: 1, d: 6, c: 'invoice', n: 'Invoice', mtx: 300000);
-
-    expect(meta.txis, isEmpty);
-    expect(meta.schema.single, isEmpty);
   });
 }
 
@@ -1178,26 +1115,31 @@ DataModel _testResult(List<Map<String, dynamic>> rows) =>
 void _testDbContextModels() {
   test('caches all tables from a composed query in order', () async {
     const invoiceId = '9007199254740993';
-    const projection = Meta(
-      i: 104,
-      d: 0,
-      c: 'invoice',
-      n: 'Invoice',
-      mtx: 370000,
-      schema: [
-        {1: MetaField(c: 'i', n: 'Invoice ID', dt: 3)},
-        {2: MetaField(c: 'f', n: 'Invoice ID', dt: 3)},
-        {3: MetaField(c: 'amount', n: 'Payment amount', dt: 20000)},
-      ],
-    );
     final service = _TestService((queryId, params) async {
       expect(queryId, 207);
       expect(params, {'data': []});
       return DataModel.decodeResponse(
-        meta: projection,
         body:
-            '{"data":[[{"i":$invoiceId}],[{"f":$invoiceId}],[]],'
-            '"meta":[{},{},{}],"result":{"message":"successfull"}}',
+            '''
+          {
+            "data": [[{"i": $invoiceId}], [{"f": $invoiceId}], []],
+            "meta": [
+              [
+                {"i":104,"c":"invoice","n":"Invoice","t":370000,"p":0,"dt":0},
+                {"i":1,"c":"i","n":"ID","t":400000,"p":104,"dt":3}
+              ],
+              [
+                {"i":105,"c":"line","n":"Line","t":300000,"p":0,"dt":0},
+                {"i":2,"c":"f","n":"Invoice","t":400000,"p":105,"dt":3}
+              ],
+              [
+                {"i":106,"c":"payment","n":"Payment","t":300000,"p":0,"dt":0},
+                {"i":3,"c":"amount","n":"Amount","t":400000,"p":106,"dt":20000}
+              ]
+            ],
+            "result": {"message": "successfull"}
+          }
+        ''',
       );
     });
     final db = _context(service: service);
@@ -1215,7 +1157,7 @@ void _testDbContextModels() {
     expect(result.fieldById(0, 0, 1), BigInt.parse(invoiceId));
     expect(result.fieldById(1, 0, 2), result.fieldById(0, 0, 1));
     expect(result.data[2], isEmpty);
-    expect(result.schema[2][3]?.c, 'amount');
+    expect(result.meta[2].last.c, 'amount');
   });
 
   test(

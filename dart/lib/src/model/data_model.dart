@@ -2,14 +2,14 @@ import 'dart:convert';
 
 import '../data/numeric.dart';
 import '../registry/datatype_registry.dart';
-import 'meta.dart';
+import 'metadata.dart';
 
 /// A query result containing one or more tables of rows.
 final class DataModel {
   /// Creates a result from data that has already been decoded.
   DataModel({
     required List<List<Map<dynamic, dynamic>>> data,
-    List<Map<int, MetaField>> schema = const [],
+    List<List<Metadata>>? meta,
   }) : data = List.unmodifiable(
          data.map(
            (table) => List<Map<dynamic, dynamic>>.unmodifiable(
@@ -17,35 +17,86 @@ final class DataModel {
            ),
          ),
        ),
-       schema = List.unmodifiable(
-         List.generate(
-           data.length,
-           (index) => index < schema.length
-               ? Map<int, MetaField>.unmodifiable(schema[index])
-               : const <int, MetaField>{},
-         ),
+       meta = List.unmodifiable(
+         meta?.map(List<Metadata>.unmodifiable) ??
+             List.filled(data.length, const <Metadata>[]),
        ) {
     if (data.isEmpty) {
       throw const FormatException('A query result requires its main table.');
+    }
+    if (this.meta.length != this.data.length) {
+      throw const FormatException('Data and metadata table counts differ.');
     }
   }
 
   /// The tables in query order, each containing its rows.
   final List<List<Map<dynamic, dynamic>>> data;
 
-  /// The projected fields for each table, keyed by FieldX ID.
-  final List<Map<int, MetaField>> schema;
+  /// The ordered descriptors for each table.
+  final List<List<Metadata>> meta;
 
   /// Returns the value for [fieldId] at the given table and row indexes.
   dynamic fieldById(int tableIndex, int rowIndex, int fieldId) {
-    final field = schema[tableIndex][fieldId];
-    return field == null ? null : data[tableIndex][rowIndex][field.c];
+    for (final field in meta[tableIndex].skip(1)) {
+      if (field.i == fieldId) return data[tableIndex][rowIndex][field.c];
+    }
+    return null;
   }
 
-  /// Decodes a query result using the field schemas from [meta].
+  /// Decodes a ModelX query from the descriptors embedded in its response.
   ///
-  /// Each wire group becomes a table at the same index, even when it is empty.
-  static DataModel decodeResponse({required String body, required Meta meta}) {
+  /// Each metadata table starts with its ModelX descriptor, followed by the
+  /// projected FieldX descriptors. Empty data tables retain the same metadata.
+  static DataModel decodeResponse({required String body}) {
+    final (data, metadata) = _responseTables(body);
+    final tables = <List<Map<String, dynamic>>>[];
+    final metadataTables = <List<Metadata>>[];
+
+    for (var index = 0; index < data.length; index++) {
+      final metadataTable = metadata[index];
+      if (metadataTable is! List) {
+        throw FormatException('Table $index requires a list of descriptors.');
+      }
+      if (metadataTable.isEmpty) {
+        tables.add(_decodeRows(data[index], const {}));
+        metadataTables.add(const []);
+        continue;
+      }
+      final descriptors = metadataTable.map(_decodeDescriptor).toList();
+      final model = descriptors.first;
+      if (!model.isModelX) {
+        throw FormatException(
+          'Table $index must begin with a ModelX descriptor.',
+        );
+      }
+
+      final fieldTypes = <String, int>{};
+      final fieldIds = <int>{};
+      for (final field in descriptors.skip(1)) {
+        final dataType = field.dt!;
+        if (!field.isFieldX || field.p != model.i) {
+          throw FormatException(
+            'Field ${field.i} does not belong to model ${model.i}.',
+          );
+        }
+        if (!DataTypeRegistry.isValid(dataType)) {
+          throw FormatException('Invalid DataTypeX ID for field ${field.i}.');
+        }
+        if (!fieldIds.add(field.i) || fieldTypes.containsKey(field.c)) {
+          throw FormatException('Duplicate field in table $index.');
+        }
+        fieldTypes[field.c] = dataType;
+      }
+
+      tables.add(
+        _decodeRows(data[index], fieldTypes, requireDescriptors: true),
+      );
+      metadataTables.add(descriptors);
+    }
+    return DataModel(data: tables, meta: metadataTables);
+  }
+
+  static (List<dynamic>, List<dynamic>) _responseTables(String body) {
     final decoded = _decodeExactJson(body);
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Response must be an object');
@@ -72,59 +123,87 @@ final class DataModel {
     if (data is! List ||
         metadata is! List ||
         data.isEmpty ||
-        data.length != metadata.length ||
-        metadata.any((entry) => entry is! Map<String, dynamic>)) {
+        data.length != metadata.length) {
       throw const FormatException('Invalid data or group metadata');
     }
-
-    final tables = <List<Map<dynamic, dynamic>>>[];
-    for (var index = 0; index < data.length; index++) {
-      final group = data[index];
-      if (group is! List) {
-        throw const FormatException('Group must be an array');
-      }
-      final schema = index < meta.schema.length
-          ? meta.schema[index]
-          : const <int, MetaField>{};
-      final fields = {for (final field in schema.values) field.c: field};
-      final rows = <Map<String, dynamic>>[];
-      for (final row in group) {
-        if (row is! Map<String, dynamic>) {
-          throw const FormatException('Row must be an object');
-        }
-        rows.add(_convertRowTypes(row, fields));
-      }
-      tables.add(rows);
-    }
-    return DataModel(data: tables, schema: meta.schema);
+    return (data, metadata);
   }
 
-  // Converts row values from JSON representation to Dart types based on schema.
-  static Map<String, dynamic> _convertRowTypes(
-    Map<String, dynamic> row,
-    Map<String, MetaField> fields,
-  ) {
-    final converted = <String, dynamic>{};
-    for (final entry in row.entries) {
-      final key = entry.key;
-      final value = entry.value;
-
-      final field = fields[key];
-
-      if (field == null) {
-        converted[key] = _ordinaryValue(value);
-        continue;
-      }
-
-      // Convert based on data type
-      converted[key] = _convertValue(value, field.dt);
+  static Metadata _decodeDescriptor(dynamic value) {
+    if (value is! Map<String, dynamic> ||
+        value.length != 6 ||
+        value['c'] is! String ||
+        value['n'] is! String) {
+      throw const FormatException('Invalid metadata descriptor');
     }
-    return converted;
+    final id = _descriptorInt(value['i'], 'i');
+    final code = value['c'] as String;
+    if (id <= 0 || code.isEmpty) {
+      throw const FormatException(
+        'A descriptor requires a positive ID and a code.',
+      );
+    }
+    try {
+      return Metadata(
+        i: id,
+        c: code,
+        n: value['n'] as String,
+        t: _descriptorInt(value['t'], 't'),
+        p: _descriptorInt(value['p'], 'p'),
+        dt: _descriptorInt(value['dt'], 'dt'),
+      );
+    } on ArgumentError catch (error) {
+      throw FormatException('Invalid metadata descriptor: ${error.message}');
+    }
+  }
+
+  static int _descriptorInt(dynamic value, String key) {
+    if (value is _JsonNumber) {
+      final integer = int.tryParse(value.source);
+      if (integer != null &&
+          BigInt.tryParse(value.source) == BigInt.from(integer)) {
+        return integer;
+      }
+    }
+    throw FormatException(
+      'Metadata $key must be an exactly representable integer.',
+    );
+  }
+
+  static List<Map<String, dynamic>> _decodeRows(
+    dynamic group,
+    Map<String, int> fieldTypes, {
+    bool requireDescriptors = false,
+  }) {
+    if (group is! List) {
+      throw const FormatException('Group must be an array');
+    }
+    final rows = <Map<String, dynamic>>[];
+    for (final row in group) {
+      if (row is! Map<String, dynamic>) {
+        throw const FormatException('Row must be an object');
+      }
+      final converted = <String, dynamic>{};
+      for (final entry in row.entries) {
+        final type = fieldTypes[entry.key];
+        if (type == null && requireDescriptors) {
+          throw FormatException('Missing descriptor for field ${entry.key}.');
+        }
+        converted[entry.key] = type == null
+            ? _ordinaryValue(entry.value)
+            : _convertValue(entry.value, type);
+      }
+      rows.add(converted);
+    }
+    return rows;
   }
 
   // Converts an exact JSON number according to its declared field type.
   static dynamic _convertValue(dynamic value, int dataType) {
     if (value == null) return null;
+    if (value is List) {
+      return value.map((item) => _convertValue(item, dataType)).toList();
+    }
     if (dataType == 3) {
       if (value is! _JsonNumber) {
         throw FormatException('INT64 must be a JSON number');

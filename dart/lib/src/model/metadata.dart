@@ -73,6 +73,12 @@ final class Metadata {
   /// The value's DataTypeX ID, or zero for a ModelX descriptor.
   final int? dt;
 
+  /// Whether [t] belongs to the ModelX TypeX range.
+  bool get isModelX => _isModelType(t);
+
+  /// Whether [t] belongs to the FieldX TypeX range.
+  bool get isFieldX => _isFieldType(t);
+
   static bool _isModelType(int t) => t >= 300000 && t <= 399999;
 
   static bool _isFieldType(int t) => t >= 400000 && t <= 499999;

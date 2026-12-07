@@ -249,7 +249,7 @@ class ComposedViewModel extends ViewModel {
               List.of(rows)..[index] = savedRow,
               ...collection.data.skip(1),
             ],
-            schema: collection.schema,
+            meta: collection.meta,
           );
         }
       }

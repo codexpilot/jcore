@@ -8,10 +8,11 @@ Each operation defines its result groups and fields. QueryX uses the published r
 
 | Header | Meaning |
 | --- | --- |
-| `X-AIX-MXI` | ID of the main ModelX declared for the response, when the operation has one. |
+| `X-AIX-QXI` | ID of the executed QueryX operation when supplied. |
 | `X-AIX-CODEC` | Identifier of the codec actually used to encode the response. |
 
-Send the main ModelX ID only in the header. Endpoints with no declared main ModelX omit `X-AIX-MXI`. For QueryX, the route identifies the operation and the existing `X-AIX-QXI` response header may also identify it. The QueryX-to-main-ModelX mapping and handling of missing or ambiguous query mappings remain open. AIXHub's current `X-AIX-OBJ` carries a schema object ID.
+For a ModelX-backed result, `meta[0][0].i` gives the main ModelX ID. QueryX
+identifies the operation in its route and can return that ID in `X-AIX-QXI`.
 
 The codec must identify the grouped response representation and the actual scalar encodings. **Codec 8118** is selected for this contract, using the encoding formula from the [JX body encoding specification](query-request-and-jsonc-encoding.md):
 
@@ -30,28 +31,20 @@ Every JSON response has `data`, `meta`, and `result`. For paginated responses, `
 ```json
 {
   "data": [
-    [
-      {"i": "1001", "n": "Invoice A"},
-      {"i": "1002", "n": "Invoice B"}
-    ],
-    [
-      {"i": "501", "invoice_i": "1001", "n": "Item A"},
-      {"i": "502", "invoice_i": "1002", "n": "Item B"}
-    ]
+    [{"n": "Ada"}],
+    []
   ],
   "meta": [
-    {},
-    {}
+    [
+      {"i": 501, "c": "customer", "n": "Customer", "t": 300000, "p": 0, "dt": 0},
+      {"i": 501001, "c": "n", "n": "Name", "t": 400000, "p": 501, "dt": 10000}
+    ],
+    [
+      {"i": 501, "c": "customer", "n": "Customer", "t": 300000, "p": 0, "dt": 0},
+      {"i": 501002, "c": "email", "n": "Email", "t": 400000, "p": 501, "dt": 10000}
+    ]
   ],
-  "result": {
-    "message": "successfull"
-  },
-  "pagination": {
-    "limit": 2,
-    "offset": 0,
-    "total": 120,
-    "has_more": true
-  }
+  "result": {"message": "successfull"}
 }
 ```
 
@@ -59,17 +52,36 @@ Every JSON response has `data`, `meta`, and `result`. For paginated responses, `
 
 `data` is an array of groups; each group is an array of row objects. `data[0]` is the main group. A scalar is a field in one row in one group, for example `[[{"count":27}]]`. A single row and multiple rows use the same structure. An empty main group is `[[]]`.
 
-The operation's result definition identifies the groups and fields. For example, `invoice_i` above expresses the relationship through a data field. The representation of relationships that cannot be expressed through returned fields remains open.
+The operation's result definition identifies the tables and fields. Related
+rows use the relationship keys returned by the operation, such as `invoice_i`
+for a row related to an invoice.
 
 A version endpoint uses the same envelope with one group and one row.
 
 ```json
-{"data":[[{"version":"1.0.0"}]],"meta":[{}],"result":{"message":"successfull"}}
+{"data":[[{"version":"1.0.0"}]],"meta":[[]],"result":{"message":"successfull"}}
 ```
 
 ### `meta`
 
-`meta` is a single-level array containing one object for each data group. `meta[0]` describes `data[0]`, `meta[1]` describes `data[1]`, and so on. Thus `data` and `meta` have the same number of groups. The contents of each metadata object remain to be defined; empty objects are placeholders. JCore validates the response metadata and decodes the result into one `DataModel` containing all tables in query order. Its `data[tableIndex][rowIndex]` gives the decoded row. It uses the registered field schema for each table. The top-level `parents` field is not part of this response contract. Operation outcome and pagination belong in their separate top-level tags.
+`meta` is an array of descriptor lists, with one list for each table in
+`data`. Both outer arrays have the same length and use the operation's result
+order. Each [descriptor](metadata.md) contains `i`, `c`, `n`, `t`, `p`, and
+`dt`.
+
+A ModelX-backed list starts with the ModelX descriptor followed by the
+projected FieldX descriptors in column order. ModelX uses `t: ModelX.mtx`
+and sets `p` and `dt` to zero. Each FieldX uses `t: FieldX.ftx`,
+`p: FieldX.mxi`, and `dt: FieldX.dt`. Its `p` equals the first descriptor's
+`i` in that table, and its `c` is the key in a row object. Field IDs and codes
+are unique within each table. Two result tables can describe the same ModelX
+with distinct field projections.
+
+`data[tableIndex][rowIndex]` gives the row.
+`meta[tableIndex]` gives the ordered descriptors in JCore's `DataModel`.
+A zero-row ModelX table still carries its projection. An operation with a
+result table that declares no descriptors, such as a version check, uses an
+empty metadata list for that table.
 
 ### `result`
 
@@ -81,11 +93,9 @@ A version endpoint uses the same envelope with one group and one row.
 
 ## Empty and error results
 
-An empty successful main group still has its matching metadata object:
-
-```json
-{"data":[[]],"meta":[{}],"result":{"message":"successfull"}}
-```
+An empty successful ModelX table carries its full projection. In the example
+above, the second result table has zero rows and still describes its Email
+column.
 
 A request-wide error may have no result groups:
 
@@ -95,6 +105,10 @@ A request-wide error may have no result groups:
 
 ## Adoption and media types
 
-AIXHub QueryX serves the `data`, `meta`, and `result` envelope. Some other routes still need to adopt it. Migrate producers, decoders, and consumers together with explicit versioning.
+JCore decodes the nested metadata shape into one `DataModel`. AIXHub uses each
+registered query projection's explicit ModelX association and the bundled
+FieldX catalog to produce the descriptors for its MetaX QueryX responses.
+APIHub runtime ModelX queries require an authorized dispatcher. TableX,
+ColumnX, and computed projections need their own descriptor rules.
 
 The envelope applies to HTTP responses with a JSON body, including JSON failures from download endpoints. SQL and binary downloads retain their media types. HTTP responses whose semantics omit the body have no JSON envelope.

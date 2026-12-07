@@ -35,9 +35,8 @@ final nameField = Metadata(
 );
 ```
 
-The [query response contract](query-response-contract.md) defines how results
-carry metadata. Binding this descriptor to the response is a separate
-integration step.
+The [query response contract](query-response-contract.md#meta) places these
+descriptors in `meta[tableIndex]`. Each list describes one result table.
 
 See the [field type catalog](../reference/field-types.md) and
 [DataTypeX registry](README.md#data-type-registry) for type IDs.
