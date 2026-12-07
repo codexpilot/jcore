@@ -12,19 +12,25 @@ immutable Dart class available from `package:jcore/jcore.dart`.
 | `p` | `int` | Required parent ID |
 | `dt` | `int?` | DataTypeX ID of the item's value, when applicable |
 
-This example describes the Name field (`400006`) with its ModelX (`104`) as
-parent. Its TypeX classification is an input-output field (`400000`), and
-its value type is unlimited text (`10000`).
+| TypeX range for `t` | Source | `p` | `dt` |
+| --- | --- | --- | --- |
+| `300000–399999` | `ModelX.mtx` | `0` | `0` |
+| `400000–499999` | `FieldX.ftx` | `FieldX.mxi`, the owning `ModelX.i` | `FieldX.dt` |
+
+`Metadata.fromModelX` sets the model's `p` and `dt` to zero.
+`Metadata.fromFieldX` copies the owning model ID and value type from the field.
+For a FieldX descriptor, `dt: 0` is the Boolean value type.
 
 ```dart
 import 'package:jcore/jcore.dart';
 
-const nameField = Metadata(
+final model = Metadata(i: 104, c: 'modelx', n: 'ModelX', t: 300000, p: 0);
+final nameField = Metadata(
   i: 400006,
   c: 'n',
   n: 'Name',
   t: 400000,
-  p: 104,
+  p: model.i,
   dt: 10000,
 );
 ```
@@ -34,4 +40,4 @@ carry metadata. Binding this descriptor to the response is a separate
 integration step.
 
 See the [field type catalog](../reference/field-types.md) and
-[DataTypeX registry](README.md#data-type-registry) for the example's type IDs.
+[DataTypeX registry](README.md#data-type-registry) for type IDs.
