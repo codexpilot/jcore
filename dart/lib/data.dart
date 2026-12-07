@@ -17,6 +17,7 @@ export 'src/data/query_service.dart';
 export 'src/data/db_context.dart';
 export 'src/model/data_model.dart';
 export 'src/model/meta.dart';
+export 'src/model/metadata.dart';
 export 'src/data/record_x.dart';
 
 // JX data encoding/decoding.

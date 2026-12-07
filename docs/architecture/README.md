@@ -44,6 +44,11 @@ JCore is the **source of truth** for AIX MetaX taxonomy. All AIX implementations
 
 These rules ensure consistency across database schemas, API contracts, and code implementations.
 
+## Metadata descriptor
+
+Dart's [Metadata descriptor](metadata.md) describes a single item with a
+TypeX classification and an optional DataTypeX value type.
+
 ## Source organization
 
 The Dart package is organized under its language root:
