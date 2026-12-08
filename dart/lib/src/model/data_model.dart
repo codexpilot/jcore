@@ -10,6 +10,8 @@ final class DataModel {
   DataModel({
     required List<List<Map<dynamic, dynamic>>> data,
     List<List<Metadata>>? meta,
+    this.resultMessage = 'successfull',
+    this.pagination,
   }) : data = List.unmodifiable(
          data.map(
            (table) => List<Map<dynamic, dynamic>>.unmodifiable(
@@ -35,6 +37,34 @@ final class DataModel {
   /// The ordered descriptors for each table.
   final List<List<Metadata>> meta;
 
+  /// Operation result message: "successfull" for success, "error-<message>" for errors
+  final String resultMessage;
+
+  /// Optional pagination metadata for the main group (data[0])
+  final Pagination? pagination;
+
+  /// Returns true if the operation was successful
+  bool get isSuccess => resultMessage == 'successfull';
+
+  /// Returns true if the operation failed
+  bool get isError => resultMessage.startsWith('error-');
+
+  /// Returns the error message (without "error-" prefix) if this is an error response
+  String? get errorMessage => isError ? resultMessage.substring(6) : null;
+
+  /// Returns the main group (data[0])
+  List<Map<dynamic, dynamic>> get mainGroup => data.isNotEmpty ? data[0] : [];
+
+  /// Returns the main ModelX descriptor (meta[0][0])
+  Metadata? get mainModelDescriptor =>
+      meta.isNotEmpty && meta[0].isNotEmpty ? meta[0][0] : null;
+
+  /// Returns the main ModelX ID
+  int? get mainModelId => mainModelDescriptor?.i;
+
+  /// Returns the number of tables in this result
+  int get tableCount => data.length;
+
   /// Returns the value for [fieldId] at the given table and row indexes.
   dynamic fieldById(int tableIndex, int rowIndex, int fieldId) {
     for (final field in meta[tableIndex].skip(1)) {
@@ -48,7 +78,7 @@ final class DataModel {
   /// Each metadata table starts with its ModelX descriptor, followed by the
   /// projected FieldX descriptors. Empty data tables retain the same metadata.
   static DataModel decodeResponse({required String body}) {
-    final (data, metadata) = _responseTables(body);
+    final (data, metadata, resultMessage, pagination) = _responseTables(body);
     final tables = <List<Map<String, dynamic>>>[];
     final metadataTables = <List<Metadata>>[];
 
@@ -93,10 +123,16 @@ final class DataModel {
       );
       metadataTables.add(descriptors);
     }
-    return DataModel(data: tables, meta: metadataTables);
+    return DataModel(
+      data: tables,
+      meta: metadataTables,
+      resultMessage: resultMessage,
+      pagination: pagination,
+    );
   }
 
-  static (List<dynamic>, List<dynamic>) _responseTables(String body) {
+  static (List<dynamic>, List<dynamic>, String, Pagination?) _responseTables(
+      String body) {
     final decoded = _decodeExactJson(body);
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Response must be an object');
@@ -126,7 +162,17 @@ final class DataModel {
         data.length != metadata.length) {
       throw const FormatException('Invalid data or group metadata');
     }
-    return (data, metadata);
+
+    // Parse pagination if present
+    Pagination? pagination;
+    if (decoded.containsKey('pagination')) {
+      final paginationJson = decoded['pagination'];
+      if (paginationJson is Map<String, dynamic>) {
+        pagination = Pagination._fromJson(paginationJson);
+      }
+    }
+
+    return (data, metadata, message, pagination);
   }
 
   static Metadata _decodeDescriptor(dynamic value) {
@@ -306,4 +352,32 @@ dynamic _ordinaryValue(dynamic value) {
     return value.map((key, item) => MapEntry(key, _ordinaryValue(item)));
   }
   return value;
+}
+
+/// Pagination metadata for the main group
+final class Pagination {
+  const Pagination({
+    required this.limit,
+    required this.offset,
+    this.total,
+    this.hasMore,
+  });
+
+  factory Pagination._fromJson(Map<String, dynamic> json) {
+    return Pagination(
+      limit: json['limit'] as int,
+      offset: json['offset'] as int,
+      total: json['total'] as int?,
+      hasMore: json['has_more'] as bool?,
+    );
+  }
+
+  final int limit;
+  final int offset;
+  final int? total;
+  final bool? hasMore;
+
+  @override
+  String toString() =>
+      'Pagination(limit: $limit, offset: $offset, total: $total, hasMore: $hasMore)';
 }
