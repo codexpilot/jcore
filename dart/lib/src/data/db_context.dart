@@ -4,6 +4,7 @@ library;
 import 'package:jcore/models.dart';
 
 import '../codec/jx_codec.dart';
+import '../data/numeric.dart';
 import '../model/data_model.dart';
 import '../registry/model_registry.dart';
 import '../registry/typex_registry.dart';
@@ -31,10 +32,11 @@ class DbContext {
   final ParamRegistry params = ParamRegistry();
 
   QueryService? _queryService;
-  Map<int, _CachedModel> _cachedResults = {};
+  Map<_QueryKey, _CachedResult> _cachedResults = {};
   Map<int, Map<String, _Binding>> _modelBindings = {};
-  Map<String, Future<DataModel>> _inflightRequests = {};
+  Map<_QueryKey, Future<dynamic>> _inflightRequests = {};
   int _revision = 0;
+  int _generation = 0;
   Object _scope = Object();
 
   /// Replace the service and invalidate work from the previous service.
@@ -137,6 +139,18 @@ class DbContext {
     bool cache = true,
   }) => _executeQuery(queryId, op, data, cache);
 
+  /// Executes a composed QueryX operation and returns ordered List<DataModel>.
+  ///
+  /// A composed query returns multiple groups in registered order. Each group
+  /// becomes one DataModel, including empty groups. The ordered list is cached
+  /// atomically as a single snapshot.
+  Future<List<DataModel>> executeComposedQuery({
+    required int queryId,
+    Map<String, dynamic> op = const {},
+    dynamic data = const [],
+    bool cache = true,
+  }) => _executeComposedQuery(queryId, op, data, cache);
+
   /// Replace the registries and invalidate rows and drafts from prior metadata.
   ///
   /// Model codes and IDs must be unique. Display names may repeat; lookup by
@@ -193,6 +207,17 @@ class DbContext {
       throw StateError('No query service set. Call setQueryService() first.');
     }
     return service.executeQuery(queryId, request);
+  }
+
+  Future<List<DataModel>> _executeComposedModel(
+    int queryId,
+    Map<String, dynamic> request,
+  ) async {
+    final service = _queryService;
+    if (service == null) {
+      throw StateError('No query service set. Call setQueryService() first.');
+    }
+    return service.executeComposedQuery(queryId, request);
   }
 
   void _requireScope(Object scope) {

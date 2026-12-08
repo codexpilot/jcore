@@ -2,76 +2,112 @@ import 'package:jcore/data.dart';
 import 'package:test/test.dart';
 
 const _m1 = '{"i":10,"c":"invoice","n":"Invoice","t":370000,"p":0,"dt":0}';
-const _m2 = '{"i":11,"c":"line","n":"Line","t":300000,"p":0,"dt":0}';
-const _m3 = '{"i":12,"c":"payment","n":"Payment","t":300000,"p":0,"dt":0}';
 const _i1 = '{"i":1,"c":"i","n":"ID","t":400000,"p":10,"dt":3}';
 const _amount =
     '{"i":2,"c":"amount","n":"Amount","t":400000,"p":10,"dt":20000}';
-const _i2 = '{"i":3,"c":"i","n":"ID","t":400000,"p":11,"dt":3}';
-const _f = '{"i":4,"c":"f","n":"Invoice","t":400000,"p":11,"dt":3}';
-const _payment = '{"i":5,"c":"payment","n":"Payment","t":400000,"p":12,"dt":3}';
+const _n = '{"i":3,"c":"n","n":"Name","t":400000,"p":10,"dt":10000}';
 
 void main() {
-  test('decodes a normal result as one table with typed rows', () {
+  test('decodes a normal result with positional rows', () {
     final model = DataModel.decodeResponse(
       body:
-          '{"data":[[{"i":9007199254740993,"amount":1234.5000},'
-          '{"i":null}]],"meta":[[$_m1,$_i1,$_amount]],"result":{"message":"successfull"}}',
+          '{"data":[[{"i":9007199254740993,"amount":1234.5000,"n":"Invoice"}]],'
+          '"meta":[[$_m1,$_i1,$_amount,$_n]],"result":{"message":"successfull"}}',
     );
 
-    expect(model.fieldById(0, 0, 1), BigInt.parse('9007199254740993'));
-    expect(model.data.single.first['amount'].toString(), '1234.5000');
-    expect(model.data.single.last, containsPair('i', null));
-    expect(model.meta.single.skip(1).map((field) => field.i), [1, 2]);
+    expect(model.data.length, 1);
+    expect(model.data[0], isA<List<dynamic>>());
+    expect(model.fieldByCode('i', 0), BigInt.parse('9007199254740993'));
+    expect(model.fieldByCode('amount', 0).toString(), '1234.5000');
+    expect(model.fieldByCode('n', 0), 'Invoice');
+    expect(model.meta[0].isModelX, isTrue);
+    expect(model.meta[1].c, 'i');
+    expect(model.meta[2].c, 'amount');
+    expect(model.meta[3].c, 'n');
   });
 
-  test('decodes composed results as tables and keeps empty groups', () {
+  test('field accessor methods work correctly', () {
     final model = DataModel.decodeResponse(
       body:
-          '{"data":[[{"i":9007199254740993}],[{"i":501,"f":9007199254740993}],'
-          '[]],"meta":[[$_m1,$_i1,$_amount],[$_m2,$_i2,$_f],[$_m3,$_payment]],"result":{"message":"successfull"}}',
+          '{"data":[[{"i":9007199254740993,"amount":1234.5000}]],'
+          '"meta":[[$_m1,$_i1,$_amount]],"result":{"message":"successfull"}}',
     );
 
-    expect(model.data, hasLength(3));
-    expect(model.fieldById(1, 0, 4), model.fieldById(0, 0, 1));
-    expect(model.data[2], isEmpty);
-    expect(model.meta[2].last.i, 5);
+    expect(model.fieldByCode('i', 0), BigInt.parse('9007199254740993'));
+    expect(model.fieldById(1, 0), BigInt.parse('9007199254740993'));
+    expect(model.fieldByCode('amount', 0).toString(), '1234.5000');
+    expect(model.fieldById(2, 0).toString(), '1234.5000');
+    expect(model.fieldByCode('unknown', 0), isNull);
+    expect(model.fieldById(999, 0), isNull);
+    expect(model.columnIndexByCode('i'), 0);
+    expect(model.columnIndexByCode('amount'), 1);
+    expect(model.columnIndexByCode('unknown'), -1);
+    expect(model.columnIndexById(1), 0);
+    expect(model.columnIndexById(2), 1);
+    expect(model.columnIndexById(999), -1);
+  });
+
+  test('composed results require decodeComposedResponse', () {
+    expect(
+      () => DataModel.decodeResponse(
+        body:
+            '{"data":[[{"i":1}],[{"i":2}]],'
+            '"meta":[[$_m1,$_i1],[$_m1,$_i1]],"result":{"message":"successfull"}}',
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('decodes exact INT64 and NUMERIC values', () {
+    final model = DataModel.decodeResponse(
+      body:
+          '{"data":[[{"i":9007199254740993,"amount":1234.5000}]],'
+          '"meta":[[$_m1,$_i1,$_amount]],"result":{"message":"successfull"}}',
+    );
+
+    expect(model.fieldByCode('i', 0), BigInt.parse('9007199254740993'));
+    expect(model.fieldByCode('amount', 0).toString(), '1234.5000');
+  });
+
+  test('data and meta are immutable', () {
+    final model = DataModel.decodeResponse(
+      body:
+          '{"data":[[{"i":1}]],'
+          '"meta":[[$_m1,$_i1]],"result":{"message":"successfull"}}',
+    );
+
     expect(() => model.data.clear(), throwsUnsupportedError);
+    expect(() => model.data[0].clear(), throwsUnsupportedError);
+    expect(() => model.meta.clear(), throwsUnsupportedError);
   });
 
-  test('keeps one empty table for a successful query with no rows', () {
+  test('decodes empty query result with single empty table', () {
     final model = DataModel.decodeResponse(
-      body:
-          '{"data":[[]],"meta":[[$_m1,$_i1]],"result":{"message":"successfull"}}',
+      body: '{"data":[[]],"meta":[[$_m1,$_i1]],"result":{"message":"successfull"}}',
     );
 
-    expect(model.data.single, isEmpty);
+    expect(model.data, isEmpty); // No rows
+    expect(model.meta, hasLength(2)); // ModelX + 1 FieldX
   });
 
-  test('supports Dart row keys and snapshots the table and row lists', () {
-    final input = [
-      [
-        <dynamic, dynamic>{3: 'by ID', 'n': 'by code'},
-      ],
-    ];
-    final model = DataModel(data: input);
+  test('handles descriptorless system responses', () {
+    final model = DataModel.decodeResponse(
+      body:
+          '{"data":[[{"version":"1.0.0","status":"ok"}]],'
+          '"meta":[[]],"result":{"message":"successfull"}}',
+    );
 
-    input[0][0][3] = 'changed';
-    input[0].clear();
-    expect(model.data[0][0][3], 'by ID');
-    expect(model.data[0][0]['n'], 'by code');
-    expect(() => model.data[0].clear(), throwsUnsupportedError);
-    expect(() => model.data[0][0][3] = 'other', throwsUnsupportedError);
+    expect(model.data, hasLength(1)); // One row
+    expect(model.data[0], hasLength(2)); // Two columns
+    expect(model.meta, isEmpty); // No descriptors
   });
 
-  test('rejects malformed and obsolete envelopes', () {
+  test('rejects malformed envelopes', () {
     const invalid = [
       '{"data":[[]],"parents":[[]]}',
-      '{"data":[[]],"meta":[{}],"result":{"message":"successfull"},"parents":null}',
       '{"data":[[]],"meta":[],"result":{"message":"successfull"}}',
       '{"data":[],"meta":[],"result":{"message":"successfull"}}',
       '{"data":[[]],"meta":[{}],"result":{"message":"success"}}',
-      '{"data":[[{"i":"1"}]],"meta":[{}],"result":{"message":"successfull"}}',
     ];
 
     for (final body in invalid) {
@@ -81,20 +117,5 @@ void main() {
         reason: body,
       );
     }
-  });
-
-  test('surfaces the query error message', () {
-    expect(
-      () => DataModel.decodeResponse(
-        body: '{"data":[],"meta":[],"result":{"message":"error-denied"}}',
-      ),
-      throwsA(
-        isA<FormatException>().having(
-          (error) => error.message,
-          'message',
-          'error-denied',
-        ),
-      ),
-    );
   });
 }

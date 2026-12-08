@@ -98,9 +98,14 @@ class ComposedViewModel extends ViewModel {
   List<Map<String, dynamic>> get records {
     final model = _model;
     if (model == null) return const [];
-    return List.unmodifiable(
-      model.data.first.map((row) => row.cast<String, dynamic>()),
-    );
+    // Convert positional rows to field-code maps for view model
+    return List.unmodifiable([
+      for (var i = 0; i < model.data.length; i++)
+        {
+          for (var j = 1; j < model.meta.length && j - 1 < model.data[i].length; j++)
+            model.meta[j].c: model.data[i][j - 1]
+        }
+    ]);
   }
 
   /// Currently selected record.
@@ -230,27 +235,42 @@ class ComposedViewModel extends ViewModel {
       print('DEBUG saveDraft: payload = $payload');
 
       final result = await _queryService.executeQuery(saveOperationId, payload);
-      if (result.data.first.length != 1) {
+      if (result.data.length != 1) {
         throw const FormatException('A record save must return one main row.');
       }
-      final savedRow = result.data.first.single;
-      final saved = savedRow.cast<String, dynamic>();
 
-      // Update the selected record and its collection row together.
+      // Convert saved positional row to map for view model
+      final saved = <String, dynamic>{
+        for (var i = 1; i < result.meta.length && i - 1 < result.data[0].length; i++)
+          result.meta[i].c: result.data[0][i - 1]
+      };
+
+      // Update the selected record
       _selectedRecord = saved;
       final id = saved['i'];
+
+      // Update the cached collection if present
       final collection = _model;
-      if (collection != null) {
-        final rows = collection.data.first;
-        final index = rows.indexWhere((row) => row['i'] == id);
-        if (index >= 0) {
-          _model = DataModel(
-            data: [
-              List.of(rows)..[index] = savedRow,
-              ...collection.data.skip(1),
-            ],
-            meta: collection.meta,
+      if (collection != null && id != null) {
+        // Find the ID column index from metadata
+        final idColumnIndex = collection.columnIndexByCode('i');
+        if (idColumnIndex >= 0) {
+          // Find the row with matching ID
+          final rows = collection.data;
+          final index = rows.indexWhere(
+            (row) => row[idColumnIndex] == id,
           );
+
+          if (index >= 0) {
+            // Replace the row with the saved one
+            final updatedRows = List<List<dynamic>>.from(rows);
+            updatedRows[index] = result.data.single;
+
+            _model = DataModel(
+              data: updatedRows,
+              meta: collection.meta,
+            );
+          }
         }
       }
 

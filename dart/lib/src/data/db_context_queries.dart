@@ -18,26 +18,79 @@ extension _DbContextQueries on DbContext {
 
     final request = JxCodec.encodeRequest(op, data, queryParams);
     final cacheResult = cache && query.isGet && !query.isSingle;
-    if (!query.isGet) return _fetchModel(query, request, cacheResult);
 
-    final requestKey = '$cacheResult:${_makeRequestKey(queryId, op, data)}';
-    final existing = _inflightRequests[requestKey];
+    if (!query.isGet) {
+      return _fetchModel(query, request, cacheResult, null);
+    }
+
+    // Build query key for caching and deduplication
+    final projectionVersion = 0; // TODO: compute from query metadata
+    final key = _QueryKey(queryId, projectionVersion, _canonicalizeArgs(op));
+
+    final existing = _inflightRequests[key];
     if (existing != null) {
       _logCacheOperation(
         'FETCH_DEDUP',
         modelId: query.modelId,
         queryId: queryId,
       );
-      return existing;
+      return await existing as DataModel;
     }
 
-    final future = _fetchModel(query, request, cacheResult);
-    _inflightRequests[requestKey] = future;
+    final future = _fetchModel(query, request, cacheResult, key);
+    _inflightRequests[key] = future;
     try {
       return await future;
     } finally {
-      if (identical(_inflightRequests[requestKey], future)) {
-        _inflightRequests.remove(requestKey);
+      if (identical(_inflightRequests[key], future)) {
+        _inflightRequests.remove(key);
+      }
+    }
+  }
+
+  Future<List<DataModel>> _executeComposedQuery(
+    int queryId,
+    Map<String, dynamic> op,
+    dynamic data,
+    bool cache,
+  ) async {
+    final query = queries.byId(queryId);
+    if (query == null) {
+      throw ArgumentError('Query not found: $queryId');
+    }
+
+    final queryParams = params.byQuery(queryId);
+    _validateParams(op, queryParams);
+    _validateRequestShape(query, data);
+
+    final request = JxCodec.encodeRequest(op, data, queryParams);
+    final cacheResult = cache && query.isGet;
+
+    if (!query.isGet) {
+      return _fetchComposedModel(query, request, cacheResult, null);
+    }
+
+    // Build query key for caching and deduplication
+    final projectionVersion = 0; // TODO: compute from query metadata
+    final key = _QueryKey(queryId, projectionVersion, _canonicalizeArgs(op));
+
+    final existing = _inflightRequests[key];
+    if (existing != null) {
+      _logCacheOperation(
+        'FETCH_DEDUP',
+        modelId: query.modelId,
+        queryId: queryId,
+      );
+      return await existing as List<DataModel>;
+    }
+
+    final future = _fetchComposedModel(query, request, cacheResult, key);
+    _inflightRequests[key] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inflightRequests[key], future)) {
+        _inflightRequests.remove(key);
       }
     }
   }
@@ -46,21 +99,20 @@ extension _DbContextQueries on DbContext {
     QueryX query,
     Map<String, dynamic> request,
     bool cacheResult,
+    _QueryKey? key,
   ) async {
     final scope = _scope;
-    final requestScope = _revision;
+    final requestGeneration = _generation++;
     final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
-    final modelId = query.modelId;
     final result = await _executeModel(query.i, request);
     _requireScope(scope);
     final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
 
-    if (modelId != null && cacheResult) {
+    if (key != null && cacheResult) {
       return _cacheAndNotify(
-        modelId,
-        query.i,
+        key,
         result,
-        requestScope,
+        requestGeneration,
         fetchRequestTime,
         fetchResponseTime,
       );
@@ -68,13 +120,59 @@ extension _DbContextQueries on DbContext {
     return result;
   }
 
-  /// Generate a unique key for request deduplication.
-  String _makeRequestKey(int queryId, Map<String, dynamic> op, dynamic data) {
-    // Sort op keys for deterministic key generation
-    final sortedKeys = op.keys.toList()..sort();
-    final opStr = sortedKeys.map((k) => '$k=${op[k]}').join(',');
-    final dataStr = data.toString();
-    return '$queryId:$opStr:$dataStr';
+  Future<List<DataModel>> _fetchComposedModel(
+    QueryX query,
+    Map<String, dynamic> request,
+    bool cacheResult,
+    _QueryKey? key,
+  ) async {
+    final scope = _scope;
+    final requestGeneration = _generation++;
+    final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
+    final result = await _executeComposedModel(query.i, request);
+    _requireScope(scope);
+    final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
+
+    if (key != null && cacheResult) {
+      return _cacheAndNotifyComposed(
+        key,
+        result,
+        requestGeneration,
+        fetchRequestTime,
+        fetchResponseTime,
+      );
+    }
+    return result;
+  }
+
+  /// Canonicalize args for cache key comparison.
+  Map<String, dynamic> _canonicalizeArgs(Map<String, dynamic> args) {
+    // Create a new map with sorted keys and canonicalized values
+    final canonical = <String, dynamic>{};
+    final sortedKeys = args.keys.toList()..sort();
+    for (final key in sortedKeys) {
+      canonical[key] = _canonicalizeValue(args[key]);
+    }
+    return canonical;
+  }
+
+  dynamic _canonicalizeValue(dynamic value) {
+    if (value == null) return null;
+    if (value is BigInt || value is Numeric || value is num || value is String || value is bool) {
+      return value;
+    }
+    if (value is List) {
+      return value.map(_canonicalizeValue).toList();
+    }
+    if (value is Map) {
+      final canonical = <String, dynamic>{};
+      final sortedKeys = value.keys.toList()..sort((a, b) => a.toString().compareTo(b.toString()));
+      for (final key in sortedKeys) {
+        canonical[key.toString()] = _canonicalizeValue(value[key]);
+      }
+      return canonical;
+    }
+    return value;
   }
 
   void _validateParams(Map<String, dynamic> op, List<ParamX> params) {

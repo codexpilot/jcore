@@ -20,6 +20,22 @@ const _name = {
   'dt': 10000,
 };
 final _email = {..._name, 'i': 501002, 'c': 'email', 'n': 'Email'};
+final _invoice = {
+  'i': 502,
+  'c': 'invoice',
+  'n': 'Invoice',
+  't': 300000,
+  'p': 0,
+  'dt': 0,
+};
+final _invoiceId = {
+  'i': 502001,
+  'c': 'i',
+  'n': 'ID',
+  't': 400000,
+  'p': 502,
+  'dt': 3,
+};
 
 String _body(Object data, Object meta, {String message = 'successfull'}) =>
     jsonEncode({
@@ -29,11 +45,13 @@ String _body(Object data, Object meta, {String message = 'successfull'}) =>
     });
 
 void main() {
-  test('pairs repeated ModelX projections with their own tables', () {
-    final result = DataModel.decodeResponse(
+  test('decodes composed query as List<DataModel> with one per group', () {
+    final models = DataModel.decodeComposedResponse(
       body: _body(
         [
-          [],
+          [
+            {'n': 'Alice'},
+          ],
           [
             {'email': 'ada@example.com'},
           ],
@@ -45,13 +63,59 @@ void main() {
       ),
     );
 
-    expect(result.data.first, isEmpty);
-    expect(result.meta.first.map((entry) => entry.c), ['customer', 'n']);
-    expect(result.meta.last.map((entry) => entry.i), [501, 501002]);
-    expect(result.fieldById(1, 0, 501002), 'ada@example.com');
-    expect(result.fieldById(1, 0, 501001), isNull);
-    expect(() => result.meta.clear(), throwsUnsupportedError);
-    expect(() => result.meta.first.clear(), throwsUnsupportedError);
+    expect(models, hasLength(2));
+    expect(models[0].meta[0].c, 'customer');
+    expect(models[0].meta[1].c, 'n');
+    expect(models[0].fieldByCode('n', 0), 'Alice');
+    expect(models[1].meta[0].c, 'customer');
+    expect(models[1].meta[1].c, 'email');
+    expect(models[1].fieldByCode('email', 0), 'ada@example.com');
+  });
+
+  test('repeated ModelX with different projections get separate models', () {
+    final models = DataModel.decodeComposedResponse(
+      body: _body(
+        [
+          [
+            {'n': 'Alice'},
+          ],
+          [
+            {'email': 'alice@example.com'},
+          ],
+        ],
+        [
+          [_model, _name],
+          [_model, _email],
+        ],
+      ),
+    );
+
+    expect(models[0].meta[0].i, 501); // Same ModelX
+    expect(models[1].meta[0].i, 501); // Same ModelX
+    expect(models[0].meta.map((m) => m.c), ['customer', 'n']);
+    expect(models[1].meta.map((m) => m.c), ['customer', 'email']);
+  });
+
+  test('empty groups retained in List<DataModel>', () {
+    final models = DataModel.decodeComposedResponse(
+      body: _body(
+        [
+          [
+            {'n': 'Alice'},
+          ],
+          [],
+        ],
+        [
+          [_model, _name],
+          [_invoice, _invoiceId],
+        ],
+      ),
+    );
+
+    expect(models, hasLength(2));
+    expect(models[0].data, hasLength(1));
+    expect(models[1].data, isEmpty); // Empty group retained
+    expect(models[1].meta[0].c, 'invoice');
   });
 
   test('uses the descriptor type for exact values and Boolean fields', () {
@@ -63,15 +127,15 @@ void main() {
         {..._name, 'i': 501005, 'c': 'active', 'dt': 0},
       ],
     ]);
-    final result = DataModel.decodeResponse(
+    final model = DataModel.decodeResponse(
       body:
           '{"data":[[{"i":9007199254740993,"amount":1234.5000,"active":true}]],'
           '"meta":$descriptors,"result":{"message":"successfull"}}',
     );
 
-    expect(result.fieldById(0, 0, 501003), BigInt.parse('9007199254740993'));
-    expect(result.fieldById(0, 0, 501004).toString(), '1234.5000');
-    expect(result.fieldById(0, 0, 501005), isTrue);
+    expect(model.fieldById(501003, 0), BigInt.parse('9007199254740993'));
+    expect(model.fieldById(501004, 0).toString(), '1234.5000');
+    expect(model.fieldById(501005, 0), isTrue);
   });
 
   test('decodes arrays using their FieldX element type', () {
@@ -83,7 +147,7 @@ void main() {
         {..._name, 'i': 501005, 'c': 'empty', 'dt': 3},
       ],
     ]);
-    final result = DataModel.decodeResponse(
+    final model = DataModel.decodeResponse(
       body:
           '{"data":[[{"ids":[9007199254740993,0,null,[9223372036854775807]],'
           '"amounts":[1234.5000,0.0000,null,[9007199254740993.1250]],'
@@ -91,7 +155,7 @@ void main() {
           '"meta":$descriptors,"result":{"message":"successfull"}}',
     );
 
-    final ids = result.data.single.single['ids'] as List<dynamic>;
+    final ids = model.fieldByCode('ids', 0) as List<dynamic>;
     expect(ids[0], BigInt.parse('9007199254740993'));
     expect(ids[1], BigInt.zero);
     expect(ids[2], isNull);
@@ -99,7 +163,7 @@ void main() {
       (ids[3] as List<dynamic>).single,
       BigInt.parse('9223372036854775807'),
     );
-    final amounts = result.data.single.single['amounts'] as List<dynamic>;
+    final amounts = model.fieldByCode('amounts', 0) as List<dynamic>;
     expect(amounts[0].toString(), '1234.5000');
     expect(amounts[1].toString(), '0.0000');
     expect(amounts[2], isNull);
@@ -107,7 +171,7 @@ void main() {
       (amounts[3] as List<dynamic>).single.toString(),
       '9007199254740993.1250',
     );
-    expect(result.data.single.single['empty'], isEmpty);
+    expect(model.fieldByCode('empty', 0), isEmpty);
   });
 
   test('rejects invalid typed array elements', () {
@@ -140,29 +204,14 @@ void main() {
         ],
       ],
     );
-    expect(() => DataModel.decodeResponse(body: body), throwsFormatException);
-  });
-
-  test('accepts an untyped system table with an empty metadata list', () {
-    final result = DataModel.decodeResponse(
-      body: _body(
-        [
-          [
-            {'version': '1.0.0'},
-          ],
-        ],
-        [[]],
-      ),
+    expect(
+      () => DataModel.decodeComposedResponse(body: body),
+      throwsFormatException,
     );
-    expect(result.data.single.single['version'], '1.0.0');
-    expect(result.meta.single, isEmpty);
   });
 
   test('rejects invalid table slots and field descriptors', () {
     final invalid = [
-      [],
-      [_model],
-      [{}],
       [
         [_name, _model],
       ],

@@ -6,6 +6,8 @@
 /// leaves the cached row untouched.
 library;
 
+import '../model/metadata.dart';
+
 /// Editable record representation for MJUX.
 ///
 /// Usage:
@@ -55,8 +57,11 @@ class RecordX {
   /// Version of the persisted record for optimistic concurrency.
   final int? recordVersion;
 
-  /// Original cached root row (immutable map), or null for new records.
+  /// Original cached root row (immutable keyed map for now).
   final Map<String, dynamic>? _cachedRow;
+
+  /// Projection metadata for position mapping (when available).
+  final List<Metadata>? _projectionMeta;
 
   /// Original cached section rows, keyed by section key.
   final Map<String, List<Map<String, dynamic>>> _cachedSections;
@@ -78,10 +83,13 @@ class RecordX {
     this.recordId,
     required this.schemaVersion,
     this.recordVersion,
-    this._cachedRow,
+    Map<String, dynamic>? cachedRow,
+    List<Metadata>? projectionMeta,
     Map<String, List<Map<String, dynamic>>> cachedSections = const {},
     Map<String, String> sectionIdentityCodes = const {},
-  })  : _cachedSections = Map.unmodifiable(cachedSections),
+  })  : _cachedRow = cachedRow,
+        _projectionMeta = projectionMeta,
+        _cachedSections = Map.unmodifiable(cachedSections),
         _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
 
   /// Check if record has unsaved changes
@@ -94,6 +102,8 @@ class RecordX {
     }
     final row = _cachedRow;
     if (row == null) return null;
+
+    // Direct keyed access (current format)
     return row[fieldCode];
   }
 

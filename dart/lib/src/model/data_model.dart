@@ -4,43 +4,60 @@ import '../data/numeric.dart';
 import '../registry/datatype_registry.dart';
 import 'metadata.dart';
 
-/// A query result containing one or more tables of rows.
+/// A query result representing exactly one table with positional rows.
 final class DataModel {
   /// Creates a result from data that has already been decoded.
   DataModel({
-    required List<List<Map<dynamic, dynamic>>> data,
-    List<List<Metadata>>? meta,
+    required List<List<dynamic>> data,
+    List<Metadata>? meta,
     this.resultMessage = 'successfull',
     this.pagination,
   }) : data = List.unmodifiable(
          data.map(
-           (table) => List<Map<dynamic, dynamic>>.unmodifiable(
-             table.map(Map<dynamic, dynamic>.unmodifiable),
-           ),
+           (row) => List<dynamic>.unmodifiable(row),
          ),
        ),
-       meta = List.unmodifiable(
-         meta?.map(List<Metadata>.unmodifiable) ??
-             List.filled(data.length, const <Metadata>[]),
-       ) {
-    if (data.isEmpty) {
-      throw const FormatException('A query result requires its main table.');
-    }
-    if (this.meta.length != this.data.length) {
-      throw const FormatException('Data and metadata table counts differ.');
+       meta = List.unmodifiable(meta ?? const <Metadata>[]),
+       _codeToIndex = meta != null && meta.isNotEmpty
+           ? {
+               for (var i = 1; i < meta.length; i++)
+                 meta[i].c: i - 1
+             }
+           : const {},
+       _idToIndex = meta != null && meta.isNotEmpty
+           ? {
+               for (var i = 1; i < meta.length; i++)
+                 meta[i].i: i - 1
+             }
+           : const {} {
+    if (this.meta.isNotEmpty) {
+      if (!this.meta[0].isModelX) {
+        throw const FormatException('meta[0] must be a ModelX descriptor.');
+      }
+      for (var i = 1; i < this.meta.length; i++) {
+        if (!this.meta[i].isFieldX) {
+          throw FormatException('meta[$i] must be a FieldX descriptor.');
+        }
+      }
     }
   }
 
-  /// The tables in query order, each containing its rows.
-  final List<List<Map<dynamic, dynamic>>> data;
+  /// The rows in positional format (each row is List<dynamic>).
+  final List<List<dynamic>> data;
 
-  /// The ordered descriptors for each table.
-  final List<List<Metadata>> meta;
+  /// The ordered descriptors: meta[0] is ModelX, meta[1+] are FieldX columns.
+  final List<Metadata> meta;
+
+  /// Pre-computed field code to column index map for O(1) lookups.
+  final Map<String, int> _codeToIndex;
+
+  /// Pre-computed field ID to column index map for O(1) lookups.
+  final Map<int, int> _idToIndex;
 
   /// Operation result message: "successfull" for success, "error-<message>" for errors
   final String resultMessage;
 
-  /// Optional pagination metadata for the main group (data[0])
+  /// Optional pagination metadata
   final Pagination? pagination;
 
   /// Returns true if the operation was successful
@@ -52,46 +69,129 @@ final class DataModel {
   /// Returns the error message (without "error-" prefix) if this is an error response
   String? get errorMessage => isError ? resultMessage.substring(6) : null;
 
-  /// Returns the main group (data[0])
-  List<Map<dynamic, dynamic>> get mainGroup => data.isNotEmpty ? data[0] : [];
+  /// Returns the ModelX descriptor (meta[0])
+  Metadata? get modelDescriptor => meta.isNotEmpty ? meta[0] : null;
 
-  /// Returns the main ModelX descriptor (meta[0][0])
-  Metadata? get mainModelDescriptor =>
-      meta.isNotEmpty && meta[0].isNotEmpty ? meta[0][0] : null;
+  /// Returns the ModelX ID
+  int? get modelId => modelDescriptor?.i;
 
-  /// Returns the main ModelX ID
-  int? get mainModelId => mainModelDescriptor?.i;
-
-  /// Returns the number of tables in this result
-  int get tableCount => data.length;
-
-  /// Returns the value for [fieldId] at the given table and row indexes.
-  dynamic fieldById(int tableIndex, int rowIndex, int fieldId) {
-    for (final field in meta[tableIndex].skip(1)) {
-      if (field.i == fieldId) return data[tableIndex][rowIndex][field.c];
-    }
-    return null;
+  /// Returns the value for [fieldCode] at the given row index.
+  dynamic fieldByCode(String code, int rowIndex) {
+    final columnIndex = columnIndexByCode(code);
+    return columnIndex >= 0 && rowIndex < data.length
+        ? data[rowIndex][columnIndex]
+        : null;
   }
 
-  /// Decodes a ModelX query from the descriptors embedded in its response.
+  /// Returns the value for [fieldId] at the given row index.
+  dynamic fieldById(int fieldId, int rowIndex) {
+    final columnIndex = columnIndexById(fieldId);
+    return columnIndex >= 0 && rowIndex < data.length
+        ? data[rowIndex][columnIndex]
+        : null;
+  }
+
+  /// Returns the column index for a field code, or -1 if not found.
+  int columnIndexByCode(String code) => _codeToIndex[code] ?? -1;
+
+  /// Returns the column index for a field ID, or -1 if not found.
+  int columnIndexById(int fieldId) => _idToIndex[fieldId] ?? -1;
+
+  /// Returns the value at the given position in a row.
+  dynamic fieldAt(int rowIndex, int columnIndex) {
+    return rowIndex < data.length && columnIndex < data[rowIndex].length
+        ? data[rowIndex][columnIndex]
+        : null;
+  }
+
+  /// Decodes a normal query response (single table).
   ///
-  /// Each metadata table starts with its ModelX descriptor, followed by the
-  /// projected FieldX descriptors. Empty data tables retain the same metadata.
+  /// For composed queries with multiple groups, use [decodeComposedResponse].
   static DataModel decodeResponse({required String body}) {
     final (data, metadata, resultMessage, pagination) = _responseTables(body);
-    final tables = <List<Map<String, dynamic>>>[];
-    final metadataTables = <List<Metadata>>[];
 
+    if (data.length != 1 || metadata.length != 1) {
+      throw const FormatException(
+        'Normal query must have exactly one table. Use decodeComposedResponse for multi-group results.',
+      );
+    }
+
+    final metadataTable = metadata[0];
+    if (metadataTable is! List) {
+      throw const FormatException('Table requires a list of descriptors.');
+    }
+
+    // Handle descriptorless system responses
+    if (metadataTable.isEmpty) {
+      final rows = _decodeSystemRows(data[0]);
+      return DataModel(
+        data: rows,
+        resultMessage: resultMessage,
+        pagination: pagination,
+      );
+    }
+
+    final descriptors = metadataTable.map(_decodeDescriptor).toList();
+    final model = descriptors.first;
+    if (!model.isModelX) {
+      throw const FormatException('meta[0] must be a ModelX descriptor.');
+    }
+
+    final fieldTypes = <String, int>{};
+    final fieldIds = <int>{};
+    for (final field in descriptors.skip(1)) {
+      final dataType = field.dt!;
+      if (!field.isFieldX || field.p != model.i) {
+        throw FormatException(
+          'Field ${field.i} does not belong to model ${model.i}.',
+        );
+      }
+      if (!DataTypeRegistry.isValid(dataType)) {
+        throw FormatException('Invalid DataTypeX ID for field ${field.i}.');
+      }
+      if (!fieldIds.add(field.i) || fieldTypes.containsKey(field.c)) {
+        throw const FormatException('Duplicate field in table.');
+      }
+      fieldTypes[field.c] = dataType;
+    }
+
+    final positionalRows = _decodePositionalRows(
+      data[0],
+      descriptors,
+      fieldTypes,
+    );
+
+    return DataModel(
+      data: positionalRows,
+      meta: descriptors,
+      resultMessage: resultMessage,
+      pagination: pagination,
+    );
+  }
+
+  /// Decodes a composed query response (multiple groups).
+  ///
+  /// Returns a List<DataModel> with one model per group, including empty groups.
+  static List<DataModel> decodeComposedResponse({required String body}) {
+    final (data, metadata, resultMessage, pagination) = _responseTables(body);
+
+    if (data.length < 2) {
+      throw const FormatException(
+        'Composed query must have multiple tables. Use decodeResponse for single-table results.',
+      );
+    }
+
+    final models = <DataModel>[];
     for (var index = 0; index < data.length; index++) {
       final metadataTable = metadata[index];
       if (metadataTable is! List) {
         throw FormatException('Table $index requires a list of descriptors.');
       }
+
       if (metadataTable.isEmpty) {
-        tables.add(_decodeRows(data[index], const {}));
-        metadataTables.add(const []);
-        continue;
+        throw FormatException('Table $index requires descriptors.');
       }
+
       final descriptors = metadataTable.map(_decodeDescriptor).toList();
       final model = descriptors.first;
       if (!model.isModelX) {
@@ -118,17 +218,24 @@ final class DataModel {
         fieldTypes[field.c] = dataType;
       }
 
-      tables.add(
-        _decodeRows(data[index], fieldTypes, requireDescriptors: true),
+      final positionalRows = _decodePositionalRows(
+        data[index],
+        descriptors,
+        fieldTypes,
       );
-      metadataTables.add(descriptors);
+
+      models.add(
+        DataModel(
+          data: positionalRows,
+          meta: descriptors,
+          resultMessage: resultMessage,
+          // Only first group gets pagination
+          pagination: index == 0 ? pagination : null,
+        ),
+      );
     }
-    return DataModel(
-      data: tables,
-      meta: metadataTables,
-      resultMessage: resultMessage,
-      pagination: pagination,
-    );
+
+    return models;
   }
 
   static (List<dynamic>, List<dynamic>, String, Pagination?) _responseTables(
@@ -216,30 +323,63 @@ final class DataModel {
     );
   }
 
-  static List<Map<String, dynamic>> _decodeRows(
+  /// Decode rows from field-code keyed objects to positional arrays.
+  static List<List<dynamic>> _decodePositionalRows(
     dynamic group,
-    Map<String, int> fieldTypes, {
-    bool requireDescriptors = false,
-  }) {
+    List<Metadata> descriptors,
+    Map<String, int> fieldTypes,
+  ) {
     if (group is! List) {
       throw const FormatException('Group must be an array');
     }
-    final rows = <Map<String, dynamic>>[];
+
+    final positionalRows = <List<dynamic>>[];
+    for (final rowObj in group) {
+      if (rowObj is! Map<String, dynamic>) {
+        throw const FormatException('Row must be an object');
+      }
+
+      // Convert keyed row to positional row using descriptor order
+      final row = <dynamic>[];
+      for (final field in descriptors.skip(1)) {
+        final value = rowObj[field.c];
+        final type = fieldTypes[field.c];
+        if (type == null) {
+          throw FormatException('Missing type for field ${field.c}.');
+        }
+        row.add(_convertValue(value, type));
+      }
+
+      // Check for extra fields not in descriptors
+      for (final key in rowObj.keys) {
+        if (!fieldTypes.containsKey(key)) {
+          throw FormatException('Missing descriptor for field $key.');
+        }
+      }
+
+      positionalRows.add(row);
+    }
+    return positionalRows;
+  }
+
+  /// Decode system response rows that have no descriptors.
+  static List<List<dynamic>> _decodeSystemRows(dynamic group) {
+    if (group is! List) {
+      throw const FormatException('Group must be an array');
+    }
+
+    final rows = <List<dynamic>>[];
     for (final row in group) {
       if (row is! Map<String, dynamic>) {
         throw const FormatException('Row must be an object');
       }
-      final converted = <String, dynamic>{};
-      for (final entry in row.entries) {
-        final type = fieldTypes[entry.key];
-        if (type == null && requireDescriptors) {
-          throw FormatException('Missing descriptor for field ${entry.key}.');
-        }
-        converted[entry.key] = type == null
-            ? _ordinaryValue(entry.value)
-            : _convertValue(entry.value, type);
+
+      // Convert to positional format with ordinary values
+      final positionalRow = <dynamic>[];
+      for (final value in row.values) {
+        positionalRow.add(_ordinaryValue(value));
       }
-      rows.add(converted);
+      rows.add(positionalRow);
     }
     return rows;
   }

@@ -49,14 +49,25 @@ extension _DbContextRecords on DbContext {
       draft?.toJson() ?? {'i': recordId},
     );
     _requireScope(scope);
-    final rows = result.data.first;
-    if (rows.length != 1) {
+
+    if (result.data.length != 1) {
       throw const FormatException(
         'A record operation must return one main row.',
       );
     }
+
+    // Build map from positional row for edit API boundary
+    final data = <String, dynamic>{};
+    final row = result.data[0];
+    for (var i = 1; i < result.meta.length; i++) {
+      final field = result.meta[i];
+      if (i - 1 < row.length) {
+        data[field.c] = row[i - 1];
+      }
+    }
+
     return _trackRecord(
-      rows.single.cast<String, dynamic>(),
+      data,
       modelId,
       draft != null && recordId == 0 ? null : recordId,
     );
