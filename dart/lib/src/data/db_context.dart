@@ -48,10 +48,8 @@ class DbContext {
     _scope = Object();
   }
 
-  /// Fetch a record as a map using the query for the model.
-  ///
-  /// Returns the record data as `Map<String, dynamic>`.
-  Future<Map<String, dynamic>> fetchRecord({
+  /// Fetch a record as a positional data model using the query for the model.
+  Future<DataModel> fetchRecord({
     required int modelId,
     required dynamic recordId,
     int queryId = 5000,
@@ -61,11 +59,20 @@ class DbContext {
   ///
   /// A row returned by this context carries its record identity and version.
   RecordX openForEdit(
-    Map<String, dynamic> row, {
+    DataModel model, {
     required int modelId,
+    int rowIndex = 0,
     dynamic recordId,
-    Map<String, List<Map<String, dynamic>>> cachedSections = const {},
-  }) => _openForEdit(row, modelId, recordId, cachedSections);
+    Map<String, DataModel> cachedSections = const {},
+    Map<String, List<Set<String>>> sectionFieldsPresent = const {},
+  }) => _openForEdit(
+    model,
+    modelId,
+    rowIndex,
+    recordId,
+    cachedSections,
+    sectionFieldsPresent,
+  );
 
   /// Open an insert draft bound to this scope.
   RecordX openForCreate({required int modelId, int queryId = 5001}) =>
@@ -75,10 +82,7 @@ class DbContext {
   ///
   /// A standalone draft becomes bound to the context on its first save. For an
   /// app-created draft, use [openForEdit] or [openForCreate] to bind it earlier.
-  Future<Map<String, dynamic>> saveChanges(
-    RecordX record, {
-    int queryId = 5001,
-  }) async =>
+  Future<DataModel> saveChanges(RecordX record, {int queryId = 5001}) async =>
       _queryRecord(queryId, record.modelId, record.recordId, draft: record);
 
   /// Binds a UI instance to a model's cached results.
@@ -139,7 +143,7 @@ class DbContext {
     bool cache = true,
   }) => _executeQuery(queryId, op, data, cache);
 
-  /// Executes a composed QueryX operation and returns ordered List<DataModel>.
+  /// Executes a composed QueryX operation and returns ordered `List<DataModel>`.
   ///
   /// A composed query returns multiple groups in registered order. Each group
   /// becomes one DataModel, including empty groups. The ordered list is cached

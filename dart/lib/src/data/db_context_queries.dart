@@ -104,8 +104,9 @@ extension _DbContextQueries on DbContext {
     final scope = _scope;
     final requestGeneration = _generation++;
     final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
-    final result = await _executeModel(query.i, request);
+    final response = await _executeModel(query.i, request);
     _requireScope(scope);
+    final result = _scopeModel(response, modelId: query.modelId);
     final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
 
     if (key != null && cacheResult) {
@@ -129,8 +130,11 @@ extension _DbContextQueries on DbContext {
     final scope = _scope;
     final requestGeneration = _generation++;
     final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
-    final result = await _executeComposedModel(query.i, request);
+    final response = await _executeComposedModel(query.i, request);
     _requireScope(scope);
+    final result = List<DataModel>.unmodifiable(
+      response.map((model) => _scopeModel(model)),
+    );
     final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
 
     if (key != null && cacheResult) {

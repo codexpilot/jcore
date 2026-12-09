@@ -6,7 +6,7 @@
 /// leaves the cached row untouched.
 library;
 
-import '../model/metadata.dart';
+import '../model/data_model.dart';
 
 /// Editable record representation for MJUX.
 ///
@@ -57,14 +57,13 @@ class RecordX {
   /// Version of the persisted record for optimistic concurrency.
   final int? recordVersion;
 
-  /// Original cached root row (immutable keyed map for now).
-  final Map<String, dynamic>? _cachedRow;
+  /// Original positional model and selected row.
+  final DataModel? cachedModel;
+  final int cachedRowIndex;
 
-  /// Projection metadata for position mapping (when available).
-  final List<Metadata>? _projectionMeta;
-
-  /// Original cached section rows, keyed by section key.
-  final Map<String, List<Map<String, dynamic>>> _cachedSections;
+  /// Original positional section models, keyed by section name.
+  final Map<String, DataModel> _cachedSections;
+  final Map<String, List<Set<String>>> _sectionFieldsPresent;
 
   /// Wire ID code for each section that declares one.
   final Map<String, String> _sectionIdentityCodes;
@@ -83,14 +82,19 @@ class RecordX {
     this.recordId,
     required this.schemaVersion,
     this.recordVersion,
-    Map<String, dynamic>? cachedRow,
-    List<Metadata>? projectionMeta,
-    Map<String, List<Map<String, dynamic>>> cachedSections = const {},
+    this.cachedModel,
+    this.cachedRowIndex = 0,
+    Map<String, DataModel> cachedSections = const {},
+    Map<String, List<Set<String>>> sectionFieldsPresent = const {},
     Map<String, String> sectionIdentityCodes = const {},
-  })  : _cachedRow = cachedRow,
-        _projectionMeta = projectionMeta,
-        _cachedSections = Map.unmodifiable(cachedSections),
-        _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
+  }) : _cachedSections = Map.unmodifiable(cachedSections),
+       _sectionFieldsPresent = Map.unmodifiable({
+         for (final entry in sectionFieldsPresent.entries)
+           entry.key: List<Set<String>>.unmodifiable(
+             entry.value.map(Set<String>.unmodifiable),
+           ),
+       }),
+       _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
 
   /// Check if record has unsaved changes
   bool get isDirty => _isDirty;
@@ -100,11 +104,9 @@ class RecordX {
     if (_fieldEdits.containsKey(fieldCode)) {
       return _fieldEdits[fieldCode];
     }
-    final row = _cachedRow;
-    if (row == null) return null;
-
-    // Direct keyed access (current format)
-    return row[fieldCode];
+    final model = cachedModel;
+    if (model == null) return null;
+    return model.fieldByCode(fieldCode, cachedRowIndex);
   }
 
   /// Set a field by its wire code.
@@ -121,7 +123,14 @@ class RecordX {
     if (edit != null) {
       return edit.getRows();
     }
-    return _cachedSections[sectionKey] ?? [];
+    final model = _cachedSections[sectionKey];
+    return model == null
+        ? []
+        : _SectionEdit.fromModel(
+            model,
+            identityCode: _sectionIdentityCodes[sectionKey],
+            fieldsPresent: _sectionFieldsPresent[sectionKey],
+          ).getRows();
   }
 
   /// Set entire section rows (replaces all rows)
@@ -168,12 +177,16 @@ class RecordX {
 
   void _editSection(String key, bool Function(_SectionEdit) apply) {
     _validateEditKey(key);
+    final model = _cachedSections[key];
     final edit =
         _sectionEdits[key] ??
-        _SectionEdit(
-          getSectionRows(key),
-          identityCode: _sectionIdentityCodes[key],
-        );
+        (model == null
+            ? _SectionEdit([], identityCode: _sectionIdentityCodes[key])
+            : _SectionEdit.fromModel(
+                model,
+                identityCode: _sectionIdentityCodes[key],
+                fieldsPresent: _sectionFieldsPresent[key],
+              ));
     if (apply(edit)) {
       _sectionEdits[key] = edit;
       _isDirty = true;
@@ -219,8 +232,8 @@ class RecordX {
     return json;
   }
 
-  /// Get the original cached root row (immutable)
-  Map<String, dynamic>? get cachedRow => _cachedRow;
+  /// Get the original cached positional root row.
+  List<dynamic>? get cachedRow => cachedModel?.data[cachedRowIndex];
 
   /// Reset all edits (clear dirty state)
   void reset() {
@@ -230,48 +243,107 @@ class RecordX {
   }
 }
 
-/// Track visible rows in insertion order and persisted IDs removed by the draft.
+/// A positional section row with the field codes describing its columns.
+class _SectionRow {
+  _SectionRow(this.codes, this.values);
+
+  factory _SectionRow.fromMap(Map<String, dynamic> row) =>
+      _SectionRow(row.keys.toList(), row.values.toList());
+
+  final List<String> codes;
+  final List<dynamic> values;
+
+  Map<String, dynamic> toMap() => {
+    for (var index = 0; index < codes.length; index++)
+      codes[index]: values[index],
+  };
+}
+
+/// Track positional rows in insertion order and persisted IDs removed by the draft.
 class _SectionEdit {
   static const _legacyIdentityCodes = ['line_id', 'payment_id', 'id', 'i'];
 
   final String? identityCode;
-  final _rowsById = <Object, Map<String, dynamic>>{};
+  final _rowsById = <Object, _SectionRow>{};
   final _persistedIds = <Object>{};
   final _removedIds = <Object>{};
 
-  _SectionEdit(
-    List<Map<String, dynamic>> initialRows, {
-    required this.identityCode,
-  }) {
-    for (final row in initialRows) {
-      final id = _explicitId(row);
-      _insertRow(id ?? Object(), row);
-      if (id != null) _persistedIds.add(id);
+  _SectionEdit(List<Map<String, dynamic>> rows, {required this.identityCode}) {
+    for (final row in rows) {
+      _addInitial(_SectionRow.fromMap(row));
     }
   }
 
-  String? _identityCodeIn(Map<String, dynamic> row) {
+  _SectionEdit.fromModel(
+    DataModel model, {
+    required this.identityCode,
+    List<Set<String>>? fieldsPresent,
+  }) {
+    final codes = model.meta.skip(1).map((field) => field.c).toList();
+    if (fieldsPresent != null && fieldsPresent.length != model.data.length) {
+      throw const FormatException(
+        'Section field-presence count does not match rows.',
+      );
+    }
+    for (var rowIndex = 0; rowIndex < model.data.length; rowIndex++) {
+      final row = model.data[rowIndex];
+      if (row.length != codes.length) {
+        throw const FormatException(
+          'Section row does not match its projection.',
+        );
+      }
+      final present = fieldsPresent?[rowIndex];
+      if (present != null && !codes.toSet().containsAll(present)) {
+        throw const FormatException(
+          'Section presence references an unknown field.',
+        );
+      }
+      _addInitial(
+        _SectionRow(
+          [
+            for (final code in codes)
+              if (present == null || present.contains(code)) code,
+          ],
+          [
+            for (var index = 0; index < codes.length; index++)
+              if (present == null || present.contains(codes[index])) row[index],
+          ],
+        ),
+      );
+    }
+  }
+
+  void _addInitial(_SectionRow row) {
+    final id = _explicitId(row);
+    _insertRow(id ?? Object(), row);
+    if (id != null) _persistedIds.add(id);
+  }
+
+  String? _identityCodeIn(_SectionRow row) {
     if (identityCode != null) return identityCode;
     for (final code in _legacyIdentityCodes) {
-      if (row.containsKey(code)) return code;
+      if (row.codes.contains(code)) return code;
     }
     return null;
   }
 
-  Object? _explicitId(Map<String, dynamic> row) {
-    final id = row[_identityCodeIn(row)];
+  Object? _explicitId(_SectionRow row) {
+    final index = row.codes.indexOf(_identityCodeIn(row) ?? '');
+    if (index < 0) return null;
+    final id = row.values[index];
     return switch (id) {
       int value when value > 0 => value,
+      BigInt value when value > BigInt.zero => value,
       String value when value.isNotEmpty && value != '0' => value,
       _ => null,
     };
   }
 
-  void _insertRow(Object id, Map<String, dynamic> row) {
+  void _insertRow(Object id, _SectionRow row) {
     if (_rowsById.containsKey(id)) {
       throw ArgumentError.value(id, 'id', 'Duplicate section row ID');
     }
-    _rowsById[id] = Map.of(row);
+    _rowsById[id] = row;
   }
 
   Object? idAt(int index) => index >= 0 && index < _rowsById.length
@@ -283,10 +355,11 @@ class _SectionEdit {
     final current = _rowsById[id];
     if (current == null) return false;
 
-    final updated = Map.of(row);
+    final updated = Map<String, dynamic>.of(row);
     final code = _identityCodeIn(current);
-    if (code != null && current.containsKey(code)) {
-      final identity = current[code];
+    final index = code == null ? -1 : current.codes.indexOf(code);
+    if (index >= 0) {
+      final identity = current.values[index];
       if (updated.containsKey(code) && updated[code] != identity) {
         throw ArgumentError.value(
           updated[code],
@@ -294,15 +367,16 @@ class _SectionEdit {
           'Cannot change a section row ID',
         );
       }
-      updated[code] = identity;
+      updated[code!] = identity;
     }
-    _rowsById[id] = updated;
+    _rowsById[id] = _SectionRow.fromMap(updated);
     return true;
   }
 
   bool addRow(Map<String, dynamic> row) {
-    final id = _explicitId(row) ?? Object();
-    _insertRow(id, row);
+    final positional = _SectionRow.fromMap(row);
+    final id = _explicitId(positional) ?? Object();
+    _insertRow(id, positional);
     _removedIds.remove(id);
     return true;
   }
@@ -313,9 +387,9 @@ class _SectionEdit {
     return true;
   }
 
-  List<Map<String, dynamic>> getRows() {
-    return [for (final row in _rowsById.values) Map.of(row)];
-  }
+  List<Map<String, dynamic>> getRows() => [
+    for (final row in _rowsById.values) row.toMap(),
+  ];
 
   List<Object> getRemovedIds() => _removedIds.toList();
 }

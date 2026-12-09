@@ -13,22 +13,14 @@ final class DataModel {
     this.resultMessage = 'successfull',
     this.pagination,
   }) : data = List.unmodifiable(
-         data.map(
-           (row) => List<dynamic>.unmodifiable(row),
-         ),
+         data.map((row) => List<dynamic>.unmodifiable(row.map(_snapshotValue))),
        ),
        meta = List.unmodifiable(meta ?? const <Metadata>[]),
        _codeToIndex = meta != null && meta.isNotEmpty
-           ? {
-               for (var i = 1; i < meta.length; i++)
-                 meta[i].c: i - 1
-             }
+           ? {for (var i = 1; i < meta.length; i++) meta[i].c: i - 1}
            : const {},
        _idToIndex = meta != null && meta.isNotEmpty
-           ? {
-               for (var i = 1; i < meta.length; i++)
-                 meta[i].i: i - 1
-             }
+           ? {for (var i = 1; i < meta.length; i++) meta[i].i: i - 1}
            : const {} {
     if (this.meta.isNotEmpty) {
       if (!this.meta[0].isModelX) {
@@ -42,7 +34,7 @@ final class DataModel {
     }
   }
 
-  /// The rows in positional format (each row is List<dynamic>).
+  /// The rows in positional format (each row is `List<dynamic>`).
   final List<List<dynamic>> data;
 
   /// The ordered descriptors: meta[0] is ModelX, meta[1+] are FieldX columns.
@@ -54,7 +46,7 @@ final class DataModel {
   /// Pre-computed field ID to column index map for O(1) lookups.
   final Map<int, int> _idToIndex;
 
-  /// Operation result message: "successfull" for success, "error-<message>" for errors
+  /// Operation result message: "successfull" for success, `error-<message>` for errors.
   final String resultMessage;
 
   /// Optional pagination metadata
@@ -171,7 +163,7 @@ final class DataModel {
 
   /// Decodes a composed query response (multiple groups).
   ///
-  /// Returns a List<DataModel> with one model per group, including empty groups.
+  /// Returns a `List<DataModel>` with one model per group, including empty groups.
   static List<DataModel> decodeComposedResponse({required String body}) {
     final (data, metadata, resultMessage, pagination) = _responseTables(body);
 
@@ -239,7 +231,8 @@ final class DataModel {
   }
 
   static (List<dynamic>, List<dynamic>, String, Pagination?) _responseTables(
-      String body) {
+    String body,
+  ) {
     final decoded = _decodeExactJson(body);
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Response must be an object');
@@ -411,6 +404,32 @@ final class DataModel {
     }
     return _ordinaryValue(value);
   }
+}
+
+// Detach JSON containers from the caller and make every nested level read-only.
+dynamic _snapshotValue(dynamic value) {
+  if (value is List<int>) return List<int>.unmodifiable(value);
+  if (value is List<double>) return List<double>.unmodifiable(value);
+  if (value is List<num>) return List<num>.unmodifiable(value);
+  if (value is List<bool>) return List<bool>.unmodifiable(value);
+  if (value is List<String>) return List<String>.unmodifiable(value);
+  if (value is List<BigInt>) return List<BigInt>.unmodifiable(value);
+  if (value is List<Numeric>) return List<Numeric>.unmodifiable(value);
+  if (value is List<DateTime>) return List<DateTime>.unmodifiable(value);
+  if (value is List) {
+    return List<dynamic>.unmodifiable(value.map(_snapshotValue));
+  }
+  if (value is Map<String, dynamic>) {
+    return Map<String, dynamic>.unmodifiable({
+      for (final entry in value.entries) entry.key: _snapshotValue(entry.value),
+    });
+  }
+  if (value is Map) {
+    return Map<dynamic, dynamic>.unmodifiable({
+      for (final entry in value.entries) entry.key: _snapshotValue(entry.value),
+    });
+  }
+  return value;
 }
 
 final class _JsonNumber {

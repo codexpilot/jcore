@@ -81,9 +81,59 @@ void main() {
     expect(() => model.meta.clear(), throwsUnsupportedError);
   });
 
+  test('nested values are independent, read-only snapshots', () {
+    final exactId = BigInt.parse('9007199254740993');
+    final amount = Numeric.parse('1234.5000');
+    final nestedRow = <String, dynamic>{'name': 'original', 'id': exactId};
+    final values = <dynamic>[nestedRow, null, amount];
+    final object = <String, dynamic>{'items': values, 'enabled': true};
+    final model = DataModel(
+      data: [
+        [object],
+      ],
+    );
+
+    nestedRow['name'] = 'changed';
+    values.add('new item');
+    object['enabled'] = false;
+
+    final snapshot = model.data[0][0] as Map<String, dynamic>;
+    final snapshotItems = snapshot['items'] as List<dynamic>;
+    final snapshotRow = snapshotItems[0] as Map<String, dynamic>;
+    expect(snapshot['enabled'], isTrue);
+    expect(snapshotItems, hasLength(3));
+    expect(snapshotRow['name'], 'original');
+    expect(snapshotRow['id'], exactId);
+    expect(snapshotItems[1], isNull);
+    expect(snapshotItems[2], amount);
+    expect(() => snapshot['enabled'] = false, throwsUnsupportedError);
+    expect(() => snapshotItems.add('new item'), throwsUnsupportedError);
+    expect(() => snapshotRow['name'] = 'changed', throwsUnsupportedError);
+  });
+
+  test('retains scalar list types in nested snapshots', () {
+    final ids = <int>[1, 2];
+    final labels = <String>['one'];
+    final model = DataModel(
+      data: [
+        [ids, labels],
+      ],
+    );
+
+    expect(model.data[0][0], isA<List<int>>());
+    expect(model.data[0][1], isA<List<String>>());
+    ids.add(3);
+    expect(model.data[0][0], [1, 2]);
+    expect(
+      () => (model.data[0][1] as List<String>).add('two'),
+      throwsUnsupportedError,
+    );
+  });
+
   test('decodes empty query result with single empty table', () {
     final model = DataModel.decodeResponse(
-      body: '{"data":[[]],"meta":[[$_m1,$_i1]],"result":{"message":"successfull"}}',
+      body:
+          '{"data":[[]],"meta":[[$_m1,$_i1]],"result":{"message":"successfull"}}',
     );
 
     expect(model.data, isEmpty); // No rows

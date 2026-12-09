@@ -508,10 +508,52 @@ void _testDbContext() {
       await expectLater(second.saveChanges(draft), throwsStateError);
       expect(secondService.calls, 0);
       expect(
-        (await second.fetchRecord(modelId: 1, recordId: 51))['cost'],
+        (await second.fetchRecord(
+          modelId: 1,
+          recordId: 51,
+        )).fieldByCode('cost', 0),
         '2.00',
       );
     });
+
+    test(
+      'reused point results retain independent context provenance',
+      () async {
+        final original = _testResult([
+          {'i': 51, 'v': 2, 'cost': '1.00'},
+        ]);
+        const page = Pagination(limit: 3, offset: 1, total: 5);
+        final shared = DataModel(
+          data: original.data,
+          meta: original.meta,
+          resultMessage: original.resultMessage,
+          pagination: page,
+        );
+        final service = _SharedResultService(shared, [shared, shared]);
+        final first = _activateContext(service);
+        final second = _activateContext(service);
+        final firstResult = await first.fetchRecord(modelId: 1, recordId: 51);
+        final secondResult = await second.fetchRecord(modelId: 1, recordId: 51);
+        expect(firstResult, isNot(same(secondResult)));
+        expect(firstResult, isNot(same(shared)));
+        expect(firstResult.data, shared.data);
+        expect(firstResult.meta, shared.meta);
+        expect(firstResult.resultMessage, shared.resultMessage);
+        expect(firstResult.pagination, same(page));
+        expect(first.openForEdit(firstResult, modelId: 1).recordVersion, 2);
+        expect(second.openForEdit(secondResult, modelId: 1).recordId, 51);
+        expect(
+          () => second.openForEdit(firstResult, modelId: 1),
+          throwsStateError,
+        );
+        first.clear();
+        expect(
+          () => first.openForEdit(firstResult, modelId: 1),
+          throwsStateError,
+        );
+        expect(second.openForEdit(secondResult, modelId: 1).recordId, 51);
+      },
+    );
 
     test('rejects a response that completes after scope is cleared', () async {
       final pending = Completer<DataModel>();
@@ -528,7 +570,10 @@ void _testDbContext() {
       );
       await rejected;
       expect(
-        (await context.fetchRecord(modelId: 1, recordId: 51))['cost'],
+        (await context.fetchRecord(
+          modelId: 1,
+          recordId: 51,
+        )).fieldByCode('cost', 0),
         '2.00',
       );
     });
@@ -581,7 +626,7 @@ void _testDbContext() {
       );
 
       final row = await context.fetchRecord(modelId: 1, recordId: 51);
-      expect(row['cost'], '9007199254740993.01');
+      expect(row.fieldByCode('cost', 0), '9007199254740993.01');
       expect(
         () => context.openForEdit(row, modelId: 1, recordId: 52),
         throwsArgumentError,
@@ -589,7 +634,7 @@ void _testDbContext() {
       final draft = context.openForEdit(row, modelId: 1);
       draft.setField('cost', null);
       final saved = await context.saveChanges(draft);
-      expect(saved['cost'], isNull);
+      expect(saved.fieldByCode('cost', 0), isNull);
       expect(context.openForEdit(saved, modelId: 1).recordVersion, 9);
     });
 
@@ -610,7 +655,7 @@ void _testDbContext() {
               modelId: 1,
               schemaVersion: 1,
               recordVersion: 8,
-              cachedRow: row,
+              cachedModel: row,
             ),
           ),
           throwsArgumentError,
@@ -622,7 +667,7 @@ void _testDbContext() {
               recordId: 51,
               schemaVersion: 1,
               recordVersion: 1,
-              cachedRow: row,
+              cachedModel: row,
             ),
           ),
           throwsArgumentError,
@@ -651,9 +696,43 @@ void _testDbContext() {
           recordId: 51,
           queryId: 2,
         );
-        expect(cost['cost'], '1.00');
-        expect(name['cost'], isNull);
-        expect(name['name'], 'Order');
+        expect(cost.fieldByCode('cost', 0), '1.00');
+        expect(name.fieldByCode('cost', 0), isNull);
+        expect(name.fieldByCode('name', 0), 'Order');
+      },
+    );
+
+    test(
+      'opens the selected positional row and preserves exact identity',
+      () async {
+        final service = _TestService(
+          (_, _) async => _testResult([
+            {'i': BigInt.from(51), 'v': BigInt.from(8), 'cost': '1.00'},
+          ]),
+        );
+        final context = _activateContext(service);
+        final model = await context.fetchRecord(modelId: 1, recordId: 51);
+        final draft = context.openForEdit(model, modelId: 1);
+        expect(draft.recordId, BigInt.from(51));
+        expect(draft.recordVersion, 8);
+        expect(draft.getField('cost'), '1.00');
+        expect(
+          () => context.openForEdit(model, modelId: 2),
+          throwsArgumentError,
+        );
+
+        final collection = _testResult([
+          {'i': 51, 'v': 3, 'cost': 'first'},
+          {'i': 52, 'v': 4, 'cost': 'second'},
+        ]);
+        final second = context.openForEdit(collection, modelId: 1, rowIndex: 1);
+        expect(second.recordId, 52);
+        expect(second.recordVersion, 4);
+        expect(second.getField('cost'), 'second');
+        expect(
+          () => context.openForEdit(collection, modelId: 1, rowIndex: 2),
+          throwsRangeError,
+        );
       },
     );
 
@@ -810,6 +889,30 @@ void _activateMetadata(DbContext context) =>
     _activateTestModels(context, [_testModel]);
 
 final _testModel = _contextModel(1, 'Order', 'order');
+
+class _SharedResultService implements QueryService {
+  _SharedResultService(this.result, this.groups);
+  final DataModel result;
+  final List<DataModel> groups;
+
+  @override
+  Future<DataModel> executeQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) async => result;
+
+  @override
+  Future<List<DataModel>> executeComposedQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) async => groups;
+
+  @override
+  Future<({DataModel model, Pagination? pagination})> executePagedQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) async => (model: result, pagination: result.pagination);
+}
 
 class _TestService implements QueryService {
   _TestService(this.respond);
@@ -1137,9 +1240,7 @@ DataModel _testResult(List<Map<String, dynamic>> rows) {
     // Empty result with minimal metadata
     return DataModel(
       data: [],
-      meta: [
-        Metadata(i: 1, c: 'test', n: 'Test', t: 310000, p: 0, dt: 0),
-      ],
+      meta: [Metadata(i: 1, c: 'test', n: 'Test', t: 310000, p: 0, dt: 0)],
     );
   }
 
@@ -1190,6 +1291,61 @@ DataModel _testResult(List<Map<String, dynamic>> rows) {
 }
 
 void _testDbContextModels() {
+  test(
+    'collection and composed results retain independent scope provenance',
+    () async {
+      final shared = _testResult([
+        {'i': 51, 'v': 2, 'cost': '1.00'},
+      ]);
+      final service = _SharedResultService(shared, [shared, shared]);
+      final first = _context(service: service);
+      final second = _context(service: service);
+      DataModel? published;
+      first.bindModel(
+        modelId: 104,
+        uiId: 'ui',
+        callback: (model, _) => published = model,
+      );
+      final collection = await first.fetchModelList(modelId: 104);
+      final other = await second.fetchModelList(modelId: 104);
+      expect(collection, isNot(same(other)));
+      expect(collection, isNot(same(shared)));
+      expect(first.getCachedModel(104), same(collection));
+      expect(published, same(collection));
+      expect(first.openForEdit(collection, modelId: 1).recordId, 51);
+      expect(
+        () => second.openForEdit(collection, modelId: 1),
+        throwsStateError,
+      );
+
+      final groups = await first.executeComposedQuery(queryId: 207);
+      final otherGroups = await second.executeComposedQuery(queryId: 207);
+      expect(groups[0], isNot(same(groups[1])));
+      expect(groups[0], isNot(same(otherGroups[0])));
+      expect(published, same(groups.first));
+      expect(first.openForEdit(groups[1], modelId: 1).recordVersion, 2);
+      expect(() => second.openForEdit(groups[1], modelId: 1), throwsStateError);
+      expect(
+        () => first.openForEdit(
+          collection,
+          modelId: 1,
+          cachedSections: {'foreign': otherGroups[1]},
+        ),
+        throwsStateError,
+      );
+      first.clear();
+      expect(() => first.openForEdit(collection, modelId: 1), throwsStateError);
+      expect(() => first.openForEdit(groups[0], modelId: 1), throwsStateError);
+      expect(second.openForEdit(otherGroups[1], modelId: 1).recordId, 51);
+      second.setQueryService(_SharedResultService(shared, [shared, shared]));
+      expect(() => second.openForEdit(other, modelId: 1), throwsStateError);
+      expect(
+        () => second.openForEdit(otherGroups[0], modelId: 1),
+        throwsStateError,
+      );
+    },
+  );
+
   // TODO: Rewrite for new composed query design that returns List<DataModel>
   // This test needs to use decodeComposedResponse and handle List<DataModel>
   test('caches query results and notifies bindings', () async {
@@ -1458,6 +1614,37 @@ void _testRecordX() {
       });
     });
 
+    test('preserves missing fields, explicit nulls and BigInt section IDs', () {
+      final id = BigInt.parse('9007199254740993');
+      final model = _testResult([
+        {'i': id, 'a': null, 'b': null},
+        {'i': BigInt.from(2), 'a': null, 'b': 'kept'},
+      ]);
+      final draft = RecordX(
+        modelId: 1,
+        schemaVersion: 1,
+        cachedSections: {'items': model},
+        sectionFieldsPresent: {
+          'items': [
+            {'i', 'a'},
+            {'i', 'b'},
+          ],
+        },
+      );
+      expect(draft.getSectionRows('items'), [
+        {'i': id, 'a': null},
+        {'i': BigInt.from(2), 'b': 'kept'},
+      ]);
+      draft.removeSectionRowById('items', id);
+      expect(draft.toJson(), {
+        'i': 0,
+        'items': [
+          {'i': BigInt.from(2), 'b': 'kept'},
+        ],
+        '_removed_items': [id],
+      });
+    });
+
     test('uses declared section ID codes for updates and removals', () {
       final record = RecordX(
         modelId: 500,
@@ -1501,18 +1688,18 @@ RecordX _recordDraft({
   recordId: 1,
   schemaVersion: schemaVersion,
   recordVersion: recordVersion,
-  cachedRow: cachedRow,
+  cachedModel: cachedRow == null ? null : _testResult([cachedRow]),
 );
 
 RecordX _invoiceDraft() => RecordX(
   modelId: 500,
   recordId: 1,
   schemaVersion: 1,
-  cachedSections: const {
-    'invoiceDetails': [
+  cachedSections: {
+    'invoiceDetails': _testResult([
       {'line_id': 1, 'product_name': 'Widget Pro'},
       {'line_id': 2, 'product_name': 'Gadget Deluxe'},
-    ],
+    ]),
   },
   sectionIdentityCodes: const {'invoiceDetails': 'line_id'},
 );
@@ -2186,17 +2373,25 @@ void _testJuxWorkspaceViewModel() {
       final expectedRecords = [
         for (var i = 0; i < loaded.data.length; i++)
           {
-            for (var j = 1; j < loaded.meta.length && j - 1 < loaded.data[i].length; j++)
-              loaded.meta[j].c: loaded.data[i][j - 1]
-          }
+            for (
+              var j = 1;
+              j < loaded.meta.length && j - 1 < loaded.data[i].length;
+              j++
+            )
+              loaded.meta[j].c: loaded.data[i][j - 1],
+          },
       ];
       expect(vm.records, expectedRecords);
       _editFirstJuxRecord(vm, 'Updated');
 
       final savedRecord = await vm.saveDraft(2001);
       final expectedSaved = {
-        for (var i = 1; i < saved.meta.length && i - 1 < saved.data[0].length; i++)
-          saved.meta[i].c: saved.data[0][i - 1]
+        for (
+          var i = 1;
+          i < saved.meta.length && i - 1 < saved.data[0].length;
+          i++
+        )
+          saved.meta[i].c: saved.data[0][i - 1],
       };
       expect(savedRecord, expectedSaved);
       expect(vm.selectedRecord, expectedSaved);
