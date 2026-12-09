@@ -230,10 +230,6 @@ class ComposedViewModel extends ViewModel {
       // Never send server-managed fields (d, e) or immutable fields (c, f, txis)
       final payload = _buildSparsePayload(_draftRecord!, _selectedRecord);
 
-      // DEBUG: Log payload being sent
-      print('DEBUG saveDraft: payload keys = ${payload.keys.toList()}');
-      print('DEBUG saveDraft: payload = $payload');
-
       final result = await _queryService.executeQuery(saveOperationId, payload);
       if (result.data.length != 1) {
         throw const FormatException('A record save must return one main row.');
