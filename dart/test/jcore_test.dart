@@ -508,7 +508,8 @@ void _testDbContext() {
       await expectLater(second.saveChanges(draft), throwsStateError);
       expect(secondService.calls, 0);
       expect(
-        (await second.fetchRecord(modelId: 1, recordId: 51))['cost'],
+        (await second.fetchRecord(modelId: 1, recordId: 51))
+            .fieldByCode('cost', 0),
         '2.00',
       );
     });
@@ -528,7 +529,8 @@ void _testDbContext() {
       );
       await rejected;
       expect(
-        (await context.fetchRecord(modelId: 1, recordId: 51))['cost'],
+        (await context.fetchRecord(modelId: 1, recordId: 51))
+            .fieldByCode('cost', 0),
         '2.00',
       );
     });
@@ -581,7 +583,7 @@ void _testDbContext() {
       );
 
       final row = await context.fetchRecord(modelId: 1, recordId: 51);
-      expect(row['cost'], '9007199254740993.01');
+      expect(row.fieldByCode('cost', 0), '9007199254740993.01');
       expect(
         () => context.openForEdit(row, modelId: 1, recordId: 52),
         throwsArgumentError,
@@ -589,7 +591,7 @@ void _testDbContext() {
       final draft = context.openForEdit(row, modelId: 1);
       draft.setField('cost', null);
       final saved = await context.saveChanges(draft);
-      expect(saved['cost'], isNull);
+      expect(saved.fieldByCode('cost', 0), isNull);
       expect(context.openForEdit(saved, modelId: 1).recordVersion, 9);
     });
 
@@ -610,7 +612,7 @@ void _testDbContext() {
               modelId: 1,
               schemaVersion: 1,
               recordVersion: 8,
-              cachedRow: row,
+              cachedModel: row,
             ),
           ),
           throwsArgumentError,
@@ -622,7 +624,7 @@ void _testDbContext() {
               recordId: 51,
               schemaVersion: 1,
               recordVersion: 1,
-              cachedRow: row,
+              cachedModel: row,
             ),
           ),
           throwsArgumentError,
@@ -651,9 +653,9 @@ void _testDbContext() {
           recordId: 51,
           queryId: 2,
         );
-        expect(cost['cost'], '1.00');
-        expect(name['cost'], isNull);
-        expect(name['name'], 'Order');
+        expect(cost.fieldByCode('cost', 0), '1.00');
+        expect(name.fieldByCode('cost', 0), isNull);
+        expect(name.fieldByCode('name', 0), 'Order');
       },
     );
 
@@ -1325,7 +1327,9 @@ void _testRecordX() {
     });
 
     test('uses wire codes for edits and preserves explicit nulls', () {
-      final record = _recordDraft(cachedRow: const {'notes': 'Stored value'});
+      final record = _recordDraft(
+        cachedModel: _testResult([const {'notes': 'Stored value'}]),
+      );
 
       expect(record.getField('notes'), 'Stored value');
       expect(record.toJson(), {'i': 1});
@@ -1336,7 +1340,10 @@ void _testRecordX() {
     });
 
     test('protects record ID, version, and section removal keys', () {
-      final record = _recordDraft(recordVersion: 3, cachedRow: const {'v': 3});
+      final record = _recordDraft(
+        recordVersion: 3,
+        cachedModel: _testResult([const {'v': 3}]),
+      );
 
       for (final key in ['i', 'v', '_removed_items']) {
         expect(() => record.setField(key, 0), throwsArgumentError);
@@ -1495,24 +1502,31 @@ void _testRecordX() {
 RecordX _recordDraft({
   int schemaVersion = 1,
   int? recordVersion,
-  Map<String, Object?>? cachedRow,
+  DataModel? cachedModel,
 }) => RecordX(
   modelId: 500,
   recordId: 1,
   schemaVersion: schemaVersion,
   recordVersion: recordVersion,
-  cachedRow: cachedRow,
+  cachedModel: cachedModel,
 );
 
 RecordX _invoiceDraft() => RecordX(
   modelId: 500,
   recordId: 1,
   schemaVersion: 1,
-  cachedSections: const {
-    'invoiceDetails': [
-      {'line_id': 1, 'product_name': 'Widget Pro'},
-      {'line_id': 2, 'product_name': 'Gadget Deluxe'},
-    ],
+  cachedSections: {
+    'invoiceDetails': DataModel(
+      data: [
+        [1, 'Widget Pro'],
+        [2, 'Gadget Deluxe'],
+      ],
+      meta: [
+        Metadata(i: 500, c: 'invoice_detail', n: 'Invoice Detail', t: 300000, p: 0, dt: 0),
+        Metadata(i: 5001, c: 'line_id', n: 'Line ID', t: 400000, p: 500, dt: 3),
+        Metadata(i: 5002, c: 'product_name', n: 'Product Name', t: 400000, p: 500, dt: 10000),
+      ],
+    ),
   },
   sectionIdentityCodes: const {'invoiceDetails': 'line_id'},
 );

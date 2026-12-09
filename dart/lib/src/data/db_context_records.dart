@@ -5,19 +5,22 @@ extension _DbContextRecords on DbContext {
   static final _draftScopes = Expando<Object>();
 
   RecordX _openForEdit(
-    Map<String, dynamic> row,
+    DataModel model,
     int modelId,
     dynamic recordId,
-    Map<String, List<Map<String, dynamic>>> cachedSections,
+    Map<String, DataModel> cachedSections,
+    Map<String, List<Set<String>>> sectionFieldsPresent,
   ) {
-    final origin = _checkRow(row, modelId, recordId);
+    final origin = _checkModel(model, modelId, recordId);
+    final versionValue = model.fieldByCode('v', 0);
     final draft = RecordX(
       modelId: modelId,
       recordId: recordId ?? origin?.recordId,
       schemaVersion: 1,
-      recordVersion: origin?.recordVersion ?? JxCodec.recordVersion(row['v']),
-      cachedRow: row,
+      recordVersion: origin?.recordVersion ?? JxCodec.recordVersion(versionValue),
+      cachedModel: model,
       cachedSections: cachedSections,
+      sectionFieldsPresent: sectionFieldsPresent,
       sectionIdentityCodes: origin?.sectionIdentityCodes ?? const {},
     );
     _draftScopes[draft] = _scope;
@@ -34,7 +37,7 @@ extension _DbContextRecords on DbContext {
     return draft;
   }
 
-  Future<Map<String, dynamic>> _queryRecord(
+  Future<DataModel> _queryRecord(
     int queryId,
     int modelId,
     dynamic recordId, {
@@ -56,18 +59,8 @@ extension _DbContextRecords on DbContext {
       );
     }
 
-    // Build map from positional row for edit API boundary
-    final data = <String, dynamic>{};
-    final row = result.data[0];
-    for (var i = 1; i < result.meta.length; i++) {
-      final field = result.meta[i];
-      if (i - 1 < row.length) {
-        data[field.c] = row[i - 1];
-      }
-    }
-
     return _trackRecord(
-      data,
+      result,
       modelId,
       draft != null && recordId == 0 ? null : recordId,
     );
@@ -77,9 +70,9 @@ extension _DbContextRecords on DbContext {
     final scope = _draftScopes[draft];
     if (scope != null) _requireScope(scope);
 
-    final row = draft.cachedRow;
-    if (row == null) return;
-    final origin = _checkRow(row, draft.modelId, draft.recordId);
+    final model = draft.cachedModel;
+    if (model == null) return;
+    final origin = _checkModel(model, draft.modelId, draft.recordId);
     if (origin == null) return;
     if ((origin.recordId != null && draft.recordId != origin.recordId) ||
         (origin.recordVersion != null &&
@@ -90,30 +83,30 @@ extension _DbContextRecords on DbContext {
     }
   }
 
-  _RecordOrigin? _checkRow(
-    Map<String, dynamic> row,
+  _RecordOrigin? _checkModel(
+    DataModel model,
     int modelId,
     dynamic recordId,
   ) {
-    final origin = _rowOrigins[row];
+    final origin = _rowOrigins[model];
     if (origin != null) {
       _requireScope(origin.scope);
       if (origin.modelId != modelId ||
           (recordId != null &&
               origin.recordId != null &&
               recordId != origin.recordId)) {
-        throw ArgumentError('The row belongs to a different model or record.');
+        throw ArgumentError('The model belongs to a different model or record.');
       }
     }
     return origin;
   }
 
-  Map<String, dynamic> _trackRecord(
-    Map<String, dynamic> data,
+  DataModel _trackRecord(
+    DataModel model,
     int modelId,
     dynamic recordId,
   ) {
-    final resultId = data['i'];
+    final resultId = model.fieldByCode('i', 0);
 
     // Validate and update recordId from result
     if (resultId != null) {
@@ -123,16 +116,17 @@ extension _DbContextRecords on DbContext {
       recordId = resultId;
     }
 
-    // Store origin metadata for this row
-    _rowOrigins[data] = (
+    // Store origin metadata for this model
+    final versionValue = model.fieldByCode('v', 0);
+    _rowOrigins[model] = (
       scope: _scope,
       modelId: modelId,
       recordId: recordId,
-      recordVersion: JxCodec.recordVersion(data['v']),
+      recordVersion: JxCodec.recordVersion(versionValue),
       sectionIdentityCodes: const {},
     );
 
-    return data;
+    return model;
   }
 }
 

@@ -48,24 +48,26 @@ class DbContext {
     _scope = Object();
   }
 
-  /// Fetch a record as a map using the query for the model.
+  /// Fetch a record as a positional DataModel using the query for the model.
   ///
-  /// Returns the record data as `Map<String, dynamic>`.
-  Future<Map<String, dynamic>> fetchRecord({
+  /// Returns the record data as a positional `DataModel` with one row.
+  Future<DataModel> fetchRecord({
     required int modelId,
     required dynamic recordId,
     int queryId = 5000,
   }) => _queryRecord(queryId, modelId, recordId);
 
-  /// Open a row for editing in this scope.
+  /// Open a positional DataModel for editing in this scope.
   ///
-  /// A row returned by this context carries its record identity and version.
+  /// A model returned by this context carries its record identity and version.
+  /// Child sections are provided as positional DataModels keyed by section name.
   RecordX openForEdit(
-    Map<String, dynamic> row, {
+    DataModel model, {
     required int modelId,
     dynamic recordId,
-    Map<String, List<Map<String, dynamic>>> cachedSections = const {},
-  }) => _openForEdit(row, modelId, recordId, cachedSections);
+    Map<String, DataModel> cachedSections = const {},
+    Map<String, List<Set<String>>> sectionFieldsPresent = const {},
+  }) => _openForEdit(model, modelId, recordId, cachedSections, sectionFieldsPresent);
 
   /// Open an insert draft bound to this scope.
   RecordX openForCreate({required int modelId, int queryId = 5001}) =>
@@ -75,7 +77,8 @@ class DbContext {
   ///
   /// A standalone draft becomes bound to the context on its first save. For an
   /// app-created draft, use [openForEdit] or [openForCreate] to bind it earlier.
-  Future<Map<String, dynamic>> saveChanges(
+  /// Returns the saved record as a positional DataModel.
+  Future<DataModel> saveChanges(
     RecordX record, {
     int queryId = 5001,
   }) async =>
