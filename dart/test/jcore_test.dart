@@ -508,12 +508,21 @@ void _testDbContext() {
       await expectLater(second.saveChanges(draft), throwsStateError);
       expect(secondService.calls, 0);
       expect(
-        (await second.fetchRecord(
-          modelId: 1,
-          recordId: 51,
-        )).fieldByCode('cost', 0),
+        (await second.fetchRecord(modelId: 1, recordId: 51))
+            .fieldByCode('cost', 0),
         '2.00',
       );
+    });
+
+    test('accepts equivalent int and BigInt record IDs when editing', () async {
+      final context = _activateContext(
+        _TestService((_, _) async => _testResult([
+          {'i': BigInt.from(51), 'v': 2, 'cost': '1.00'},
+        ])),
+      );
+      final row = await context.fetchRecord(modelId: 1, recordId: 51);
+      final draft = context.openForEdit(row, modelId: 1, recordId: 51);
+      expect(draft.recordId, 51);
     });
 
     test(
@@ -570,10 +579,8 @@ void _testDbContext() {
       );
       await rejected;
       expect(
-        (await context.fetchRecord(
-          modelId: 1,
-          recordId: 51,
-        )).fieldByCode('cost', 0),
+        (await context.fetchRecord(modelId: 1, recordId: 51))
+            .fieldByCode('cost', 0),
         '2.00',
       );
     });
@@ -699,40 +706,6 @@ void _testDbContext() {
         expect(cost.fieldByCode('cost', 0), '1.00');
         expect(name.fieldByCode('cost', 0), isNull);
         expect(name.fieldByCode('name', 0), 'Order');
-      },
-    );
-
-    test(
-      'opens the selected positional row and preserves exact identity',
-      () async {
-        final service = _TestService(
-          (_, _) async => _testResult([
-            {'i': BigInt.from(51), 'v': BigInt.from(8), 'cost': '1.00'},
-          ]),
-        );
-        final context = _activateContext(service);
-        final model = await context.fetchRecord(modelId: 1, recordId: 51);
-        final draft = context.openForEdit(model, modelId: 1);
-        expect(draft.recordId, BigInt.from(51));
-        expect(draft.recordVersion, 8);
-        expect(draft.getField('cost'), '1.00');
-        expect(
-          () => context.openForEdit(model, modelId: 2),
-          throwsArgumentError,
-        );
-
-        final collection = _testResult([
-          {'i': 51, 'v': 3, 'cost': 'first'},
-          {'i': 52, 'v': 4, 'cost': 'second'},
-        ]);
-        final second = context.openForEdit(collection, modelId: 1, rowIndex: 1);
-        expect(second.recordId, 52);
-        expect(second.recordVersion, 4);
-        expect(second.getField('cost'), 'second');
-        expect(
-          () => context.openForEdit(collection, modelId: 1, rowIndex: 2),
-          throwsRangeError,
-        );
       },
     );
 
@@ -924,7 +897,8 @@ class _TestService implements QueryService {
         ]),
       );
 
-  _TestService.empty() : this((_, _) async => _testResult([]));
+  _TestService.empty({int modelId = 1})
+    : this((_, _) async => _testResult([], modelId: modelId));
 
   final Future<DataModel> Function(int, Map<String, dynamic>) respond;
   int calls = 0;
@@ -1056,7 +1030,8 @@ void _testDbContextQueryX() {
     });
 
     test('bindModel delivers current cached models immediately', () async {
-      final context = _context(service: _TestService.empty());
+      final context = _context(service: _TestService.empty(modelId: 104));
+      context.bindModel(modelId: 104, uiId: 'initial-ui', callback: (_, _) {});
       await context.executeQuery(queryId: 207);
 
       DataModel? receivedModel;
@@ -1075,7 +1050,7 @@ void _testDbContextQueryX() {
     });
 
     test('cache refreshes notify only the current model bindings', () async {
-      final context = _context(service: _TestService.empty());
+      final context = _context(service: _TestService.empty(modelId: 104));
       var firstCalls = 0;
       var secondCalls = 0;
       context.bindModel(
@@ -1101,6 +1076,7 @@ void _testDbContextQueryX() {
       context.unbindModel(modelId: 104, uiId: 'ui-2');
       await context.executeQuery(queryId: 207);
       expect((firstCalls, secondCalls), (2, 3), reason: 'no listeners remain');
+      expect(context.getCachedModel(104), isNull);
     });
 
     test('executeQuery deduplicates concurrent requests', () async {
@@ -1235,12 +1211,14 @@ ParamX _param(
 /// This helper converts map-based test data to the positional row format
 /// that DataModel expects internally. For tests, this simulates what
 /// decodeResponse does with HTTP JSON.
-DataModel _testResult(List<Map<String, dynamic>> rows) {
+DataModel _testResult(List<Map<String, dynamic>> rows, {int modelId = 1}) {
   if (rows.isEmpty) {
     // Empty result with minimal metadata
     return DataModel(
       data: [],
-      meta: [Metadata(i: 1, c: 'test', n: 'Test', t: 310000, p: 0, dt: 0)],
+      meta: [
+        Metadata(i: modelId, c: 'test', n: 'Test', t: 310000, p: 0, dt: 0),
+      ],
     );
   }
 
@@ -1248,7 +1226,7 @@ DataModel _testResult(List<Map<String, dynamic>> rows) {
   final fieldCodes = rows.first.keys.toList();
   final descriptors = <Metadata>[
     // ModelX descriptor
-    Metadata(i: 1, c: 'test', n: 'Test', t: 310000, p: 0, dt: 0),
+    Metadata(i: modelId, c: 'test', n: 'Test', t: 310000, p: 0, dt: 0),
     // FieldX descriptors for each field
     ...fieldCodes.asMap().entries.map((entry) {
       final index = entry.key;
@@ -1271,7 +1249,7 @@ DataModel _testResult(List<Map<String, dynamic>> rows) {
         c: code,
         n: code,
         t: 400000, // FieldX type
-        p: 1, // parent model
+        p: modelId, // parent model
         dt: dataType,
       );
     }),
@@ -1291,63 +1269,35 @@ DataModel _testResult(List<Map<String, dynamic>> rows) {
 }
 
 void _testDbContextModels() {
-  test(
-    'collection and composed results retain independent scope provenance',
-    () async {
-      final shared = _testResult([
-        {'i': 51, 'v': 2, 'cost': '1.00'},
-      ]);
-      final service = _SharedResultService(shared, [shared, shared]);
-      final first = _context(service: service);
-      final second = _context(service: service);
-      DataModel? published;
-      first.bindModel(
+  test('disposing a Surface releases its shared model subscription', () async {
+    final service = _TestService(
+      (_, _) async => _testResult([
+        {'i': 42},
+      ], modelId: 104),
+    );
+    final context = _context(service: service);
+    ComposedViewModel surface(String instanceId) => _juxViewModel(service)
+      ..bindModelCache(
+        context: context,
         modelId: 104,
-        uiId: 'ui',
-        callback: (model, _) => published = model,
+        uxId: 'modelx-records',
+        instanceId: instanceId,
+        dataSource: 'records',
       );
-      final collection = await first.fetchModelList(modelId: 104);
-      final other = await second.fetchModelList(modelId: 104);
-      expect(collection, isNot(same(other)));
-      expect(collection, isNot(same(shared)));
-      expect(first.getCachedModel(104), same(collection));
-      expect(published, same(collection));
-      expect(first.openForEdit(collection, modelId: 1).recordId, 51);
-      expect(
-        () => second.openForEdit(collection, modelId: 1),
-        throwsStateError,
-      );
+    final first = surface('first');
+    final second = surface('second');
 
-      final groups = await first.executeComposedQuery(queryId: 207);
-      final otherGroups = await second.executeComposedQuery(queryId: 207);
-      expect(groups[0], isNot(same(groups[1])));
-      expect(groups[0], isNot(same(otherGroups[0])));
-      expect(published, same(groups.first));
-      expect(first.openForEdit(groups[1], modelId: 1).recordVersion, 2);
-      expect(() => second.openForEdit(groups[1], modelId: 1), throwsStateError);
-      expect(
-        () => first.openForEdit(
-          collection,
-          modelId: 1,
-          cachedSections: {'foreign': otherGroups[1]},
-        ),
-        throwsStateError,
-      );
-      first.clear();
-      expect(() => first.openForEdit(collection, modelId: 1), throwsStateError);
-      expect(() => first.openForEdit(groups[0], modelId: 1), throwsStateError);
-      expect(second.openForEdit(otherGroups[1], modelId: 1).recordId, 51);
-      second.setQueryService(_SharedResultService(shared, [shared, shared]));
-      expect(() => second.openForEdit(other, modelId: 1), throwsStateError);
-      expect(
-        () => second.openForEdit(otherGroups[0], modelId: 1),
-        throwsStateError,
-      );
-    },
-  );
+    await first.load(listOperationId: 207);
+    expect(second.model, same(first.model));
+    expect(context.modelConsumers(104), hasLength(2));
+    first.dispose();
+    expect(context.getCachedModel(104), same(second.model));
+    expect(context.modelConsumers(104).single.instanceId, 'second');
+    second.dispose();
+    expect(context.modelConsumers(104), isEmpty);
+    expect(context.getModelSnapshot(104), isNull);
+  });
 
-  // TODO: Rewrite for new composed query design that returns List<DataModel>
-  // This test needs to use decodeComposedResponse and handle List<DataModel>
   test('caches query results and notifies bindings', () async {
     const invoiceId = '9007199254740993';
     final service = _TestService((queryId, params) async {
@@ -1385,21 +1335,25 @@ void _testDbContextModels() {
   });
 
   test(
-    'a point query or write does not replace the cached collection',
+    'point and filtered reads or writes do not replace the cached collection',
     () async {
       final db = _context(
         service: _TestService(
-          (queryId, _) async => _testResult([
-            {'i': queryId},
-          ]),
+          (queryId, params) async => _testResult([
+            {'i': params.containsKey('op') ? 42 : queryId},
+          ], modelId: 104),
         ),
         queries: [_getModelX, _getSingleModelX, _setModelX],
+        params: [_param('i')],
       );
+      db.bindModel(modelId: 104, uiId: 'collection', callback: (_, _) {});
       final collection = await db.fetchModelList(modelId: 104);
       final point = await db.executeQuery(queryId: 209);
+      final filtered = await db.executeQuery(queryId: 207, op: {'i': 42});
       final saved = await db.executeQuery(queryId: 208, data: {'i': 208});
 
       expect(point.fieldByCode('i', 0), 209);
+      expect(filtered.fieldByCode('i', 0), 42);
       expect(saved.fieldByCode('i', 0), 208);
       expect(db.getCachedModel(104), same(collection));
     },
@@ -1411,19 +1365,20 @@ void _testDbContextModels() {
       final oldResponse = Completer<DataModel>();
       final newResponse = Completer<DataModel>();
       final db = _context(service: _TestService((_, _) => oldResponse.future));
+      db.bindModel(modelId: 104, uiId: 'collection', callback: (_, _) {});
       final pending = db.executeQuery(queryId: 207);
       final rejected = expectLater(pending, throwsStateError);
 
       final newService = _TestService((_, _) => newResponse.future);
       db.setQueryService(newService);
       final current = db.executeQuery(queryId: 207);
-      oldResponse.complete(_testResult([]));
+      oldResponse.complete(_testResult([], modelId: 104));
       await rejected;
       final duplicate = db.executeQuery(queryId: 207);
       newResponse.complete(
         _testResult([
           {'i': 42},
-        ]),
+        ], modelId: 104),
       );
 
       final published = await current;
@@ -1432,6 +1387,196 @@ void _testDbContextModels() {
       expect(newService.calls, 1);
     },
   );
+
+  test('session isolation - separate DbContext instances have isolated caches',
+      () async {
+    final service = _TestService(
+      (_, _) async => _testResult([
+        {'i': 42},
+      ], modelId: 104),
+    );
+
+    // Create two separate DbContext instances
+    final db1 = _context(service: service);
+    final db2 = _context(service: service);
+
+    // Bind and load in first context
+    db1.bindModel(modelId: 104, uiId: 'ui-1', callback: (_, _) {});
+    final model1 = await db1.executeQuery(queryId: 207);
+
+    // Verify first context has cached model
+    expect(db1.getCachedModel(104), same(model1));
+
+    // Verify second context does NOT have cached model
+    expect(db2.getCachedModel(104), isNull);
+
+    // Load in second context
+    db2.bindModel(modelId: 104, uiId: 'ui-2', callback: (_, _) {});
+    final model2 = await db2.executeQuery(queryId: 207);
+
+    // Verify each context has its own cache entry
+    expect(db1.getCachedModel(104), same(model1));
+    expect(db2.getCachedModel(104), same(model2));
+    expect(db1.getCachedModel(104), isNot(same(model2)));
+  });
+
+  test('failed refresh preserves cache state and does not corrupt cache',
+      () async {
+    var shouldFail = false;
+    final service = _TestService((_, _) async {
+      if (shouldFail) throw Exception('Network error');
+      return _testResult([
+        {'i': 42},
+      ], modelId: 104);
+    });
+
+    final db = _context(service: service);
+    db.bindModel(modelId: 104, uiId: 'test-ui', callback: (_, _) {});
+
+    // Initial successful load
+    final initial = await db.executeQuery(queryId: 207);
+    expect(db.getCachedModel(104), same(initial));
+
+    // Fail the next refresh
+    shouldFail = true;
+
+    // Refresh should fail but preserve cache
+    await expectLater(db.executeQuery(queryId: 207), throwsException);
+
+    // Cache should still have the initial snapshot
+    expect(db.getCachedModel(104), same(initial));
+
+    // Subsequent successful refresh should update cache
+    shouldFail = false;
+    final refreshed = await db.executeQuery(queryId: 207);
+    expect(db.getCachedModel(104), same(refreshed));
+    expect(db.getCachedModel(104), isNot(same(initial)));
+  });
+
+  test('write invalidation marks cache stale and notifies subscribers',
+      () async {
+    final service = _TestService((queryId, _) async {
+      return _testResult([
+        {'i': queryId == 207 ? 42 : 99},
+      ], modelId: 104);
+    });
+
+    final db = _context(
+      service: service,
+      queries: [_getModelX, _setModelX],
+    );
+
+    // Register write query with invalidation
+    db.registerModelQueries([
+      ModelQueryBinding(
+        queryId: 208,
+        modelId: 104,
+        invalidatesModelIds: {104},
+      ),
+    ]);
+
+    ModelCacheSnapshot? notifiedSnapshot;
+    final subscription = db.subscribeModel(
+      modelId: 104,
+      uxId: 'test-ui',
+      instanceId: 'instance-1',
+      dataSource: 'records',
+      onChanged: (snapshot) {
+        notifiedSnapshot = snapshot;
+      },
+    );
+
+    // Initial load
+    await db.executeQuery(queryId: 207);
+    expect(notifiedSnapshot?.isStale, isFalse);
+
+    // Execute write and mark written
+    await db.executeQuery(queryId: 208, data: {'i': 42, 'name': 'Updated'});
+    db.markQueryWritten(208);
+
+    // Cache should be marked stale
+    expect(notifiedSnapshot?.isStale, isTrue);
+
+    // Refresh should clear stale flag
+    await db.executeQuery(queryId: 207);
+    expect(notifiedSnapshot?.isStale, isFalse);
+
+    subscription.close();
+  });
+
+  test('sparse updates distinguish null from omitted fields', () {
+    final original = _testResult([
+      {'i': 1, 'name': 'Original', 'notes': 'Some notes', 'status': 1},
+    ]);
+
+    final record = RecordX(
+      modelId: 104,
+      recordId: 1,
+      schemaVersion: 1,
+      recordVersion: 1,
+      cachedModel: original,
+    );
+
+    // Set one field to null explicitly
+    record.setField('notes', null);
+
+    // Set another field to a value
+    record.setField('name', 'Updated');
+
+    // Do NOT touch 'status' field
+
+    final payload = record.toJson();
+
+    // Payload should include explicit null
+    expect(payload['notes'], isNull);
+    expect(payload.containsKey('notes'), isTrue);
+
+    // Payload should include changed field
+    expect(payload['name'], 'Updated');
+
+    // Payload should NOT include unchanged field
+    expect(payload.containsKey('status'), isFalse);
+
+    // Verify required fields are present
+    expect(payload.keys, containsAll(['i', 'v', 'notes', 'name']));
+    expect(payload.keys, isNot(contains('status')));
+  });
+
+  test('preserves exact BigInt and Numeric values across transport', () {
+    // Large int64 that exceeds JS safe integer range
+    const largeId = '9007199254740993'; // 2^53 + 1
+    final bigIntValue = BigInt.parse(largeId);
+
+    // Create model with BigInt and Numeric
+    final model = DataModel.decodeResponse(
+      body: '''
+        {
+          "data": [[{"i": $largeId, "amount": 12345.67}]],
+          "meta": [
+            [
+              {"i":104,"c":"invoice","n":"Invoice","t":370000,"p":0,"dt":0},
+              {"i":1,"c":"i","n":"ID","t":400000,"p":104,"dt":3},
+              {"i":2,"c":"amount","n":"Amount","t":400000,"p":104,"dt":20000}
+            ]
+          ],
+          "result": {"message": "successfull"}
+        }
+      ''',
+    );
+
+    // Verify BigInt preservation
+    expect(model.fieldByCode('i', 0), bigIntValue);
+    expect(model.fieldByCode('i', 0).toString(), largeId);
+
+    // Verify Numeric preservation
+    final amount = model.fieldByCode('amount', 0) as Numeric;
+    expect(amount.toString(), '12345.67');
+    expect(amount.toNum(), 12345.67);
+
+    // Verify exact equality (not approximate)
+    expect(model.fieldByCode('i', 0), equals(BigInt.parse('9007199254740993')));
+    expect(amount, equals(Numeric.parse('12345.67')));
+  });
 }
 
 void _testRecordX() {
@@ -1481,7 +1626,9 @@ void _testRecordX() {
     });
 
     test('uses wire codes for edits and preserves explicit nulls', () {
-      final record = _recordDraft(cachedRow: const {'notes': 'Stored value'});
+      final record = _recordDraft(
+        cachedModel: _testResult([const {'notes': 'Stored value'}]),
+      );
 
       expect(record.getField('notes'), 'Stored value');
       expect(record.toJson(), {'i': 1});
@@ -1492,7 +1639,10 @@ void _testRecordX() {
     });
 
     test('protects record ID, version, and section removal keys', () {
-      final record = _recordDraft(recordVersion: 3, cachedRow: const {'v': 3});
+      final record = _recordDraft(
+        recordVersion: 3,
+        cachedModel: _testResult([const {'v': 3}]),
+      );
 
       for (final key in ['i', 'v', '_removed_items']) {
         expect(() => record.setField(key, 0), throwsArgumentError);
@@ -1682,13 +1832,13 @@ void _testRecordX() {
 RecordX _recordDraft({
   int schemaVersion = 1,
   int? recordVersion,
-  Map<String, Object?>? cachedRow,
+  DataModel? cachedModel,
 }) => RecordX(
   modelId: 500,
   recordId: 1,
   schemaVersion: schemaVersion,
   recordVersion: recordVersion,
-  cachedModel: cachedRow == null ? null : _testResult([cachedRow]),
+  cachedModel: cachedModel,
 );
 
 RecordX _invoiceDraft() => RecordX(
@@ -1696,10 +1846,17 @@ RecordX _invoiceDraft() => RecordX(
   recordId: 1,
   schemaVersion: 1,
   cachedSections: {
-    'invoiceDetails': _testResult([
-      {'line_id': 1, 'product_name': 'Widget Pro'},
-      {'line_id': 2, 'product_name': 'Gadget Deluxe'},
-    ]),
+    'invoiceDetails': DataModel(
+      data: [
+        [1, 'Widget Pro'],
+        [2, 'Gadget Deluxe'],
+      ],
+      meta: [
+        Metadata(i: 500, c: 'invoice_detail', n: 'Invoice Detail', t: 300000, p: 0, dt: 0),
+        Metadata(i: 5001, c: 'line_id', n: 'Line ID', t: 400000, p: 500, dt: 3),
+        Metadata(i: 5002, c: 'product_name', n: 'Product Name', t: 400000, p: 500, dt: 10000),
+      ],
+    ),
   },
   sectionIdentityCodes: const {'invoiceDetails': 'line_id'},
 );

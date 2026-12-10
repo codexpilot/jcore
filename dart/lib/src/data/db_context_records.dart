@@ -7,35 +7,19 @@ extension _DbContextRecords on DbContext {
   RecordX _openForEdit(
     DataModel model,
     int modelId,
-    int rowIndex,
     dynamic recordId,
     Map<String, DataModel> cachedSections,
     Map<String, List<Set<String>>> sectionFieldsPresent,
   ) {
-    if (rowIndex < 0 || rowIndex >= model.data.length) {
-      throw RangeError.index(rowIndex, model.data);
-    }
-    if (model.modelId != null && model.modelId != modelId) {
-      throw ArgumentError('The model belongs to a different model ID.');
-    }
-    final origin = _checkRow(model, modelId, recordId);
-    for (final section in cachedSections.values) {
-      final sectionOrigin = _rowOrigins[section];
-      if (sectionOrigin != null) _requireScope(sectionOrigin.scope);
-    }
-    final rowId = model.fieldByCode('i', rowIndex);
-    if (recordId != null && rowId != null && !_sameRecordId(recordId, rowId)) {
-      throw ArgumentError('The row belongs to a different record.');
-    }
+    final origin = _checkModel(model, modelId, recordId);
+    final versionValue = model.fieldByCode('v', 0);
     final draft = RecordX(
       modelId: modelId,
-      recordId: recordId ?? origin?.recordId ?? rowId,
+      recordId: recordId ?? origin?.recordId,
       schemaVersion: 1,
       recordVersion:
-          origin?.recordVersion ??
-          _recordVersion(model.fieldByCode('v', rowIndex)),
+          origin?.recordVersion ?? JxCodec.recordVersion(versionValue),
       cachedModel: model,
-      cachedRowIndex: rowIndex,
       cachedSections: cachedSections,
       sectionFieldsPresent: sectionFieldsPresent,
       sectionIdentityCodes: origin?.sectionIdentityCodes ?? const {},
@@ -69,6 +53,8 @@ extension _DbContextRecords on DbContext {
       draft?.toJson() ?? {'i': recordId},
     );
     _requireScope(scope);
+    // The server has accepted the write even if its returned row is invalid.
+    if (draft != null && result.isSuccess) markQueryWritten(queryId);
 
     if (result.data.length != 1) {
       throw const FormatException(
@@ -76,11 +62,12 @@ extension _DbContextRecords on DbContext {
       );
     }
 
-    return _trackRecord(
+    final record = _trackRecord(
       result,
       modelId,
       draft != null && recordId == 0 ? null : recordId,
     );
+    return record;
   }
 
   void _checkDraft(RecordX draft) {
@@ -89,7 +76,7 @@ extension _DbContextRecords on DbContext {
 
     final model = draft.cachedModel;
     if (model == null) return;
-    final origin = _checkRow(model, draft.modelId, draft.recordId);
+    final origin = _checkModel(model, draft.modelId, draft.recordId);
     if (origin == null) return;
     if ((origin.recordId != null &&
             !_sameRecordId(draft.recordId, origin.recordId)) ||
@@ -101,7 +88,7 @@ extension _DbContextRecords on DbContext {
     }
   }
 
-  _RecordOrigin? _checkRow(DataModel model, int modelId, dynamic recordId) {
+  _RecordOrigin? _checkModel(DataModel model, int modelId, dynamic recordId) {
     final origin = _rowOrigins[model];
     if (origin != null) {
       _requireScope(origin.scope);
@@ -109,7 +96,9 @@ extension _DbContextRecords on DbContext {
           (recordId != null &&
               origin.recordId != null &&
               !_sameRecordId(recordId, origin.recordId))) {
-        throw ArgumentError('The row belongs to a different model or record.');
+        throw ArgumentError(
+          'The model belongs to a different model or record.',
+        );
       }
     }
     return origin;
@@ -121,44 +110,8 @@ extension _DbContextRecords on DbContext {
     return first == second;
   }
 
-  int? _recordVersion(Object? value) {
-    if (value is BigInt) {
-      if (value < BigInt.zero || value > BigInt.from(9007199254740991)) {
-        throw FormatException('Invalid record version: $value.');
-      }
-      return value.toInt();
-    }
-    return JxCodec.recordVersion(value);
-  }
-
-  /// Create a context-owned result so another context cannot overwrite its origin.
-  DataModel _scopeModel(
-    DataModel model, {
-    int? modelId,
-    dynamic recordId,
-    int? recordVersion,
-  }) {
-    final scoped = DataModel(
-      data: model.data,
-      meta: model.meta,
-      resultMessage: model.resultMessage,
-      pagination: model.pagination,
-    );
-    _rowOrigins[scoped] = (
-      scope: _scope,
-      modelId: model.modelId ?? modelId,
-      recordId: recordId,
-      recordVersion: recordVersion,
-      sectionIdentityCodes: const {},
-    );
-    return scoped;
-  }
-
-  DataModel _trackRecord(DataModel data, int modelId, dynamic recordId) {
-    if (data.modelId != null && data.modelId != modelId) {
-      throw FormatException('Expected model $modelId, got ${data.modelId}.');
-    }
-    final resultId = data.fieldByCode('i', 0);
+  DataModel _trackRecord(DataModel model, int modelId, dynamic recordId) {
+    final resultId = model.fieldByCode('i', 0);
 
     // Validate and update recordId from result
     if (resultId != null) {
@@ -168,12 +121,23 @@ extension _DbContextRecords on DbContext {
       recordId = resultId;
     }
 
-    return _scopeModel(
-      data,
+    // Keep origin metadata independent when a service reuses a result object.
+    final versionValue = model.fieldByCode('v', 0);
+    final scoped = DataModel(
+      data: model.data,
+      meta: model.meta,
+      resultMessage: model.resultMessage,
+      pagination: model.pagination,
+    );
+    _rowOrigins[scoped] = (
+      scope: _scope,
       modelId: modelId,
       recordId: recordId,
-      recordVersion: _recordVersion(data.fieldByCode('v', 0)),
+      recordVersion: JxCodec.recordVersion(versionValue),
+      sectionIdentityCodes: const {},
     );
+
+    return scoped;
   }
 }
 

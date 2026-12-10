@@ -1,5 +1,92 @@
 part of 'db_context.dart';
 
+enum _ReadShape { flat, composed, paged }
+
+class _ReadRequest {
+  final int queryId;
+  final _ReadShape shape;
+  final Map<String, dynamic> args;
+
+  _ReadRequest(this.queryId, this.shape, this.args);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ReadRequest &&
+      queryId == other.queryId &&
+      shape == other.shape &&
+      _deepEquals(args, other.args);
+
+  @override
+  int get hashCode => Object.hash(queryId, shape, _deepEqualsHash(args));
+
+  /// Deep equality check that preserves value types and structure.
+  bool _deepEquals(dynamic a, dynamic b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return a == b;
+
+    // Handle BigInt
+    if (a is BigInt && b is BigInt) return a == b;
+    if (a is BigInt || b is BigInt) return false;
+
+    // Handle Numeric
+    if (a is Numeric && b is Numeric) return a == b;
+    if (a is Numeric || b is Numeric) return false;
+
+    // Handle numbers
+    if (a is num && b is num) return a == b;
+    if (a is num || b is num) return false;
+
+    // Handle strings
+    if (a is String && b is String) return a == b;
+    if (a is String || b is String) return false;
+
+    // Handle booleans
+    if (a is bool && b is bool) return a == b;
+    if (a is bool || b is bool) return false;
+
+    // Handle Lists - order matters
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_deepEquals(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (a is List || b is List) return false;
+
+    // Handle Maps - key order does not matter
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final key in a.keys) {
+        if (!b.containsKey(key)) return false;
+        if (!_deepEquals(a[key], b[key])) return false;
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  int _deepEqualsHash(dynamic value) {
+    if (value == null) return 0;
+    if (value is BigInt) return value.hashCode;
+    if (value is Numeric) return value.hashCode;
+    if (value is num || value is String || value is bool) return value.hashCode;
+    if (value is List) {
+      return Object.hashAll(value.map(_deepEqualsHash));
+    }
+    if (value is Map) {
+      // Sort keys for consistent hash regardless of order
+      final sortedKeys = value.keys.toList()
+        ..sort((a, b) => a.toString().compareTo(b.toString()));
+      return Object.hashAll(
+        sortedKeys.map((k) => Object.hash(k, _deepEqualsHash(value[k]))),
+      );
+    }
+    return value.hashCode;
+  }
+}
+
 extension _DbContextQueries on DbContext {
   Future<DataModel> _executeQuery(
     int queryId,
@@ -7,45 +94,36 @@ extension _DbContextQueries on DbContext {
     dynamic data,
     bool cache,
   ) async {
-    final query = queries.byId(queryId);
-    if (query == null) {
-      throw ArgumentError('Query not found: $queryId');
+    final query = _requireQuery(queryId);
+    final request = _encodeQuery(query, op, data);
+    final binding = modelQuery(queryId);
+    if (query.isSet) {
+      final scope = _scope;
+      final result = await _executeModel(queryId, request);
+      _requireScope(scope);
+      if (result.isSuccess) markQueryWritten(queryId);
+      return result;
     }
 
-    final queryParams = params.byQuery(queryId);
-    _validateParams(op, queryParams);
-    _validateRequestShape(query, data);
-
-    final request = JxCodec.encodeRequest(op, data, queryParams);
-    final cacheResult = cache && query.isGet && !query.isSingle;
-
-    if (!query.isGet) {
-      return _fetchModel(query, request, cacheResult, null);
+    if (cache &&
+        op.isEmpty &&
+        binding != null &&
+        binding.refreshesCache &&
+        binding.composedGroupIds.isEmpty &&
+        _modelCache.containsKey(binding.modelId)) {
+      final snapshot = _modelQueries.containsKey(queryId)
+          ? await refreshModel(binding.modelId)
+          : await _refreshSnapshot(
+              binding,
+              () => _executeModel(queryId, request),
+            );
+      return snapshot.root;
     }
 
-    // Build query key for caching and deduplication
-    final projectionVersion = 0; // TODO: compute from query metadata
-    final key = _QueryKey(queryId, projectionVersion, _canonicalizeArgs(op));
-
-    final existing = _inflightRequests[key];
-    if (existing != null) {
-      _logCacheOperation(
-        'FETCH_DEDUP',
-        modelId: query.modelId,
-        queryId: queryId,
-      );
-      return await existing as DataModel;
-    }
-
-    final future = _fetchModel(query, request, cacheResult, key);
-    _inflightRequests[key] = future;
-    try {
-      return await future;
-    } finally {
-      if (identical(_inflightRequests[key], future)) {
-        _inflightRequests.remove(key);
-      }
-    }
+    return _readOnce(
+      _ReadRequest(queryId, _ReadShape.flat, _canonicalizeArgs(op)),
+      () => _executeModel(queryId, request),
+    );
   }
 
   Future<List<DataModel>> _executeComposedQuery(
@@ -54,99 +132,88 @@ extension _DbContextQueries on DbContext {
     dynamic data,
     bool cache,
   ) async {
-    final query = queries.byId(queryId);
-    if (query == null) {
-      throw ArgumentError('Query not found: $queryId');
+    final query = _requireQuery(queryId);
+    final request = _encodeQuery(query, op, data);
+    final binding = modelQuery(queryId);
+    if (query.isSet) {
+      final scope = _scope;
+      final result = await _executeComposedModel(queryId, request);
+      _requireScope(scope);
+      if (result.isNotEmpty && result.every((group) => group.isSuccess)) {
+        markQueryWritten(queryId);
+      }
+      return result;
     }
 
-    final queryParams = params.byQuery(queryId);
+    if (cache &&
+        op.isEmpty &&
+        binding != null &&
+        binding.refreshesCache &&
+        binding.composedGroupIds.isNotEmpty &&
+        _modelCache.containsKey(binding.modelId)) {
+      return (await refreshModel(binding.modelId)).groups;
+    }
+
+    return _readOnce(
+      _ReadRequest(queryId, _ReadShape.composed, _canonicalizeArgs(op)),
+      () => _executeComposedModel(queryId, request),
+    );
+  }
+
+  Future<PagedQueryResult> _executePagedQuery(
+    int queryId,
+    Map<String, dynamic> op,
+  ) async {
+    final query = _requireQuery(queryId);
+    if (!query.isGet || !query.isPaged) {
+      throw ArgumentError.value(queryId, 'queryId', 'Expected a paged GET');
+    }
+    final request = _encodeQuery(query, op, const []);
+    final service = _queryService;
+    if (service == null) {
+      throw StateError('No query service set. Call setQueryService() first.');
+    }
+    return _readOnce(
+      _ReadRequest(queryId, _ReadShape.paged, _canonicalizeArgs(op)),
+      () => service.executePagedQuery(queryId, request),
+    );
+  }
+
+  QueryX _requireQuery(int queryId) =>
+      queries.byId(queryId) ??
+      (throw ArgumentError('Query not found: $queryId'));
+
+  Map<String, dynamic> _encodeQuery(
+    QueryX query,
+    Map<String, dynamic> op,
+    dynamic data,
+  ) {
+    final queryParams = params.byQuery(query.i);
     _validateParams(op, queryParams);
     _validateRequestShape(query, data);
+    return JxCodec.encodeRequest(op, data, queryParams);
+  }
 
-    final request = JxCodec.encodeRequest(op, data, queryParams);
-    final cacheResult = cache && query.isGet;
-
-    if (!query.isGet) {
-      return _fetchComposedModel(query, request, cacheResult, null);
-    }
-
-    // Build query key for caching and deduplication
-    final projectionVersion = 0; // TODO: compute from query metadata
-    final key = _QueryKey(queryId, projectionVersion, _canonicalizeArgs(op));
-
-    final existing = _inflightRequests[key];
-    if (existing != null) {
-      _logCacheOperation(
-        'FETCH_DEDUP',
-        modelId: query.modelId,
-        queryId: queryId,
-      );
-      return await existing as List<DataModel>;
-    }
-
-    final future = _fetchComposedModel(query, request, cacheResult, key);
-    _inflightRequests[key] = future;
+  Future<T> _readOnce<T extends Object>(
+    _ReadRequest request,
+    Future<T> Function() fetch,
+  ) async {
+    final existing = _inflightRequests[request];
+    if (existing != null) return await existing as T;
+    final scope = _scope;
+    final pending = () async {
+      final result = await fetch();
+      _requireScope(scope);
+      return result;
+    }();
+    _inflightRequests[request] = pending;
     try {
-      return await future;
+      return await pending;
     } finally {
-      if (identical(_inflightRequests[key], future)) {
-        _inflightRequests.remove(key);
+      if (identical(_inflightRequests[request], pending)) {
+        _inflightRequests.remove(request);
       }
     }
-  }
-
-  Future<DataModel> _fetchModel(
-    QueryX query,
-    Map<String, dynamic> request,
-    bool cacheResult,
-    _QueryKey? key,
-  ) async {
-    final scope = _scope;
-    final requestGeneration = _generation++;
-    final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
-    final response = await _executeModel(query.i, request);
-    _requireScope(scope);
-    final result = _scopeModel(response, modelId: query.modelId);
-    final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
-
-    if (key != null && cacheResult) {
-      return _cacheAndNotify(
-        key,
-        result,
-        requestGeneration,
-        fetchRequestTime,
-        fetchResponseTime,
-      );
-    }
-    return result;
-  }
-
-  Future<List<DataModel>> _fetchComposedModel(
-    QueryX query,
-    Map<String, dynamic> request,
-    bool cacheResult,
-    _QueryKey? key,
-  ) async {
-    final scope = _scope;
-    final requestGeneration = _generation++;
-    final fetchRequestTime = DateTime.now().millisecondsSinceEpoch;
-    final response = await _executeComposedModel(query.i, request);
-    _requireScope(scope);
-    final result = List<DataModel>.unmodifiable(
-      response.map((model) => _scopeModel(model)),
-    );
-    final fetchResponseTime = DateTime.now().millisecondsSinceEpoch;
-
-    if (key != null && cacheResult) {
-      return _cacheAndNotifyComposed(
-        key,
-        result,
-        requestGeneration,
-        fetchRequestTime,
-        fetchResponseTime,
-      );
-    }
-    return result;
   }
 
   /// Canonicalize args for cache key comparison.
@@ -162,7 +229,11 @@ extension _DbContextQueries on DbContext {
 
   dynamic _canonicalizeValue(dynamic value) {
     if (value == null) return null;
-    if (value is BigInt || value is Numeric || value is num || value is String || value is bool) {
+    if (value is BigInt ||
+        value is Numeric ||
+        value is num ||
+        value is String ||
+        value is bool) {
       return value;
     }
     if (value is List) {
@@ -170,7 +241,8 @@ extension _DbContextQueries on DbContext {
     }
     if (value is Map) {
       final canonical = <String, dynamic>{};
-      final sortedKeys = value.keys.toList()..sort((a, b) => a.toString().compareTo(b.toString()));
+      final sortedKeys = value.keys.toList()
+        ..sort((a, b) => a.toString().compareTo(b.toString()));
       for (final key in sortedKeys) {
         canonical[key.toString()] = _canonicalizeValue(value[key]);
       }
@@ -200,8 +272,8 @@ extension _DbContextQueries on DbContext {
 
   void _validateRequestShape(QueryX query, dynamic data) {
     // GET operations should have empty data array
-    if (query.isGet && data is! List) {
-      throw ArgumentError('GET operations require data to be a List');
+    if (query.isGet && (data is! List || data.isNotEmpty)) {
+      throw ArgumentError('GET operations require an empty data list');
     }
 
     // SET single record operations

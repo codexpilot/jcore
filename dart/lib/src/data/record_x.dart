@@ -3,7 +3,7 @@
 /// RecordX provides a clean editing interface for composed and non-composed
 /// models. It carries the model ID, record identity when available, and
 /// the schema revision and record version separately. Editing a RecordX
-/// leaves the cached row untouched.
+/// leaves the cached model untouched.
 library;
 
 import '../model/data_model.dart';
@@ -12,19 +12,19 @@ import '../model/data_model.dart';
 ///
 /// Usage:
 /// ```dart
-/// // Load and open for editing
-/// final record = await DbContext.instance.fetchRecord(modelId: 500, recordId: 1);
+/// // Load and open for editing (positional DataModel)
+/// final model = await DbContext.instance.fetchRecord(modelId: 500, recordId: 1);
 /// final editable = DbContext.instance.openForEdit(
-///   record,
+///   model,
 ///   modelId: 500,
 ///   recordId: 1,
 /// );
 ///
-/// // Edit fields
+/// // Edit fields (by field code)
 /// editable.setField('customer_name', 'New Customer');
 /// editable.setField('total_amount', '2500.00');
 ///
-/// // Edit sections
+/// // Edit sections (map-based interface over positional storage)
 /// editable.setSectionRow('invoiceDetails', 0, {
 ///   'product_name': 'Updated Product',
 ///   'quantity': 20,
@@ -40,7 +40,7 @@ import '../model/data_model.dart';
 /// // Remove section row
 /// editable.removeSectionRow('invoiceDetails', 1);
 ///
-/// // Save changes
+/// // Save changes (returns positional DataModel)
 /// final saved = await DbContext.instance.saveChanges(editable);
 /// ```
 class RecordX {
@@ -57,12 +57,13 @@ class RecordX {
   /// Version of the persisted record for optimistic concurrency.
   final int? recordVersion;
 
-  /// Original positional model and selected row.
-  final DataModel? cachedModel;
-  final int cachedRowIndex;
+  /// Original cached root model (immutable positional DataModel).
+  final DataModel? _cachedModel;
 
-  /// Original positional section models, keyed by section name.
+  /// Original cached section models, keyed by section key (positional DataModels).
   final Map<String, DataModel> _cachedSections;
+
+  /// Fields present in each section (for sparse updates).
   final Map<String, List<Set<String>>> _sectionFieldsPresent;
 
   /// Wire ID code for each section that declares one.
@@ -82,19 +83,13 @@ class RecordX {
     this.recordId,
     required this.schemaVersion,
     this.recordVersion,
-    this.cachedModel,
-    this.cachedRowIndex = 0,
+    this._cachedModel,
     Map<String, DataModel> cachedSections = const {},
     Map<String, List<Set<String>>> sectionFieldsPresent = const {},
     Map<String, String> sectionIdentityCodes = const {},
   }) : _cachedSections = Map.unmodifiable(cachedSections),
-       _sectionFieldsPresent = Map.unmodifiable({
-         for (final entry in sectionFieldsPresent.entries)
-           entry.key: List<Set<String>>.unmodifiable(
-             entry.value.map(Set<String>.unmodifiable),
-           ),
-       }),
-       _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
+        _sectionFieldsPresent = Map.unmodifiable(sectionFieldsPresent),
+        _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
 
   /// Check if record has unsaved changes
   bool get isDirty => _isDirty;
@@ -104,9 +99,11 @@ class RecordX {
     if (_fieldEdits.containsKey(fieldCode)) {
       return _fieldEdits[fieldCode];
     }
-    final model = cachedModel;
+    final model = _cachedModel;
     if (model == null) return null;
-    return model.fieldByCode(fieldCode, cachedRowIndex);
+
+    // Positional access via metadata
+    return model.fieldByCode(fieldCode, 0);
   }
 
   /// Set a field by its wire code.
@@ -123,14 +120,31 @@ class RecordX {
     if (edit != null) {
       return edit.getRows();
     }
-    final model = _cachedSections[sectionKey];
-    return model == null
-        ? []
-        : _SectionEdit.fromModel(
-            model,
-            identityCode: _sectionIdentityCodes[sectionKey],
-            fieldsPresent: _sectionFieldsPresent[sectionKey],
-          ).getRows();
+
+    // Convert positional DataModel to List<Map<String, dynamic>> for editing
+    final sectionModel = _cachedSections[sectionKey];
+    if (sectionModel == null) return [];
+
+    final fieldsPresent = _sectionFieldsPresent[sectionKey];
+
+    final rows = <Map<String, dynamic>>[];
+    for (var rowIndex = 0; rowIndex < sectionModel.data.length; rowIndex++) {
+      final row = <String, dynamic>{};
+      for (var colIndex = 1; colIndex < sectionModel.meta.length; colIndex++) {
+        final field = sectionModel.meta[colIndex];
+
+        // Include field if: no tracking (backward compatible) OR it was present in original
+        final shouldInclude = fieldsPresent == null ||
+            (rowIndex < fieldsPresent.length &&
+                fieldsPresent[rowIndex].contains(field.c));
+
+        if (shouldInclude) {
+          row[field.c] = sectionModel.fieldAt(rowIndex, colIndex - 1);
+        }
+      }
+      rows.add(row);
+    }
+    return rows;
   }
 
   /// Set entire section rows (replaces all rows)
@@ -232,8 +246,8 @@ class RecordX {
     return json;
   }
 
-  /// Get the original cached positional root row.
-  List<dynamic>? get cachedRow => cachedModel?.data[cachedRowIndex];
+  /// Get the original cached root model (immutable positional DataModel)
+  DataModel? get cachedModel => _cachedModel;
 
   /// Reset all edits (clear dirty state)
   void reset() {
