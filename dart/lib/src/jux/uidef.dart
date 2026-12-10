@@ -322,12 +322,16 @@ final class PanelDef extends UIDef {
     required this.dataSchemaRef,
     required this.fields,
     required this.commands,
+    this.auxiliarySources = const [],
   });
 
   final String title;
   final String dataSchemaRef;
   final List<FieldBinding> fields;
   final List<CommandDef> commands;
+
+  /// Optional configured sources resolved by the host for this panel.
+  final List<RelatedSourceDef> auxiliarySources;
 
   @override
   List<String> validate([Map<String, UIDef>? registry]) {
@@ -339,6 +343,22 @@ final class PanelDef extends UIDef {
     if (fieldKeys.length != fields.length) {
       errors.add('$key.fields: Duplicate field keys');
     }
+    if (schemaVersion != 1 && schemaVersion != 2) {
+      errors.add('$key: Only schemaVersion 1 or 2 is supported');
+    }
+    if (schemaVersion == 1 && auxiliarySources.isNotEmpty) {
+      errors.add('$key.auxiliarySources: Requires schemaVersion 2');
+    }
+    if (auxiliarySources.isNotEmpty && uix.i != UIX.inspectionPanel.i) {
+      errors.add('$key.auxiliarySources: Only Inspection Panels support related sources');
+    }
+    final sourceKeys = auxiliarySources.map((source) => source.key).toSet();
+    if (sourceKeys.length != auxiliarySources.length) {
+      errors.add('$key.auxiliarySources: Duplicate source keys');
+    }
+    for (final source in auxiliarySources) {
+      errors.addAll(source.validate('$key.auxiliarySources'));
+    }
     final commandNames = commands.map((c) => c.command).toSet();
     if (commandNames.length != commands.length) {
       errors.add('$key.commands: Duplicate command names');
@@ -349,8 +369,11 @@ final class PanelDef extends UIDef {
   factory PanelDef.fromJson(Map<String, dynamic> json) {
     final key = _requireString(json, 'key');
     final schemaVersion = _requireInt(json, 'schemaVersion');
-    if (schemaVersion != 1) {
-      throw FormatException('$key: Only schemaVersion 1 is supported');
+    if (schemaVersion != 1 && schemaVersion != 2) {
+      throw FormatException('$key: Only schemaVersion 1 or 2 is supported');
+    }
+    if (schemaVersion == 1 && json.containsKey('auxiliarySources')) {
+      throw FormatException('$key.auxiliarySources: Requires schemaVersion 2');
     }
     final uixId = _requireInt(json, 'uix');
     final uix = UIX.byId(uixId);
@@ -375,6 +398,21 @@ final class PanelDef extends UIDef {
       }
       commands.add(CommandDef.fromJson(item, key));
     }
+    final sources = <RelatedSourceDef>[];
+    if (json.containsKey('auxiliarySources')) {
+      final sourceList = _requireList(json, 'auxiliarySources', key);
+      for (final item in sourceList) {
+        if (item is! Map<String, dynamic>) {
+          throw FormatException('$key.auxiliarySources: Expected object');
+        }
+        sources.add(RelatedSourceDef.fromJson(item, '$key.auxiliarySources'));
+      }
+    }
+    if (sources.isNotEmpty && uix.i != UIX.inspectionPanel.i) {
+      throw FormatException(
+        '$key.auxiliarySources: Only Inspection Panels support related sources',
+      );
+    }
     return PanelDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -383,7 +421,98 @@ final class PanelDef extends UIDef {
       dataSchemaRef: dataSchemaRef,
       fields: fields,
       commands: commands,
+      auxiliarySources: List.unmodifiable(sources),
     );
+  }
+}
+
+/// Declarative relationship-label source resolved by the authenticated host.
+///
+/// Query registration, field descriptors, authorization, and session scope must
+/// be validated by the host before it uses this definition.
+final class RelatedSourceDef {
+  const RelatedSourceDef({
+    required this.key,
+    required this.kind,
+    required this.relationshipQuery,
+    required this.targetQuery,
+    required this.relationshipType,
+    required this.sourceField,
+    required this.targetField,
+    required this.targetIdField,
+    required this.targetLabelField,
+    this.label,
+  });
+
+  final String key;
+  final String kind;
+  final int relationshipQuery;
+  final int targetQuery;
+  final int relationshipType;
+  final String sourceField;
+  final String targetField;
+  final String targetIdField;
+  final String targetLabelField;
+  final String? label;
+
+  /// Display label, defaulting to the source key when omitted.
+  String get displayLabel => label ?? key;
+
+  List<String> validate(String parent) {
+    final errors = <String>[];
+    final path = '$parent["$key"]';
+    if (key.trim().isEmpty) {
+      errors.add('$parent.key: Expected non-empty string');
+    }
+    if (kind != 'relationship_labels') {
+      errors.add('$path.kind: Unsupported source kind "$kind"');
+    }
+    if (relationshipQuery <= 0) {
+      errors.add('$path.relationshipQuery: Expected positive integer');
+    }
+    if (targetQuery <= 0) {
+      errors.add('$path.targetQuery: Expected positive integer');
+    }
+    if (relationshipType <= 0) {
+      errors.add('$path.relationshipType: Expected positive integer');
+    }
+    for (final entry in {
+      'sourceField': sourceField,
+      'targetField': targetField,
+      'targetIdField': targetIdField,
+      'targetLabelField': targetLabelField,
+    }.entries) {
+      if (entry.value.trim().isEmpty) {
+        errors.add('$path.${entry.key}: Expected non-empty string');
+      }
+    }
+    if (label != null && label!.trim().isEmpty) {
+      errors.add('$path.label: Expected non-empty string');
+    }
+    return errors;
+  }
+
+  factory RelatedSourceDef.fromJson(Map<String, dynamic> json, String parent) {
+    final key = _requireString(json, 'key', parent);
+    final path = '$parent["$key"]';
+    final label = json.containsKey('label')
+        ? _requireString(json, 'label', path)
+        : null;
+    final source = RelatedSourceDef(
+      key: key,
+      kind: _requireString(json, 'kind', path),
+      relationshipQuery: _requireInt(json, 'relationshipQuery', path),
+      targetQuery: _requireInt(json, 'targetQuery', path),
+      relationshipType: _requireInt(json, 'relationshipType', path),
+      sourceField: _requireString(json, 'sourceField', path),
+      targetField: _requireString(json, 'targetField', path),
+      targetIdField: _requireString(json, 'targetIdField', path),
+      targetLabelField: _requireString(json, 'targetLabelField', path),
+      label: label,
+    );
+    final errors = source.validate(parent);
+    if (errors.isNotEmpty) throw FormatException(errors.first);
+    return source;
   }
 }
 
