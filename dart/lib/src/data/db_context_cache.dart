@@ -1,384 +1,330 @@
 part of 'db_context.dart';
 
-class _QueryKey {
-  final int queryId;
-  final int projectionVersion;
-  final Map<String, dynamic> args;
-
-  _QueryKey(this.queryId, this.projectionVersion, this.args);
-
-  @override
-  bool operator ==(Object other) =>
-      other is _QueryKey &&
-      queryId == other.queryId &&
-      projectionVersion == other.projectionVersion &&
-      _deepEquals(args, other.args);
-
-  @override
-  int get hashCode =>
-      Object.hash(queryId, projectionVersion, _deepEqualsHash(args));
-
-  /// Deep equality check that preserves value types and structure.
-  bool _deepEquals(dynamic a, dynamic b) {
-    if (identical(a, b)) return true;
-    if (a == null || b == null) return a == b;
-
-    // Handle BigInt
-    if (a is BigInt && b is BigInt) return a == b;
-    if (a is BigInt || b is BigInt) return false;
-
-    // Handle Numeric
-    if (a is Numeric && b is Numeric) return a == b;
-    if (a is Numeric || b is Numeric) return false;
-
-    // Handle numbers
-    if (a is num && b is num) return a == b;
-    if (a is num || b is num) return false;
-
-    // Handle strings
-    if (a is String && b is String) return a == b;
-    if (a is String || b is String) return false;
-
-    // Handle booleans
-    if (a is bool && b is bool) return a == b;
-    if (a is bool || b is bool) return false;
-
-    // Handle Lists - order matters
-    if (a is List && b is List) {
-      if (a.length != b.length) return false;
-      for (var i = 0; i < a.length; i++) {
-        if (!_deepEquals(a[i], b[i])) return false;
-      }
-      return true;
+/// The output model and cache effects of a registered QueryX operation.
+final class ModelQueryBinding {
+  ModelQueryBinding({
+    required this.queryId,
+    required this.modelId,
+    this.refreshesCache = false,
+    List<int> composedGroupIds = const [],
+    Set<int> invalidatesModelIds = const {},
+  }) : composedGroupIds = List.unmodifiable(composedGroupIds),
+       invalidatesModelIds = Set.unmodifiable(invalidatesModelIds) {
+    if (queryId <= 0 || modelId <= 0) {
+      throw ArgumentError('Query and model IDs must be positive.');
     }
-    if (a is List || b is List) return false;
-
-    // Handle Maps - key order does not matter
-    if (a is Map && b is Map) {
-      if (a.length != b.length) return false;
-      for (final key in a.keys) {
-        if (!b.containsKey(key)) return false;
-        if (!_deepEquals(a[key], b[key])) return false;
-      }
-      return true;
+    if (this.composedGroupIds.isNotEmpty &&
+        (this.composedGroupIds.length < 2 ||
+            this.composedGroupIds.first != modelId ||
+            this.composedGroupIds.any((id) => id <= 0))) {
+      throw ArgumentError('Composed groups must start with the root model.');
     }
-
-    return false;
+    if (this.invalidatesModelIds.any((id) => id <= 0) ||
+        (refreshesCache && this.invalidatesModelIds.isNotEmpty)) {
+      throw ArgumentError('A refresh cannot also invalidate model caches.');
+    }
   }
 
-  int _deepEqualsHash(dynamic value) {
-    if (value == null) return 0;
-    if (value is BigInt) return value.hashCode;
-    if (value is Numeric) return value.hashCode;
-    if (value is num || value is String || value is bool) return value.hashCode;
-    if (value is List) {
-      return Object.hashAll(value.map(_deepEqualsHash));
-    }
-    if (value is Map) {
-      // Sort keys for consistent hash regardless of order
-      final sortedKeys = value.keys.toList()..sort((a, b) => a.toString().compareTo(b.toString()));
-      return Object.hashAll(sortedKeys.map((k) => Object.hash(k, _deepEqualsHash(value[k]))));
-    }
-    return value.hashCode;
+  final int queryId;
+  final int modelId;
+  final bool refreshesCache;
+  final List<int> composedGroupIds;
+  final Set<int> invalidatesModelIds;
+}
+
+/// One publication of a root ModelX result and, when composed, its child groups.
+final class ModelCacheSnapshot {
+  const ModelCacheSnapshot._(this._result, this.revision, this.isStale);
+
+  final Object _result;
+
+  /// Local publication revision, independent of row and schema versions.
+  final int revision;
+
+  /// Whether a write invalidated this snapshot since it was published.
+  final bool isStale;
+
+  DataModel get root {
+    final result = _result;
+    return result is DataModel ? result : (result as List<DataModel>).first;
+  }
+
+  /// All groups in projection order, including the root and any empty groups.
+  List<DataModel> get groups {
+    final result = _result;
+    return result is DataModel
+        ? List.unmodifiable([result])
+        : result as List<DataModel>;
   }
 }
 
-typedef _CachedResult = ({
-  dynamic result, // DataModel | List<DataModel>
-  int revision,
-  int generation,
-  int fetchRequestTime,
-  int fetchResponseTime,
-  int queryId,
+/// Identifies one named data source in a mounted UX instance.
+typedef ModelCacheConsumer = ({
+  String uxId,
+  String instanceId,
+  String dataSource,
 });
 
-typedef _Binding = ({
-  String uiId,
-  void Function(DataModel result, int revision) callback,
-});
+/// Close from the owning view model or widget's dispose method.
+final class ModelCacheSubscription {
+  ModelCacheSubscription._(void Function() onClose) : _onClose = onClose;
+
+  void Function()? _onClose;
+
+  void close() {
+    final close = _onClose;
+    _onClose = null;
+    close?.call();
+  }
+}
+
+class _ModelCacheEntry {
+  final subscribers =
+      <
+        Object,
+        ({
+          ModelCacheConsumer consumer,
+          void Function(ModelCacheSnapshot?) onChanged,
+        })
+      >{};
+  ModelCacheSnapshot? snapshot;
+  Future<ModelCacheSnapshot>? pending;
+  int generation = 0;
+}
 
 extension _DbContextCache on DbContext {
+  void _registerModelQueries(Iterable<ModelQueryBinding> bindings) {
+    final byQuery = Map.of(_modelQueries);
+    final refreshes = Map.of(_modelRefreshQueries);
+    for (final binding in bindings) {
+      if (byQuery.containsKey(binding.queryId)) {
+        throw ArgumentError(
+          'Query ${binding.queryId} already has a model binding.',
+        );
+      }
+      final query = queries.byId(binding.queryId);
+      if (query != null &&
+          binding.refreshesCache &&
+          !_isCollectionQuery(query)) {
+        throw ArgumentError('Query ${query.i} is not a collection read.');
+      }
+      byQuery[binding.queryId] = binding;
+      if (binding.refreshesCache) {
+        if (refreshes.containsKey(binding.modelId)) {
+          throw ArgumentError(
+            'Model ${binding.modelId} already has a refresh query.',
+          );
+        }
+        refreshes[binding.modelId] = binding;
+      }
+    }
+    _modelQueries = byQuery;
+    _modelRefreshQueries = refreshes;
+  }
+
+  ModelQueryBinding? _modelQuery(int queryId) {
+    final explicit = _modelQueries[queryId];
+    if (explicit != null) return explicit;
+    final query = queries.byId(queryId);
+    if (query == null || query.targetKind != 'model' || query.modelId == null) {
+      return null;
+    }
+    final modelId = query.modelId!;
+    return ModelQueryBinding(
+      queryId: queryId,
+      modelId: modelId,
+      refreshesCache: _collectionQuery(modelId)?.i == queryId,
+      invalidatesModelIds: query.isSet ? {modelId} : const {},
+    );
+  }
+
+  QueryX? _collectionQuery(int modelId) {
+    final explicit = _modelRefreshQueries[modelId];
+    if (explicit != null) return queries.byId(explicit.queryId);
+    QueryX? first;
+    for (final query in queries.all) {
+      if (query.targetKind != 'model' ||
+          query.modelId != modelId ||
+          _modelQueries.containsKey(query.i) ||
+          !_isCollectionQuery(query)) {
+        continue;
+      }
+      if (query.role == 'model_output') return query;
+      first ??= query;
+    }
+    return first;
+  }
+
+  bool _isCollectionQuery(QueryX query) =>
+      query.isGet && !query.isSingle && !query.isPaged && !query.requiresId;
+
+  ModelCacheSubscription _subscribeModel(
+    int modelId,
+    ModelCacheConsumer consumer,
+    void Function(ModelCacheSnapshot?) onChanged,
+  ) {
+    final entry = _modelCache.putIfAbsent(modelId, _ModelCacheEntry.new);
+    final token = Object();
+    entry.subscribers[token] = (consumer: consumer, onChanged: onChanged);
+    if (entry.snapshot != null) _notifySubscriber(onChanged, entry.snapshot);
+
+    return ModelCacheSubscription._(() {
+      entry.subscribers.remove(token);
+      if (entry.subscribers.isEmpty && identical(_modelCache[modelId], entry)) {
+        _modelCache.remove(modelId);
+        entry.snapshot = null;
+        entry.pending = null;
+      }
+    });
+  }
+
   void _bindModel(
     int modelId,
     String uiId,
-    void Function(DataModel result, int revision) callback,
+    void Function(DataModel, int) callback,
   ) {
-    final bindings = _modelBindings.putIfAbsent(modelId, () => {});
-    bindings[uiId] = (uiId: uiId, callback: callback);
-
-    // Check for cached results - find default query for this model
-    final cached = _getCachedModelResult(modelId);
-    final hasCache = cached != null;
-
-    _logCacheOperation(
-      'BIND',
+    final key = (modelId, uiId);
+    final previous = _legacyBindings[key];
+    _legacyBindings[key] = subscribeModel(
       modelId: modelId,
-      revision: cached?.revision,
-      reason:
-          'uiId="$uiId" totalBindings=${bindings.length} hasCache=$hasCache',
-    );
-
-    // Deliver current results if available
-    if (cached != null) {
-      try {
-        final result = cached.result;
-        if (result is DataModel) {
-          callback(result, cached.revision);
-          _logCacheOperation(
-            'BIND_IMMEDIATE_DELIVERY',
-            modelId: modelId,
-            revision: cached.revision,
-            queryId: cached.queryId,
-            requestTime: cached.fetchRequestTime,
-            responseTime: cached.fetchResponseTime,
-            rowCount: result.data.length,
-            reason: 'uiId="$uiId" delivered cached results',
-          );
+      uxId: uiId,
+      instanceId: uiId,
+      dataSource: 'model',
+      onChanged: (snapshot) {
+        if (snapshot != null && !snapshot.isStale) {
+          callback(snapshot.root, snapshot.revision);
         }
-      } catch (e) {
-        _logCacheOperation(
-          'BIND_IMMEDIATE_ERROR',
-          modelId: modelId,
-          revision: cached.revision,
-          reason: 'uiId="$uiId" callback failed: $e',
-        );
-      }
-    }
-  }
-
-  void _unbindModel(int modelId, String uiId) {
-    final bindings = _modelBindings[modelId];
-    final existed = bindings?.remove(uiId) != null;
-    final remainingCount = bindings?.length ?? 0;
-
-    _logCacheOperation(
-      'UNBIND',
-      modelId: modelId,
-      reason: 'uiId="$uiId" existed=$existed remainingBindings=$remainingCount',
+      },
     );
-
-    // Clean up empty binding maps
-    if (remainingCount == 0) {
-      _modelBindings.remove(modelId);
-    }
+    previous?.close();
   }
 
-  DataModel? _getCachedModel(int modelId) {
-    final cached = _getCachedModelResult(modelId);
-
-    if (cached != null) {
-      final age =
-          DateTime.now().millisecondsSinceEpoch - cached.fetchResponseTime;
-      final result = cached.result;
-      _logCacheOperation(
-        'CACHE_HIT',
-        modelId: modelId,
-        revision: cached.revision,
-        queryId: cached.queryId,
-        requestTime: cached.fetchRequestTime,
-        responseTime: cached.fetchResponseTime,
-        rowCount: result is DataModel ? result.data.length : 0,
-        reason: 'age=${age}ms',
-      );
-      return result is DataModel ? result : null;
-    } else {
-      _logCacheOperation('CACHE_MISS', modelId: modelId);
-    }
-
-    return null;
-  }
-
-  _CachedResult? _getCachedModelResult(int modelId) {
-    // Find the default query for this model and look up its cached result
-    try {
+  Future<ModelCacheSnapshot> _refreshModel(int modelId) async {
+    final binding = _modelRefreshQueries[modelId];
+    if (binding == null) {
       final query = getModelListQuery(modelId);
-      final key = _QueryKey(query.i, 0, const {}); // TODO: projection version
-      return _cachedResults[key];
-    } catch (e) {
-      return null;
-    }
-  }
-
-  DataModel _cacheAndNotify(
-    _QueryKey key,
-    DataModel result,
-    int requestScope,
-    int fetchRequestTime,
-    int fetchResponseTime,
-  ) {
-    // Check if this is still the newest request for this query key
-    final cached = _cachedResults[key];
-    if (cached != null && requestScope < cached.generation) {
-      // An older request - don't update cache, but return the fetched results
-      _logCacheOperation(
-        'CACHE_SKIP_OLD',
-        queryId: key.queryId,
-        requestTime: fetchRequestTime,
-        responseTime: fetchResponseTime,
-        revision: requestScope,
-        cachedRevision: cached.generation,
-        reason:
-            'Older request (gen $requestScope < cached gen ${cached.generation})',
+      final request = _encodeQuery(query, const {}, const []);
+      return _refreshSnapshot(
+        modelQuery(query.i)!,
+        () => _executeModel(query.i, request),
       );
-      return result;
     }
-
-    // Update cache
-    final revision = ++_revision;
-    final generation = requestScope;
-    _cachedResults[key] = (
-      result: result,
-      revision: revision,
-      generation: generation,
-      fetchRequestTime: fetchRequestTime,
-      fetchResponseTime: fetchResponseTime,
-      queryId: key.queryId,
-    );
-
-    _logCacheOperation(
-      'CACHE_UPDATE',
-      queryId: key.queryId,
-      requestTime: fetchRequestTime,
-      responseTime: fetchResponseTime,
-      revision: revision,
-      rowCount: result.data.length,
-      previousRevision: cached?.revision,
-    );
-
-    // Notify bound UIs if this is a model query
-    final query = queries.byId(key.queryId);
-    if (query?.modelId != null) {
-      final bindingCount = _notifyBindings(query!.modelId!, result, revision);
-      if (bindingCount > 0) {
-        _logCacheOperation(
-          'NOTIFY_BINDINGS',
-          modelId: query.modelId,
-          revision: revision,
-          bindingCount: bindingCount,
-        );
+    return _refreshSnapshot(binding, () async {
+      if (binding.composedGroupIds.isEmpty) {
+        return _executeModel(binding.queryId, {});
       }
-    }
-
-    return result;
-  }
-
-  void _logCacheOperation(
-    String operation, {
-    int? modelId,
-    int? queryId,
-    int? requestTime,
-    int? responseTime,
-    int? duration,
-    int? revision,
-    int? cachedRevision,
-    int? previousRevision,
-    int? rowCount,
-    int? bindingCount,
-    String? reason,
-  }) {
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final parts = <String>['[$timestamp]', 'DbContext.$operation'];
-
-    if (modelId != null) parts.add('model=$modelId');
-    if (queryId != null) parts.add('query=$queryId');
-    if (revision != null) parts.add('rev=$revision');
-    if (cachedRevision != null) parts.add('cachedRev=$cachedRevision');
-    if (previousRevision != null) parts.add('prevRev=$previousRevision');
-    if (requestTime != null) parts.add('reqTime=$requestTime');
-    if (responseTime != null) parts.add('respTime=$responseTime');
-    if (duration != null) parts.add('duration=${duration}ms');
-    if (rowCount != null) parts.add('rows=$rowCount');
-    if (bindingCount != null) parts.add('bindings=$bindingCount');
-    if (reason != null) parts.add('reason="$reason"');
-
-    print(parts.join(' '));
-  }
-
-  List<DataModel> _cacheAndNotifyComposed(
-    _QueryKey key,
-    List<DataModel> result,
-    int requestScope,
-    int fetchRequestTime,
-    int fetchResponseTime,
-  ) {
-    // Check if this is still the newest request for this query key
-    final cached = _cachedResults[key];
-    if (cached != null && requestScope < cached.generation) {
-      // An older request - don't update cache, but return the fetched results
-      _logCacheOperation(
-        'CACHE_SKIP_OLD',
-        queryId: key.queryId,
-        requestTime: fetchRequestTime,
-        responseTime: fetchResponseTime,
-        revision: requestScope,
-        cachedRevision: cached.generation,
-        reason:
-            'Older request (gen $requestScope < cached gen ${cached.generation})',
+      return List<DataModel>.unmodifiable(
+        await _executeComposedModel(binding.queryId, {}),
       );
-      return result;
-    }
-
-    // Update cache with composed result
-    final revision = ++_revision;
-    final generation = requestScope;
-    _cachedResults[key] = (
-      result: result,
-      revision: revision,
-      generation: generation,
-      fetchRequestTime: fetchRequestTime,
-      fetchResponseTime: fetchResponseTime,
-      queryId: key.queryId,
-    );
-
-    final totalRows = result.fold<int>(0, (sum, model) => sum + model.data.length);
-    _logCacheOperation(
-      'CACHE_UPDATE_COMPOSED',
-      queryId: key.queryId,
-      requestTime: fetchRequestTime,
-      responseTime: fetchResponseTime,
-      revision: revision,
-      rowCount: totalRows,
-      previousRevision: cached?.revision,
-      reason: 'Stored ${result.length} groups atomically',
-    );
-
-    // Notify bound UIs if the main group (index 0) has a model
-    final query = queries.byId(key.queryId);
-    if (query?.modelId != null && result.isNotEmpty) {
-      final mainGroup = result.first;
-      final bindingCount = _notifyBindings(query!.modelId!, mainGroup, revision);
-      if (bindingCount > 0) {
-        _logCacheOperation(
-          'NOTIFY_BINDINGS',
-          modelId: query.modelId,
-          revision: revision,
-          bindingCount: bindingCount,
-        );
-      }
-    }
-
-    return result;
+    });
   }
 
-  int _notifyBindings(int modelId, DataModel result, int revision) {
-    final bindings = _modelBindings[modelId];
-    if (bindings == null) return 0;
+  Future<ModelCacheSnapshot> _refreshSnapshot(
+    ModelQueryBinding binding,
+    Future<Object> Function() fetch,
+  ) {
+    final entry = _modelCache[binding.modelId];
+    final pending = entry?.pending;
+    if (pending != null) return pending;
+    final scope = _scope;
+    final generation = entry?.generation;
 
-    var notifiedCount = 0;
-    for (final binding in bindings.values) {
-      try {
-        binding.callback(result, revision);
-        notifiedCount++;
-      } catch (e) {
-        // Log but don't throw - one binding failure shouldn't break others
-        _logCacheOperation(
-          'NOTIFY_ERROR',
-          modelId: modelId,
-          revision: revision,
-          reason: 'Binding ${binding.uiId} failed: $e',
+    final future = () async {
+      final result = await fetch();
+      _requireScope(scope);
+      final groups = result is DataModel ? [result] : result as List<DataModel>;
+      final expected = binding.composedGroupIds.isEmpty
+          ? [binding.modelId]
+          : binding.composedGroupIds;
+      if (groups.length != expected.length ||
+          Iterable<int>.generate(groups.length).any(
+            (index) =>
+                !groups[index].isSuccess ||
+                groups[index].modelId != expected[index],
+          )) {
+        throw FormatException(
+          'Query ${binding.queryId} returned an invalid model projection.',
         );
       }
+      if (entry == null) return ModelCacheSnapshot._(result, 0, false);
+      if (!identical(_modelCache[binding.modelId], entry) ||
+          entry.generation != generation) {
+        throw StateError('The model refresh is no longer current.');
+      }
+
+      final snapshot = ModelCacheSnapshot._(result, ++_revision, false);
+      entry.snapshot = snapshot;
+      _notifySubscribers(entry);
+      return snapshot;
+    }();
+    if (entry == null) return future;
+    entry.pending = future;
+    return future.whenComplete(() {
+      if (identical(entry.pending, future)) entry.pending = null;
+    });
+  }
+
+  void _markQueryWritten(int queryId) {
+    final affected = modelQuery(queryId)?.invalidatesModelIds ?? const <int>{};
+    if (affected.isEmpty) return;
+    final entries = Map.of(_modelCache);
+    for (final MapEntry(key: modelId, value: entry) in entries.entries) {
+      if (!identical(_modelCache[modelId], entry)) continue;
+      final groups =
+          _modelRefreshQueries[modelId]?.composedGroupIds ?? const <int>[];
+      if (!affected.contains(modelId) && !groups.any(affected.contains)) {
+        continue;
+      }
+      entry.generation++;
+      entry.pending = null;
+      final snapshot = entry.snapshot;
+      if (snapshot == null || snapshot.isStale) continue;
+      entry.snapshot = ModelCacheSnapshot._(
+        snapshot._result,
+        snapshot.revision,
+        true,
+      );
+      _notifySubscribers(entry);
     }
-    return notifiedCount;
+  }
+
+  void _resetModelCache({required bool retainSubscribers}) {
+    final entries = List.of(_modelCache.values);
+    if (!retainSubscribers) {
+      _modelCache.clear();
+      _legacyBindings.clear();
+    }
+    for (final entry in entries) {
+      entry.generation++;
+      entry.pending = null;
+      entry.snapshot = null;
+      _notifySubscribers(entry);
+      if (!retainSubscribers) entry.subscribers.clear();
+    }
+  }
+
+  void _notifySubscribers(_ModelCacheEntry entry) {
+    final snapshot = entry.snapshot;
+    for (final token in List.of(entry.subscribers.keys)) {
+      if (!identical(entry.snapshot, snapshot)) return;
+      final subscriber = entry.subscribers[token];
+      if (subscriber != null) _notifySubscriber(subscriber.onChanged, snapshot);
+    }
+  }
+
+  void _notifySubscriber(
+    void Function(ModelCacheSnapshot?) onChanged,
+    ModelCacheSnapshot? snapshot,
+  ) {
+    try {
+      onChanged(snapshot);
+    } catch (error, stack) {
+      // A consumer cannot prevent delivery to the other subscribers.
+      developer.log(
+        'Model cache subscriber failed',
+        error: error,
+        stackTrace: stack,
+      );
+    }
   }
 }

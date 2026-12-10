@@ -7,7 +7,6 @@
 library;
 
 import '../model/data_model.dart';
-import '../model/metadata.dart';
 
 /// Editable record representation for MJUX.
 ///
@@ -84,12 +83,11 @@ class RecordX {
     this.recordId,
     required this.schemaVersion,
     this.recordVersion,
-    DataModel? cachedModel,
+    this._cachedModel,
     Map<String, DataModel> cachedSections = const {},
     Map<String, List<Set<String>>> sectionFieldsPresent = const {},
     Map<String, String> sectionIdentityCodes = const {},
-  })  : _cachedModel = cachedModel,
-        _cachedSections = Map.unmodifiable(cachedSections),
+  }) : _cachedSections = Map.unmodifiable(cachedSections),
         _sectionFieldsPresent = Map.unmodifiable(sectionFieldsPresent),
         _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
 

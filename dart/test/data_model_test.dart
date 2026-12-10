@@ -83,7 +83,8 @@ void main() {
 
   test('decodes empty query result with single empty table', () {
     final model = DataModel.decodeResponse(
-      body: '{"data":[[]],"meta":[[$_m1,$_i1]],"result":{"message":"successfull"}}',
+      body:
+          '{"data":[[]],"meta":[[$_m1,$_i1]],"result":{"message":"successfull"}}',
     );
 
     expect(model.data, isEmpty); // No rows
@@ -117,5 +118,189 @@ void main() {
         reason: body,
       );
     }
+  });
+
+  group('projected field presence', () {
+    test('rejects omitted fields in a flat result', () {
+      expect(
+        () => DataModel.decodeResponse(
+          body:
+              '{"data":[[{"i":1}]],'
+              '"meta":[[$_m1,$_i1,$_n]],"result":{"message":"successfull"}}',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('n'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects omitted fields in a composed child group', () {
+      expect(
+        () => DataModel.decodeComposedResponse(
+          body:
+              '{"data":[[{"i":1}],[{"i":2}]],'
+              '"meta":[[$_m1,$_i1],[$_m1,$_i1,$_n]],'
+              '"result":{"message":"successfull"}}',
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('keeps explicit nulls and empty composed groups', () {
+      final flat = DataModel.decodeResponse(
+        body:
+            '{"data":[[{"i":1,"n":null}]],'
+            '"meta":[[$_m1,$_i1,$_n]],"result":{"message":"successfull"}}',
+      );
+      final composed = DataModel.decodeComposedResponse(
+        body:
+            '{"data":[[{"i":1,"n":null}],[],[{"i":2,"n":null}]],'
+            '"meta":[[$_m1,$_i1,$_n],[$_m1,$_i1,$_n],[$_m1,$_i1,$_n]],'
+            '"result":{"message":"successfull"}}',
+      );
+
+      expect(flat.rowsByCode.single, containsPair('n', null));
+      expect(composed.map((model) => model.data.length), [1, 0, 1]);
+      expect(composed[1].meta, hasLength(3));
+      expect(composed[2].rowsByCode.single, containsPair('n', null));
+    });
+  });
+
+  group('typed field bindings', () {
+    test('reads typed records after binding each projection order', () {
+      final first = DataModel.decodeResponse(
+        body:
+            '{"data":[[{"n":"Invoice","i":9007199254740993}]],'
+            '"meta":[[$_m1,$_i1,$_n]],"result":{"message":"successfull"}}',
+      );
+      final reordered = DataModel.decodeResponse(
+        body:
+            '{"data":[[{"i":9007199254740993,"n":null}]],'
+            '"meta":[[$_m1,$_n,$_i1]],"result":{"message":"successfull"}}',
+      );
+
+      ({BigInt id, String? name}) Function(int) bind(DataModel model) {
+        final id = model.bindField<BigInt>('i', modelId: 10, dataTypeId: 3);
+        final name = model.bindField<String?>(
+          'n',
+          modelId: 10,
+          dataTypeId: 10000,
+        );
+        return (index) => (id: id(index), name: name(index));
+      }
+
+      final id = BigInt.parse('9007199254740993');
+      final firstRow = bind(first);
+      final reorderedRow = bind(reordered);
+      expect(reorderedRow(0), (id: id, name: null));
+      expect(firstRow(0), (id: id, name: 'Invoice'));
+    });
+
+    test('rejects the wrong model, a missing field, or a mismatched type', () {
+      final model = DataModel.decodeResponse(
+        body:
+            '{"data":[[]],"meta":[[$_m1,$_i1]],'
+            '"result":{"message":"successfull"}}',
+      );
+
+      expect(
+        () => model.bindField<BigInt>('i', modelId: 11, dataTypeId: 3),
+        throwsFormatException,
+      );
+      expect(
+        () => model.bindField<String?>('n', modelId: 10, dataTypeId: 10000),
+        throwsFormatException,
+      );
+      expect(
+        () => model.bindField<int>('i', modelId: 10, dataTypeId: 2),
+        throwsFormatException,
+      );
+    });
+
+    test('checks row bounds and rejects an incompatible cell value', () {
+      final meta = [
+        Metadata(i: 10, c: 'invoice', n: 'Invoice', t: 370000, p: 0, dt: 0),
+        Metadata(i: 1, c: 'i', n: 'ID', t: 400000, p: 10, dt: 3),
+      ];
+      final model = DataModel(
+        data: [
+          [BigInt.one],
+        ],
+        meta: meta,
+      );
+      final id = model.bindField<BigInt>('i', modelId: 10, dataTypeId: 3);
+
+      expect(() => id(-1), throwsRangeError);
+      expect(() => id(1), throwsRangeError);
+      expect(() {
+        final malformed = DataModel(
+          data: [
+            ['one'],
+          ],
+          meta: meta,
+        );
+        return malformed.bindField<BigInt>('i', modelId: 10, dataTypeId: 3)(0);
+      }, throwsFormatException);
+      expect(() {
+        final malformed = DataModel(data: [[]], meta: meta);
+        return malformed.bindField<BigInt>('i', modelId: 10, dataTypeId: 3)(0);
+      }, throwsFormatException);
+    });
+  });
+
+  test('reuses read-only keyed rows for each immutable DataModel', () {
+    final model = DataModel.decodeResponse(
+      body:
+          '{"data":[[{"i":1,"n":"Invoice"}]],'
+          '"meta":[[$_m1,$_i1,$_n]],"result":{"message":"successfull"}}',
+    );
+
+    final rows = model.rowsByCode;
+    expect(rows.single, {'i': BigInt.one, 'n': 'Invoice'});
+    expect(model.rowsByCode, same(rows));
+    expect(model.rowsByCode.single, same(rows.single));
+    expect(rows.clear, throwsUnsupportedError);
+    expect(() => rows.single['n'] = 'changed', throwsUnsupportedError);
+  });
+
+  group('request-scoped pagination', () {
+    const pagination =
+        '"pagination":{"limit":20,"offset":40,"total":100,"has_more":true}';
+
+    test('returns pagination beside the flat model', () {
+      final result = DataModel.decodePagedResponse(
+        body:
+            '{"data":[[{"i":1}]],"meta":[[$_m1,$_i1]],'
+            '"result":{"message":"successfull"},$pagination}',
+      );
+
+      expect(
+        (
+          result.pagination!.limit,
+          result.pagination!.offset,
+          result.pagination!.total,
+          result.pagination!.hasMore,
+        ),
+        (20, 40, 100, true),
+      );
+      expect(result.model.fieldByCode('i', 0), BigInt.one);
+      expect(result.model.pagination, isNull);
+    });
+
+    test('returns pagination beside ordered composed groups', () {
+      final result = DataModel.decodeComposedResult(
+        body:
+            '{"data":[[{"i":1}],[]],"meta":[[$_m1,$_i1],[$_m1,$_i1]],'
+            '"result":{"message":"successfull"},$pagination}',
+      );
+
+      expect(result.pagination!.offset, 40);
+      expect(result.models.map((model) => model.data.length), [1, 0]);
+      expect(result.models.map((model) => model.pagination), [null, null]);
+    });
   });
 }

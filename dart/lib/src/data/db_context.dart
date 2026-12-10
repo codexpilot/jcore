@@ -1,6 +1,8 @@
 /// Session-scoped database context and model and schema registries.
 library;
 
+import 'dart:developer' as developer;
+
 import 'package:jcore/models.dart';
 
 import '../codec/jx_codec.dart';
@@ -32,20 +34,21 @@ class DbContext {
   final ParamRegistry params = ParamRegistry();
 
   QueryService? _queryService;
-  Map<_QueryKey, _CachedResult> _cachedResults = {};
-  Map<int, Map<String, _Binding>> _modelBindings = {};
-  Map<_QueryKey, Future<dynamic>> _inflightRequests = {};
+  final _modelCache = <int, _ModelCacheEntry>{};
+  final _legacyBindings = <(int, String), ModelCacheSubscription>{};
+  Map<int, ModelQueryBinding> _modelQueries = {};
+  Map<int, ModelQueryBinding> _modelRefreshQueries = {};
+  final _inflightRequests = <_ReadRequest, Future<Object>>{};
   int _revision = 0;
-  int _generation = 0;
   Object _scope = Object();
 
   /// Replace the service and invalidate work from the previous service.
   void setQueryService(QueryService service) {
     if (identical(_queryService, service)) return;
     _queryService = service;
-    _cachedResults.clear();
     _inflightRequests.clear();
     _scope = Object();
+    _resetModelCache(retainSubscribers: true);
   }
 
   /// Fetch a record as a positional DataModel using the query for the model.
@@ -67,7 +70,13 @@ class DbContext {
     dynamic recordId,
     Map<String, DataModel> cachedSections = const {},
     Map<String, List<Set<String>>> sectionFieldsPresent = const {},
-  }) => _openForEdit(model, modelId, recordId, cachedSections, sectionFieldsPresent);
+  }) => _openForEdit(
+    model,
+    modelId,
+    recordId,
+    cachedSections,
+    sectionFieldsPresent,
+  );
 
   /// Open an insert draft bound to this scope.
   RecordX openForCreate({required int modelId, int queryId = 5001}) =>
@@ -78,52 +87,68 @@ class DbContext {
   /// A standalone draft becomes bound to the context on its first save. For an
   /// app-created draft, use [openForEdit] or [openForCreate] to bind it earlier.
   /// Returns the saved record as a positional DataModel.
-  Future<DataModel> saveChanges(
-    RecordX record, {
-    int queryId = 5001,
-  }) async =>
+  Future<DataModel> saveChanges(RecordX record, {int queryId = 5001}) async =>
       _queryRecord(queryId, record.modelId, record.recordId, draft: record);
 
-  /// Binds a UI instance to a model's cached results.
+  /// Registers QueryX outputs and cache roles from the session's projections.
+  void registerModelQueries(Iterable<ModelQueryBinding> bindings) =>
+      _registerModelQueries(bindings);
+
+  /// Returns the explicitly registered or catalog-defined output of a QueryX.
+  ModelQueryBinding? modelQuery(int queryId) => _modelQuery(queryId);
+
+  /// Attaches one UX data source to a shared model snapshot.
   ///
-  /// The UI receives the current results immediately if available, then future
-  /// updates. Call [unbindModel] when the UI is dismissed or released.
+  /// A new consumer receives an existing snapshot immediately. Closing the last
+  /// subscription releases the snapshot and any pending refresh.
+  ModelCacheSubscription subscribeModel({
+    required int modelId,
+    required String uxId,
+    required String instanceId,
+    required String dataSource,
+    required void Function(ModelCacheSnapshot? snapshot) onChanged,
+  }) => _subscribeModel(modelId, (
+    uxId: uxId,
+    instanceId: instanceId,
+    dataSource: dataSource,
+  ), onChanged);
+
+  /// Returns the currently attached UX data sources for this model.
+  List<ModelCacheConsumer> modelConsumers(int modelId) => List.unmodifiable(
+    _modelCache[modelId]?.subscribers.values.map((entry) => entry.consumer) ??
+        const <ModelCacheConsumer>[],
+  );
+
+  /// Returns the cached snapshot, including any composed result groups.
+  ModelCacheSnapshot? getModelSnapshot(int modelId) =>
+      _modelCache[modelId]?.snapshot;
+
+  /// Refreshes the designated result for the model. Registered refreshes pass
+  /// flat operation arguments to the session's query service.
+  Future<ModelCacheSnapshot> refreshModel(int modelId) =>
+      _refreshModel(modelId);
+
+  /// Invalidates affected snapshots after an adapter completes a write.
+  void markQueryWritten(int queryId) => _markQueryWritten(queryId);
+
+  /// Attaches an existing single-table UI consumer to this model.
   void bindModel({
     required int modelId,
     required String uiId,
     required void Function(DataModel result, int revision) callback,
   }) => _bindModel(modelId, uiId, callback);
 
-  /// Unbind a UI instance from a model.
-  ///
-  /// Idempotent - safe to call multiple times or when not bound.
+  /// Releases a consumer attached via [bindModel].
   void unbindModel({required int modelId, required String uiId}) =>
-      _unbindModel(modelId, uiId);
+      _legacyBindings.remove((modelId, uiId))?.close();
 
-  /// Returns the cached query result for a model, if available.
-  DataModel? getCachedModel(int modelId) => _getCachedModel(modelId);
+  /// Returns the root table of the currently cached result, when present.
+  DataModel? getCachedModel(int modelId) => getModelSnapshot(modelId)?.root;
 
-  /// Find the designated list query for a model.
-  ///
-  /// Returns the QueryX with role='model_output' for the given model,
-  /// or the first GET non-single query. Throws if not found.
-  QueryX getModelListQuery(int modelId) {
-    // First try to find one with role='model_output'
-    for (final q in queries.all) {
-      if (q.modelId == modelId && q.role == 'model_output') {
-        return q;
-      }
-    }
-
-    // Fall back to any GET non-single query
-    for (final q in queries.all) {
-      if (q.modelId == modelId && q.isGet && !q.isSingle) {
-        return q;
-      }
-    }
-
-    throw StateError('No list query found for model $modelId');
-  }
+  /// Finds the designated collection query in the QueryX catalog.
+  QueryX getModelListQuery(int modelId) =>
+      _collectionQuery(modelId) ??
+      (throw StateError('No list query found for model $modelId'));
 
   /// Fetches and caches the result of the designated list query.
   Future<DataModel> fetchModelList({
@@ -133,8 +158,8 @@ class DbContext {
 
   /// Executes a QueryX operation and returns its result.
   ///
-  /// Identical reads with the same cache policy use the pending request.
-  /// When [cache] is true, collection reads update the model's cached results.
+  /// Only an unfiltered designated collection read can publish to the cache.
+  /// Other reads use their own results without replacing the model snapshot.
   Future<DataModel> executeQuery({
     required int queryId,
     Map<String, dynamic> op = const {},
@@ -142,17 +167,26 @@ class DbContext {
     bool cache = true,
   }) => _executeQuery(queryId, op, data, cache);
 
-  /// Executes a composed QueryX operation and returns ordered List<DataModel>.
+  /// Executes a composed QueryX operation and returns an ordered `List<DataModel>`.
   ///
   /// A composed query returns multiple groups in registered order. Each group
-  /// becomes one DataModel, including empty groups. The ordered list is cached
-  /// atomically as a single snapshot.
+  /// becomes one DataModel, including empty groups. A designated refresh can
+  /// publish the ordered list atomically as one model snapshot.
   Future<List<DataModel>> executeComposedQuery({
     required int queryId,
     Map<String, dynamic> op = const {},
     dynamic data = const [],
     bool cache = true,
   }) => _executeComposedQuery(queryId, op, data, cache);
+
+  /// Reads one page and returns its model and pagination together.
+  ///
+  /// The operation must be registered as a paged GET. Pages are request scoped
+  /// and leave the shared collection snapshot untouched.
+  Future<PagedQueryResult> executePagedQuery({
+    required int queryId,
+    Map<String, dynamic> op = const {},
+  }) => _executePagedQuery(queryId, op);
 
   /// Replace the registries and invalidate rows and drafts from prior metadata.
   ///
@@ -167,38 +201,27 @@ class DbContext {
     List<ParamX> params = const [],
   }) {
     _activateMetadata(models, types, fields, queries, params);
-    _cachedResults = {};
-    _modelBindings = {};
-    _inflightRequests = {};
+    _modelQueries.clear();
+    _modelRefreshQueries.clear();
+    _inflightRequests.clear();
     _revision = 0;
     _scope = Object();
+    _resetModelCache(retainSubscribers: false);
   }
 
   /// Clear metadata and invalidate outstanding requests, rows, and drafts.
   void clear() {
-    final cachedModelCount = _cachedResults.length;
-    final totalBindings = _modelBindings.values.fold(
-      0,
-      (sum, m) => sum + m.length,
-    );
-    final inflightCount = _inflightRequests.length;
-
     models.clear();
     types.clear();
     fields.clear();
     queries.clear();
     params.clear();
-    _cachedResults = {};
-    _modelBindings = {};
-    _inflightRequests = {};
+    _modelQueries.clear();
+    _modelRefreshQueries.clear();
+    _inflightRequests.clear();
     _queryService = null;
     _scope = Object();
-
-    _logCacheOperation(
-      'CLEAR',
-      reason:
-          'cleared cachedModels=$cachedModelCount totalBindings=$totalBindings inflightRequests=$inflightCount',
-    );
+    _resetModelCache(retainSubscribers: false);
   }
 
   Future<DataModel> _executeModel(

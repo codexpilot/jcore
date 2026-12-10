@@ -17,7 +17,8 @@ extension _DbContextRecords on DbContext {
       modelId: modelId,
       recordId: recordId ?? origin?.recordId,
       schemaVersion: 1,
-      recordVersion: origin?.recordVersion ?? JxCodec.recordVersion(versionValue),
+      recordVersion:
+          origin?.recordVersion ?? JxCodec.recordVersion(versionValue),
       cachedModel: model,
       cachedSections: cachedSections,
       sectionFieldsPresent: sectionFieldsPresent,
@@ -52,6 +53,8 @@ extension _DbContextRecords on DbContext {
       draft?.toJson() ?? {'i': recordId},
     );
     _requireScope(scope);
+    // The server has accepted the write even if its returned row is invalid.
+    if (draft != null && result.isSuccess) markQueryWritten(queryId);
 
     if (result.data.length != 1) {
       throw const FormatException(
@@ -59,11 +62,12 @@ extension _DbContextRecords on DbContext {
       );
     }
 
-    return _trackRecord(
+    final record = _trackRecord(
       result,
       modelId,
       draft != null && recordId == 0 ? null : recordId,
     );
+    return record;
   }
 
   void _checkDraft(RecordX draft) {
@@ -83,11 +87,7 @@ extension _DbContextRecords on DbContext {
     }
   }
 
-  _RecordOrigin? _checkModel(
-    DataModel model,
-    int modelId,
-    dynamic recordId,
-  ) {
+  _RecordOrigin? _checkModel(DataModel model, int modelId, dynamic recordId) {
     final origin = _rowOrigins[model];
     if (origin != null) {
       _requireScope(origin.scope);
@@ -95,17 +95,15 @@ extension _DbContextRecords on DbContext {
           (recordId != null &&
               origin.recordId != null &&
               recordId != origin.recordId)) {
-        throw ArgumentError('The model belongs to a different model or record.');
+        throw ArgumentError(
+          'The model belongs to a different model or record.',
+        );
       }
     }
     return origin;
   }
 
-  DataModel _trackRecord(
-    DataModel model,
-    int modelId,
-    dynamic recordId,
-  ) {
+  DataModel _trackRecord(DataModel model, int modelId, dynamic recordId) {
     final resultId = model.fieldByCode('i', 0);
 
     // Validate and update recordId from result

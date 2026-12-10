@@ -1,6 +1,7 @@
 /// Workspace-level view model for managing full views and navigation.
 library;
 
+import '../data/db_context.dart';
 import '../model/data_model.dart';
 import '../data/query_service.dart';
 import 'view_model.dart';
@@ -87,6 +88,46 @@ class ComposedViewModel extends ViewModel {
   bool _isReading = false;
   bool _isWriting = false;
   DateTime? _lastSaveCompletedAt;
+  DbContext? _cacheContext;
+  int? _cachedModelId;
+  ModelCacheSubscription? _cacheSubscription;
+  bool _disposed = false;
+
+  /// Shares the session's collection snapshot for this Surface's data source.
+  void bindModelCache({
+    required DbContext context,
+    required int modelId,
+    required String uxId,
+    required String instanceId,
+    required String dataSource,
+  }) {
+    if (_disposed || _cacheSubscription != null) {
+      throw StateError('A live Surface can bind its collection once.');
+    }
+    _cacheContext = context;
+    _cachedModelId = modelId;
+    _model = null;
+    _cacheSubscription = context.subscribeModel(
+      modelId: modelId,
+      uxId: uxId,
+      instanceId: instanceId,
+      dataSource: dataSource,
+      onChanged: (snapshot) {
+        _model = snapshot?.root;
+        notifyListeners();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _cacheSubscription?.close();
+    _cacheSubscription = null;
+    _cacheContext = null;
+    _model = null;
+    super.dispose();
+  }
 
   /// Full view definition.
   FullViewDef get fullView => _fullView;
@@ -94,19 +135,8 @@ class ComposedViewModel extends ViewModel {
   /// The current collection result.
   DataModel? get model => _model;
 
-  /// The rows of the collection's main table.
-  List<Map<String, dynamic>> get records {
-    final model = _model;
-    if (model == null) return const [];
-    // Convert positional rows to field-code maps for view model
-    return List.unmodifiable([
-      for (var i = 0; i < model.data.length; i++)
-        {
-          for (var j = 1; j < model.meta.length && j - 1 < model.data[i].length; j++)
-            model.meta[j].c: model.data[i][j - 1]
-        }
-    ]);
-  }
+  /// The shared field-code view of the current collection snapshot.
+  List<Map<String, dynamic>> get records => _model?.rowsByCode ?? const [];
 
   /// Currently selected record.
   Map<String, dynamic>? get selectedRecord => _selectedRecord;
@@ -143,7 +173,18 @@ class ComposedViewModel extends ViewModel {
     _isReading = true;
     notifyListeners();
     try {
+      final context = _cacheContext;
+      if (context != null) {
+        await context.refreshModel(_cachedModelId!);
+        if (_disposed) return;
+        _isReading = false;
+        clearError();
+        notifyListeners();
+        return;
+      }
+
       final result = await _queryService.executeQuery(listOperationId, {});
+      if (_disposed) return;
 
       // Discard stale data if a save completed during this load
       if (_lastSaveCompletedAt != null &&
@@ -159,7 +200,7 @@ class ComposedViewModel extends ViewModel {
       notifyListeners();
     } catch (e) {
       _isReading = false;
-      setError('Load failed: $e');
+      if (!_disposed) setError('Load failed: $e');
       rethrow;
     }
   }
@@ -223,6 +264,7 @@ class ComposedViewModel extends ViewModel {
     if (_isWriting) {
       throw StateError('Save already in progress');
     }
+    final cacheContext = _cacheContext;
     _isWriting = true;
     notifyListeners();
     try {
@@ -231,15 +273,22 @@ class ComposedViewModel extends ViewModel {
       final payload = _buildSparsePayload(_draftRecord!, _selectedRecord);
 
       final result = await _queryService.executeQuery(saveOperationId, payload);
-      if (result.data.length != 1) {
+      if (!result.isSuccess || result.data.length != 1) {
         throw const FormatException('A record save must return one main row.');
       }
 
       // Convert saved positional row to map for view model
       final saved = <String, dynamic>{
-        for (var i = 1; i < result.meta.length && i - 1 < result.data[0].length; i++)
-          result.meta[i].c: result.data[0][i - 1]
+        for (
+          var i = 1;
+          i < result.meta.length && i - 1 < result.data[0].length;
+          i++
+        )
+          result.meta[i].c: result.data[0][i - 1],
       };
+
+      cacheContext?.markQueryWritten(saveOperationId);
+      if (_disposed) return saved;
 
       // Update the selected record
       _selectedRecord = saved;
@@ -247,25 +296,20 @@ class ComposedViewModel extends ViewModel {
 
       // Update the cached collection if present
       final collection = _model;
-      if (collection != null && id != null) {
+      if (cacheContext == null && collection != null && id != null) {
         // Find the ID column index from metadata
         final idColumnIndex = collection.columnIndexByCode('i');
         if (idColumnIndex >= 0) {
           // Find the row with matching ID
           final rows = collection.data;
-          final index = rows.indexWhere(
-            (row) => row[idColumnIndex] == id,
-          );
+          final index = rows.indexWhere((row) => row[idColumnIndex] == id);
 
           if (index >= 0) {
             // Replace the row with the saved one
             final updatedRows = List<List<dynamic>>.from(rows);
             updatedRows[index] = result.data.single;
 
-            _model = DataModel(
-              data: updatedRows,
-              meta: collection.meta,
-            );
+            _model = DataModel(data: updatedRows, meta: collection.meta);
           }
         }
       }
@@ -278,7 +322,7 @@ class ComposedViewModel extends ViewModel {
       return saved;
     } catch (e) {
       _isWriting = false;
-      setError('Save failed: $e');
+      if (!_disposed) setError('Save failed: $e');
       // Preserve draft on failure so user can retry
       rethrow;
     }
