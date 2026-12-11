@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:jcore/data.dart';
 import 'package:jcore/jcore.dart' as jcore;
@@ -1581,6 +1582,49 @@ void _testDbContextModels() {
 
 void _testRecordX() {
   group('RecordX basic operations', () {
+    test('reverted values clear field edits without losing explicit nulls', () {
+      final record = _recordDraft(
+        cachedModel: _testResult([
+          {
+            'name': 'Original',
+            'notes': null,
+            'details': {
+              'items': [1, 2],
+            },
+          },
+        ]),
+      );
+      record.setField('name', 'Original');
+      record.setField('notes', null);
+      record.setField('details', {
+        'items': [1, 2],
+      });
+      expect(record.isDirty, isFalse);
+      record.setField('name', 'Changed');
+      record.setField('new_field', null);
+      record.setField('name', 'Original');
+      expect(record.toJson(), {'i': 1, 'new_field': null});
+      expect(record.isDirty, isTrue);
+    });
+
+    test(
+      'reverting a section clears its change while retaining field edits',
+      () {
+        final record = _invoiceDraft();
+        record.setField('note', 'Keep');
+        record.setSectionRow('invoiceDetails', 0, {
+          'line_id': 1,
+          'product_name': 'Changed',
+        });
+        record.setSectionRow('invoiceDetails', 0, {
+          'line_id': 1,
+          'product_name': 'Widget Pro',
+        });
+        expect(record.toJson(), {'i': 1, 'note': 'Keep'});
+        record.reset();
+        expect(record.isDirty, isFalse);
+      },
+    );
     test('creates editable record with model ID and record ID', () {
       final record = _recordDraft();
 
@@ -1656,6 +1700,13 @@ void _testRecordX() {
   });
 
   group('RecordX section operations', () {
+    test('an explicitly empty unprojected section remains a change', () {
+      final record = _recordDraft();
+      record.setSectionRows('items', []);
+      expect(record.isDirty, isTrue);
+      expect(record.toJson(), {'i': 1, 'items': []});
+    });
+
     test('tracks section row edits', () {
       final record = _invoiceDraft();
 
@@ -2284,6 +2335,107 @@ void _testJuxValidation() {
   });
 
   group('ComposedViewModel state management', () {
+    test('compares binary values by content and preserves their type', () {
+      final vm = _juxViewModel(_JuxQueryService())
+        ..selectRecord({'i': 1, 'data': Uint8List.fromList([1, 2])})
+        ..startEdit();
+      vm.updateDraft('data', Uint8List.fromList([1, 2]));
+      expect(vm.hasUnsavedChanges, isFalse);
+      vm.updateDraft('data', <int>[1, 2]);
+      expect(vm.hasUnsavedChanges, isTrue);
+    });
+    test(
+      'change lock follows exact values, field presence, and nested edits',
+      () async {
+        Map<String, dynamic>? sent;
+        final original = <String, dynamic>{
+          'i': 1,
+          'v': 7,
+          'name': 'Original',
+          'nullable': null,
+          'details': {
+            'tags': ['one', 'two'],
+          },
+          'amount': Numeric.parse('1.00'),
+        };
+        final vm =
+            _juxViewModel(
+                _JuxQueryService(
+                  onSave: (params) {
+                    sent = Map.of(params);
+                    return _testResult([
+                      {'i': 1, 'name': 'Saved'},
+                    ]);
+                  },
+                ),
+              )
+              ..selectRecord(original)
+              ..startEdit();
+        expect(vm.hasUnsavedChanges, isFalse);
+      final selectedDetails = vm.selectedRecord!['details'] as Map;
+      expect(() => (selectedDetails['tags'] as List).add('mutated'), throwsUnsupportedError);
+        final draftDetails = vm.draftRecord!['details'] as Map;
+        expect(() => (draftDetails['tags'] as List).add('mutated'), throwsUnsupportedError);
+        expect(() => vm.updateDraft('i', 2), throwsArgumentError);
+        expect(() => vm.updateDraft('v', 8), throwsArgumentError);
+        vm.updateDraft('name', 'Original');
+        vm.updateDraft('details', {
+          'tags': ['one', 'two'],
+        });
+        expect(vm.hasUnsavedChanges, isFalse);
+        vm.updateDraft('name', 'Changed');
+        expect(vm.hasUnsavedChanges, isTrue);
+        vm.updateDraft('name', 'Original');
+        expect(vm.hasUnsavedChanges, isFalse);
+        vm.updateDraft('missing', null);
+        expect(vm.hasUnsavedChanges, isTrue);
+        vm.updateDraft('details', {
+          'tags': ['one', 'three'],
+        });
+        vm.updateDraft('amount', Numeric.parse('1.000'));
+        await vm.saveDraft(2001);
+        expect(sent, {
+          'i': 1,
+          'v': 7,
+          'missing': null,
+          'details': {
+            'tags': ['one', 'three'],
+          },
+          'amount': Numeric.parse('1.000'),
+        });
+        expect((sent!['amount'] as Numeric).toString(), '1.000');
+        expect(original['details'], {
+          'tags': ['one', 'two'],
+        });
+        expect(vm.hasUnsavedChanges, isFalse);
+      },
+    );
+
+    test(
+      'new record defaults are clean and included in create payload',
+      () async {
+        Map<String, dynamic>? sent;
+        final vm =
+            _juxViewModel(
+                _JuxQueryService(
+                  onSave: (params) {
+                    sent = Map.of(params);
+                    return _testResult([
+                      {'i': 9, 'name': 'New'},
+                    ]);
+                  },
+                ),
+              )
+              ..selectRecord({'i': 0, 'name': '', 'a': 1})
+              ..startEdit();
+        expect(vm.hasUnsavedChanges, isFalse);
+        vm.updateDraft('name', 'New');
+        expect(vm.hasUnsavedChanges, isTrue);
+        await vm.saveDraft(2001);
+        expect(sent, {'i': 0, 'name': 'New', 'a': 1});
+      },
+    );
+
     test('saveDraft guards against duplicate calls', () async {
       var saveCount = 0;
       final saveResult = Completer<DataModel>();
@@ -2371,6 +2523,7 @@ void _testJuxValidation() {
       expect(vm.clearSelection, throwsStateError);
       expect(vm.startEdit, throwsStateError);
       expect(vm.cancelEdit, throwsStateError);
+      expect(() => vm.updateDraft('name', 'Race'), throwsStateError);
 
       saveResult.complete(_testResult([_juxSavedRecord]));
       await save;

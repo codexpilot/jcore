@@ -2,6 +2,7 @@
 library;
 
 import '../data/db_context.dart';
+import '../data/edited_values.dart';
 import '../model/data_model.dart';
 import '../data/query_service.dart';
 import 'view_model.dart';
@@ -141,14 +142,20 @@ class ComposedViewModel extends ViewModel {
   /// Currently selected record.
   Map<String, dynamic>? get selectedRecord => _selectedRecord;
 
-  /// Current draft (unsaved edits).
-  Map<String, dynamic>? get draftRecord => _draftRecord;
+  /// The current draft as a read-only snapshot.
+  ///
+  /// Apply changes with [updateDraft].
+  Map<String, dynamic>? get draftRecord => _draftRecord == null
+      ? null
+      : freezeEditedValue(_draftRecord!) as Map<String, dynamic>;
 
   /// Active panel key (for mobile).
   String? get activePanel => _activePanel;
 
   /// Whether there are unsaved changes.
-  bool get hasUnsavedChanges => _draftRecord != null;
+  bool get hasUnsavedChanges =>
+      _draftRecord != null &&
+      _changedFields(_draftRecord!, _selectedRecord).isNotEmpty;
 
   /// Whether a read operation is in progress.
   bool get isReading => _isReading;
@@ -210,7 +217,7 @@ class ComposedViewModel extends ViewModel {
     if (_isWriting) {
       throw StateError('Cannot change selection during save');
     }
-    _selectedRecord = Map.unmodifiable(record);
+    _selectedRecord = freezeEditedValue(record) as Map<String, dynamic>;
     _draftRecord = null;
     notifyListeners();
   }
@@ -233,16 +240,34 @@ class ComposedViewModel extends ViewModel {
     if (_isWriting) {
       throw StateError('Cannot start edit during save');
     }
-    _draftRecord = Map<String, dynamic>.from(_selectedRecord!);
+    _draftRecord = Map<String, dynamic>.from(
+      copyEditedValue(_selectedRecord!) as Map,
+    );
     notifyListeners();
   }
 
-  /// Update a field in the draft.
+  /// Updates a field in the draft.
+  ///
+  /// The record identity and version must remain equal to the selected record.
+  /// Throws a [StateError] if no draft is active or a save is in progress.
+  /// Throws an [ArgumentError] if the identity or version changes.
   void updateDraft(String fieldKey, dynamic value) {
     if (_draftRecord == null) {
       throw StateError('No draft active');
     }
-    _draftRecord![fieldKey] = value;
+    if (_isWriting) {
+      throw StateError('Cannot edit during save');
+    }
+    if ((fieldKey == 'i' || fieldKey == 'v') &&
+        (!(_selectedRecord?.containsKey(fieldKey) ?? false) ||
+            !editedValuesEqual(value, _selectedRecord![fieldKey]))) {
+      throw ArgumentError.value(
+        fieldKey,
+        'fieldKey',
+        'Record identity and version cannot be changed',
+      );
+    }
+    _draftRecord![fieldKey] = copyEditedValue(value);
     notifyListeners();
   }
 
@@ -291,7 +316,7 @@ class ComposedViewModel extends ViewModel {
       if (_disposed) return saved;
 
       // Update the selected record
-      _selectedRecord = saved;
+      _selectedRecord = freezeEditedValue(saved) as Map<String, dynamic>;
       final id = saved['i'];
 
       // Update the cached collection if present
@@ -343,27 +368,29 @@ Map<String, dynamic> _buildSparsePayload(
   Map<String, dynamic> draft,
   Map<String, dynamic>? original,
 ) {
-  const neverSend = {'d', 'e', 'c'};
-  final payload = <String, dynamic>{};
-  final isUpdate = original != null && draft['i'] != null;
+  final isCreate =
+      draft['i'] == null || draft['i'] == 0 || draft['i'] == BigInt.zero;
+  final changes =
+      (isCreate ? _changedFields(draft, null) : _changedFields(draft, original))
+        ..remove('c');
+  return {
+    if (draft.containsKey('i')) 'i': draft['i'],
+    if (!isCreate && draft.containsKey('v')) 'v': draft['v'],
+    ...changes,
+  };
+}
 
-  if (isUpdate) {
-    // Updates: ID + changed editable fields only
-    payload['i'] = draft['i'];
-    for (final entry in draft.entries) {
-      final key = entry.key;
-      if (neverSend.contains(key) || key == 'i') continue;
-      if (entry.value != original[key]) {
-        payload[key] = entry.value;
-      }
-    }
-  } else {
-    // Creates: all fields except never-send
-    for (final entry in draft.entries) {
-      if (!neverSend.contains(entry.key)) {
-        payload[entry.key] = entry.value;
-      }
-    }
-  }
-  return payload;
+Map<String, dynamic> _changedFields(
+  Map<String, dynamic> draft,
+  Map<String, dynamic>? original,
+) {
+  const managed = {'i', 'd', 'e', 'v'};
+  return {
+    for (final entry in draft.entries)
+      if (!managed.contains(entry.key) &&
+          (original == null ||
+              !original.containsKey(entry.key) ||
+              !editedValuesEqual(entry.value, original[entry.key])))
+        entry.key: entry.value,
+  };
 }

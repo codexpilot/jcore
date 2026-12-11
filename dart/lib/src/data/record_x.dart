@@ -7,6 +7,7 @@
 library;
 
 import '../model/data_model.dart';
+import 'edited_values.dart';
 
 /// Editable record representation for MJUX.
 ///
@@ -75,9 +76,6 @@ class RecordX {
   /// Pending section edits
   final Map<String, _SectionEdit> _sectionEdits = {};
 
-  /// Track if this record has been modified
-  bool _isDirty = false;
-
   RecordX({
     required this.modelId,
     this.recordId,
@@ -88,11 +86,11 @@ class RecordX {
     Map<String, List<Set<String>>> sectionFieldsPresent = const {},
     Map<String, String> sectionIdentityCodes = const {},
   }) : _cachedSections = Map.unmodifiable(cachedSections),
-        _sectionFieldsPresent = Map.unmodifiable(sectionFieldsPresent),
-        _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
+       _sectionFieldsPresent = Map.unmodifiable(sectionFieldsPresent),
+       _sectionIdentityCodes = Map.unmodifiable(sectionIdentityCodes);
 
   /// Check if record has unsaved changes
-  bool get isDirty => _isDirty;
+  bool get isDirty => _fieldEdits.isNotEmpty || _sectionEdits.isNotEmpty;
 
   /// Get a field by its wire code.
   dynamic getField(String fieldCode) {
@@ -110,8 +108,17 @@ class RecordX {
   /// An explicit null clears a nullable field.
   void setField(String fieldCode, dynamic value) {
     _validateEditKey(fieldCode);
-    _fieldEdits[fieldCode] = value;
-    _isDirty = true;
+    final model = _cachedModel;
+    final hasOriginal =
+        model != null &&
+        model.data.isNotEmpty &&
+        model.columnIndexByCode(fieldCode) >= 0;
+    if (hasOriginal &&
+        editedValuesEqual(model.fieldByCode(fieldCode, 0), value)) {
+      _fieldEdits.remove(fieldCode);
+    } else {
+      _fieldEdits[fieldCode] = copyEditedValue(value);
+    }
   }
 
   /// Get section rows (returns edited rows if changed, otherwise cached rows)
@@ -121,6 +128,10 @@ class RecordX {
       return edit.getRows();
     }
 
+    return _cachedSectionRows(sectionKey);
+  }
+
+  List<Map<String, dynamic>> _cachedSectionRows(String sectionKey) {
     // Convert positional DataModel to List<Map<String, dynamic>> for editing
     final sectionModel = _cachedSections[sectionKey];
     if (sectionModel == null) return [];
@@ -134,7 +145,8 @@ class RecordX {
         final field = sectionModel.meta[colIndex];
 
         // Include field if: no tracking (backward compatible) OR it was present in original
-        final shouldInclude = fieldsPresent == null ||
+        final shouldInclude =
+            fieldsPresent == null ||
             (rowIndex < fieldsPresent.length &&
                 fieldsPresent[rowIndex].contains(field.c));
 
@@ -150,11 +162,11 @@ class RecordX {
   /// Set entire section rows (replaces all rows)
   void setSectionRows(String sectionKey, List<Map<String, dynamic>> rows) {
     _validateEditKey(sectionKey);
-    _sectionEdits[sectionKey] = _SectionEdit(
+    final edit = _SectionEdit(
       rows,
       identityCode: _sectionIdentityCodes[sectionKey],
     );
-    _isDirty = true;
+    _storeSectionEdit(sectionKey, edit);
   }
 
   /// Update a specific section row by stable ID
@@ -202,8 +214,17 @@ class RecordX {
                 fieldsPresent: _sectionFieldsPresent[key],
               ));
     if (apply(edit)) {
+      _storeSectionEdit(key, edit);
+    }
+  }
+
+  void _storeSectionEdit(String key, _SectionEdit edit) {
+    if (_cachedSections.containsKey(key) &&
+        edit.getRemovedIds().isEmpty &&
+        editedValuesEqual(edit.getRows(), _cachedSectionRows(key))) {
+      _sectionEdits.remove(key);
+    } else {
       _sectionEdits[key] = edit;
-      _isDirty = true;
     }
   }
 
@@ -253,7 +274,6 @@ class RecordX {
   void reset() {
     _fieldEdits.clear();
     _sectionEdits.clear();
-    _isDirty = false;
   }
 }
 
@@ -262,7 +282,7 @@ class _SectionRow {
   _SectionRow(this.codes, this.values);
 
   factory _SectionRow.fromMap(Map<String, dynamic> row) =>
-      _SectionRow(row.keys.toList(), row.values.toList());
+      _SectionRow(row.keys.toList(), row.values.map(copyEditedValue).toList());
 
   final List<String> codes;
   final List<dynamic> values;
