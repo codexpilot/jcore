@@ -14,7 +14,7 @@ import 'view_model.dart';
 /// - **MetaX**: Model schema (ModelX, ColumnX)
 /// - **Data**: Data operations (QueryX bindings)
 ///
-/// ## Differences from JuxFormViewModel
+/// ## Differences from FormViewModel
 ///
 /// - **Read-only**: No editing, validation, or saving
 /// - **Simpler state**: Just loaded record, no draft/dirty tracking
@@ -24,7 +24,7 @@ import 'view_model.dart';
 ///
 /// ```dart
 /// // Works for customer, sales_order, or ANY model
-/// final viewModel = JuxInspectionViewModel(
+/// final viewModel = InspectionViewModel(
 ///   queryService: queryService,
 ///   jux: await juxRegistry.getView('customer_inspection'),
 ///   model: await metaRegistry.getModel('customer'),
@@ -39,7 +39,7 @@ import 'view_model.dart';
 /// final email = viewModel.getDisplayValue('email');
 /// final createdDate = viewModel.getDisplayValue('created_date');
 /// ```
-class JuxInspectionViewModel extends ViewModel {
+class InspectionViewModel extends IViewModel {
   // Dependencies
   final Map<String, dynamic> _jux; // JUX view definition
   final Map<String, Map<String, dynamic>> _columnMap; // MetaX columns
@@ -67,7 +67,7 @@ class JuxInspectionViewModel extends ViewModel {
   /// - [jux]: JUX view definition containing query get binding
   /// - [model]: MetaX model schema
   /// - [columns]: List of MetaX column definitions for display formatting
-  JuxInspectionViewModel({
+  InspectionViewModel({
     required this._jux,
     required List<Map<String, dynamic>> columns,
   }) : _columnMap = {for (var col in columns) col['c'] as String: col};

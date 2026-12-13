@@ -6,9 +6,9 @@ library;
 
 import 'catalog.dart';
 
-/// Base class for all UI definitions.
-abstract class UIDef {
-  const UIDef({
+/// Base interface for all UI definitions.
+abstract class IUxDef {
+  const IUxDef({
     required this.key,
     required this.schemaVersion,
     required this.uix,
@@ -26,11 +26,11 @@ abstract class UIDef {
   /// Validate this definition.
   ///
   /// If [registry] is provided, validates cross-references to other definitions.
-  List<String> validate([Map<String, UIDef>? registry]);
+  List<String> validate([Map<String, IUxDef>? registry]);
 }
 
 /// Workspace definition with navigation and initial destination.
-final class WorkspaceDef extends UIDef {
+final class WorkspaceDef extends IUxDef {
   const WorkspaceDef({
     required super.key,
     required super.schemaVersion,
@@ -52,7 +52,7 @@ final class WorkspaceDef extends UIDef {
   final List<String>? primaryDestinations;
 
   @override
-  List<String> validate([Map<String, UIDef>? registry]) {
+  List<String> validate([Map<String, IUxDef>? registry]) {
     final errors = <String>[];
     if (uix.placement != 'workspace') {
       errors.add('$key: UIX ${uix.code} is not a workspace type');
@@ -156,7 +156,7 @@ final class DestinationDef {
 }
 
 /// Surface definition (full view) with optional panel composition.
-final class SurfaceDef extends UIDef {
+final class SurfaceDef extends IUxDef {
   const SurfaceDef({
     required super.key,
     required super.schemaVersion,
@@ -173,7 +173,7 @@ final class SurfaceDef extends UIDef {
   final PanelComposition? panels;
 
   @override
-  List<String> validate([Map<String, UIDef>? registry]) {
+  List<String> validate([Map<String, IUxDef>? registry]) {
     final errors = <String>[];
     if (uix.placement != 'surface') {
       errors.add('$key: UIX ${uix.code} is not a surface type');
@@ -313,7 +313,7 @@ final class MobilePanels {
 }
 
 /// Panel definition (partial view) with field bindings and commands.
-final class PanelDef extends UIDef {
+final class PanelDef extends IUxDef {
   const PanelDef({
     required super.key,
     required super.schemaVersion,
@@ -334,7 +334,7 @@ final class PanelDef extends UIDef {
   final List<RelatedSourceDef> auxiliarySources;
 
   @override
-  List<String> validate([Map<String, UIDef>? registry]) {
+  List<String> validate([Map<String, IUxDef>? registry]) {
     final errors = <String>[];
     if (uix.placement != 'panel') {
       errors.add('$key: UIX ${uix.code} is not a panel type');
@@ -520,7 +520,7 @@ final class RelatedSourceDef {
 typedef PartialViewDef = PanelDef;
 
 /// Control definition for individual field-level UI controls.
-final class ControlDef extends UIDef {
+final class ControlDef extends IUxDef {
   const ControlDef({
     required super.key,
     required super.schemaVersion,
@@ -535,7 +535,7 @@ final class ControlDef extends UIDef {
   final Map<String, dynamic>? properties;
 
   @override
-  List<String> validate([Map<String, UIDef>? registry]) {
+  List<String> validate([Map<String, IUxDef>? registry]) {
     final errors = <String>[];
     if (uix.placement != 'control') {
       errors.add('$key: UIX ${uix.code} is not a control type');

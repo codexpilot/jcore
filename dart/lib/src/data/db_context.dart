@@ -33,7 +33,7 @@ class DbContext {
   final QueryRegistry queries = QueryRegistry();
   final ParamRegistry params = ParamRegistry();
 
-  QueryService? _queryService;
+  IQueryService? _queryService;
   final _modelCache = <int, _ModelCacheEntry>{};
   final _legacyBindings = <(int, String), ModelCacheSubscription>{};
   Map<int, ModelQueryBinding> _modelQueries = {};
@@ -43,7 +43,7 @@ class DbContext {
   Object _scope = Object();
 
   /// Replace the service and invalidate work from the previous service.
-  void setQueryService(QueryService service) {
+  void setQueryService(IQueryService service) {
     if (identical(_queryService, service)) return;
     _queryService = service;
     _inflightRequests.clear();

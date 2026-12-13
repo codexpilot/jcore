@@ -25,7 +25,7 @@ import 'view_model.dart';
 ///
 /// ```dart
 /// // Works for customer, sales_order, or ANY model
-/// final viewModel = JuxCollectionViewModel(
+/// final viewModel = CollectionViewModel(
 ///   queryService: queryService,
 ///   jux: await juxRegistry.getView('customer_list'),
 ///   model: await metaRegistry.getModel('customer'),
@@ -44,7 +44,7 @@ import 'view_model.dart';
 /// // Select item
 /// viewModel.selectItem(customers[0]);
 /// ```
-class JuxCollectionViewModel extends ViewModel {
+class CollectionViewModel extends IViewModel {
   // Dependencies
   final Map<String, dynamic> _jux; // JUX view definition
   final Map<String, Map<String, dynamic>> _columnMap; // MetaX columns
@@ -89,7 +89,7 @@ class JuxCollectionViewModel extends ViewModel {
   /// - [model]: MetaX model schema
   /// - [columns]: List of MetaX column definitions for display formatting
   /// - [pageSize]: Number of items per page (default 20)
-  JuxCollectionViewModel({
+  CollectionViewModel({
     required this._jux,
     required List<Map<String, dynamic>> columns,
   }) : _columnMap = {for (var col in columns) col['c'] as String: col};

@@ -39,7 +39,7 @@ The Dart `jcore` package lives at [`dart`](dart). Its public package name and
 import remain `jcore` and `package:jcore/jcore.dart`.
 
 **Implemented:**
-- **data** - Data types, exact numeric values, JSONC, and QueryService interface
+- **data** - Data types, exact numeric values, JSONC, and IQueryService interface
 - **models** - MetaX models (Go and Dart implementations)
 - **jux** - UI/UX framework with reactive ViewModels (Dart)
 - **metax** - MetaX session, schema sync, and native client support (Dart)
@@ -110,12 +110,12 @@ These definitions are the **source of truth** for all AIX implementations.
 
 ```
 JUX (Presentation) → Data → Backend
-   ViewModels         QueryService    HTTP/DB
+   ViewModels         IQueryService    HTTP/DB
 ```
 
 ### Core Components
 
-**1. QueryService (data)**
+**1. IQueryService (data)**
 - Abstract interface for data operations
 - Applications implement for their specific backends
 - Query-based pattern: operations identified by integer IDs
@@ -124,22 +124,22 @@ JUX (Presentation) → Data → Backend
 
 Three reactive ViewModels that work with ANY model defined through MetaX:
 
-- **ViewModel** (Base) - Reactive state management
+- **IViewModel** (Base) - Reactive state management
   - Loading and error states
-  - ChangeNotifier for automatic UI updates
+  - IChangeNotifier for automatic UI updates
   - Pure Dart (testable without Flutter)
 
-- **JuxFormViewModel** - Edit views
+- **FormViewModel** - Edit views
   - Validation and dirty tracking
   - Metadata-driven type coercion
   - Save/discard operations
 
-- **JuxCollectionViewModel** - List views
+- **CollectionViewModel** - List views
   - Pagination and search
   - Filtering and selection
   - Display value formatting
 
-- **JuxInspectionViewModel** - Read-only detail views
+- **InspectionViewModel** - Read-only detail views
   - Single record display
   - Lightweight (no editing logic)
 
@@ -150,7 +150,7 @@ Three reactive ViewModels that work with ANY model defined through MetaX:
 - ✅ No recompilation when users create new models
 - ✅ Type safety through metadata validation
 - ✅ Fully testable (ViewModels are pure Dart)
-- ✅ Reactive updates via ChangeNotifier
+- ✅ Reactive updates via IChangeNotifier
 
 ### Usage Example
 
@@ -158,8 +158,8 @@ Three reactive ViewModels that work with ANY model defined through MetaX:
 import 'package:jcore/data.dart';
 import 'package:jcore/jux.dart';
 
-// 1. Implement QueryService for your backend
-class MyQueryService implements QueryService {
+// 1. Implement IQueryService for your backend
+class MyQueryService implements IQueryService {
   @override
   Future<dynamic> executeQuery(int queryId, Map<String, dynamic> params) {
     // Route to your backend services
@@ -170,7 +170,7 @@ class MyQueryService implements QueryService {
 }
 
 // 2. Create ViewModel
-final formVM = JuxFormViewModel(
+final formVM = FormViewModel(
   queryService: MyQueryService(),
   jux: viewDefinition,        // JUX view metadata
   model: modelMetadata,        // MetaX ModelX

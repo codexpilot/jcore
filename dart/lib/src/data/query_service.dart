@@ -1,7 +1,7 @@
 import '../model/data_model.dart';
 
 /// Executes data operations for JCore applications.
-abstract interface class QueryService {
+abstract interface class IQueryService {
   /// Returns the result for a normal query as a single DataModel.
   Future<DataModel> executeQuery(int queryId, Map<String, dynamic> params);
 

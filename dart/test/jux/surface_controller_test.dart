@@ -439,7 +439,7 @@ DataModel _records(
   ],
 );
 
-class _Queries implements QueryService {
+class _Queries implements IQueryService {
   int reads = 0;
   final writes = <Map<String, dynamic>>[];
   bool failRead = false;

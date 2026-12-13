@@ -7,15 +7,15 @@
 ///
 /// - **UIG**: UI Groups (workspace, navigation, surface, panel, control)
 /// - **UIX**: UI Types with stable IDs and codes within group ranges
-/// - **UIDef**: Versioned JSON definitions referencing UIX types
+/// - **IUxDef**: Versioned JSON definitions referencing UIX types
 ///
 /// ## ViewModels
 ///
-/// - **ViewModel**: Base class with reactive state (loading, error)
+/// - **IViewModel**: Base interface with reactive state (loading, error)
 /// - **WorkspaceViewModel**: Workspace-level navigation and state
-/// - **JuxFormViewModel**: Edit views with validation and dirty tracking
-/// - **JuxCollectionViewModel**: List views with pagination and search
-/// - **JuxInspectionViewModel**: Read-only detail views
+/// - **FormViewModel**: Edit views with validation and dirty tracking
+/// - **CollectionViewModel**: List views with pagination and search
+/// - **InspectionViewModel**: Read-only detail views
 ///
 /// ## Usage
 ///

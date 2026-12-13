@@ -8,8 +8,8 @@
 /// ## Architecture
 ///
 /// ```
-/// Model (Data/MetaX)  →  ViewModel (JUX)  →  View (Flutter)
-///       ↓                      ↓                   ↓
+/// Model (Data/MetaX)  →  IViewModel (JUX)  →  View (Flutter)
+///       ↓                      ↓                    ↓
 /// Business metadata      Presentation logic    Reactive UI
 /// ```
 ///
@@ -25,7 +25,7 @@
 /// ## Usage
 ///
 /// ```dart
-/// class CustomerListViewModel extends ViewModel {
+/// class CustomerListViewModel extends IViewModel {
 ///   List<Customer> _customers = [];
 ///   List<Customer> get customers => List.unmodifiable(_customers);
 ///
@@ -53,11 +53,11 @@
 ///
 /// ## Reactive Updates
 ///
-/// ViewModels extend [ChangeNotifier], so views automatically rebuild when:
+/// ViewModels extend [IChangeNotifier], so views automatically rebuild when:
 /// - [setLoading] is called
 /// - [setError] is called
 /// - [notifyListeners] is called by subclasses
-abstract class ChangeNotifier {
+abstract class IChangeNotifier {
   final List<void Function()> _listeners = [];
 
   void addListener(void Function() listener) => _listeners.add(listener);
@@ -75,7 +75,7 @@ abstract class ChangeNotifier {
   }
 }
 
-abstract class ViewModel extends ChangeNotifier {
+abstract class IViewModel extends IChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 

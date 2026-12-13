@@ -28,7 +28,7 @@ import 'view_model.dart';
 ///
 /// ```dart
 /// // Works for customer, sales_order, or ANY model
-/// final viewModel = JuxFormViewModel(
+/// final viewModel = FormViewModel(
 ///   queryService: queryService,
 ///   jux: await juxRegistry.getView('customer_form'),
 ///   model: await metaRegistry.getModel('customer'),
@@ -56,7 +56,7 @@ import 'view_model.dart';
 /// - [fieldErrors]: Map of field codes to error messages
 /// - [isLoading]: True during async operations
 /// - [errorMessage]: General error message
-class JuxFormViewModel extends ViewModel {
+class FormViewModel extends IViewModel {
   // Dependencies
   final Map<String, dynamic> _jux; // JUX view definition
   final Map<String, Map<String, dynamic>> _columnMap; // MetaX columns
@@ -92,7 +92,7 @@ class JuxFormViewModel extends ViewModel {
   /// - [jux]: JUX view definition containing field definitions and query bindings
   /// - [model]: MetaX model schema
   /// - [columns]: List of MetaX column definitions
-  JuxFormViewModel({
+  FormViewModel({
     required this._jux,
     required List<Map<String, dynamic>> columns,
   }) : _columnMap = {for (var col in columns) col['c'] as String: col};

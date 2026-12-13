@@ -111,7 +111,7 @@ final class MetaXAppController {
     final scope =
         _scopes[channel] ??
         _Scope(
-          MetaXSessionQueryService(
+          SessionQueryService(
             client: client,
             models: catalog.models.values,
             domainIds: _data!._domainIds[channel] ?? const {},

@@ -15,7 +15,7 @@ import 'uidef.dart';
 /// - Navigation between destinations
 /// - Unsaved change guards
 /// - Workspace-level operations
-class WorkspaceViewModel extends ViewModel {
+class WorkspaceViewModel extends IViewModel {
   WorkspaceViewModel({required this._workspace})
     : _activeDestination = _workspace.initialDestination;
 
@@ -76,10 +76,10 @@ class WorkspaceViewModel extends ViewModel {
 /// - Panel visibility and transitions
 /// - Selection state
 /// - Draft state with validation
-class ComposedViewModel extends ViewModel {
+class ComposedViewModel extends IViewModel {
   ComposedViewModel({required this._queryService, required this._fullView});
 
-  final QueryService _queryService;
+  final IQueryService _queryService;
   final FullViewDef _fullView;
 
   DataModel? _model;

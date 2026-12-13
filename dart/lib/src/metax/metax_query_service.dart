@@ -4,21 +4,21 @@ import 'metax_gateway.dart';
 import 'metax_models.dart';
 
 /// Routes the active session's QueryX operations to the corresponding model.
-class MetaXSessionQueryService implements jdata.QueryService {
-  MetaXSessionQueryService({
+class SessionQueryService implements jdata.IQueryService {
+  SessionQueryService({
     required MetaXGateway client,
     required Iterable<MetaXModel> models,
     Set<int>? domainIds,
   }) : _domainIds = domainIds == null ? null : Set.unmodifiable(domainIds) {
     // Auxiliary relationship sources grant only their validated read.
     for (final model in client.relatedModels) {
-      _services[model.readQueryId] = MetaXQueryService(
+      _services[model.readQueryId] = QueryService(
         client: client,
         model: model,
       );
     }
     for (final model in models) {
-      final service = MetaXQueryService(client: client, model: model);
+      final service = QueryService(client: client, model: model);
       for (final queryId in {
         model.readQueryId,
         model.writeQueryId,
@@ -57,7 +57,7 @@ class MetaXSessionQueryService implements jdata.QueryService {
     );
   }
 
-  final _services = <int, MetaXQueryService>{};
+  final _services = <int, QueryService>{};
 
   /// Create a fresh cache and query registry for one authorized scope.
   jdata.DbContext createDbContext() =>
@@ -73,7 +73,7 @@ class MetaXSessionQueryService implements jdata.QueryService {
           ),
       ]);
 
-  MetaXQueryService _serviceFor(int queryId) =>
+  QueryService _serviceFor(int queryId) =>
       _services[queryId] ??
       (throw MetaXApiException(
         'Query $queryId is unavailable in this session.',
@@ -114,8 +114,8 @@ class MetaXSessionQueryService implements jdata.QueryService {
 }
 
 /// Connects the active Surface's queries to its validated MetaX data schema.
-class MetaXQueryService implements jdata.QueryService {
-  const MetaXQueryService({
+class QueryService implements jdata.IQueryService {
+  const QueryService({
     required this.client,
     required this.model,
     this.editedCode,

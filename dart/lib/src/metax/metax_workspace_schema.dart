@@ -19,7 +19,7 @@ class MetaXWorkspaceSchema {
     final panels = (json['panels'] as List).cast<Map<String, dynamic>>().map(
       jux.PanelDef.fromJson,
     );
-    final registry = <String, jux.UIDef>{};
+    final registry = <String, jux.IUxDef>{};
     for (final definition in [workspace, ...surfaces, ...panels]) {
       if (registry.containsKey(definition.key)) {
         throw FormatException('Duplicate UX definition ${definition.key}.');
