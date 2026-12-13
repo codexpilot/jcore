@@ -65,3 +65,12 @@ export 'src/jux/workspace_view_model.dart';
 export 'src/jux/jux_form_view_model.dart';
 export 'src/jux/jux_collection_view_model.dart';
 export 'src/jux/jux_inspection_view_model.dart';
+
+// StateRouter for framework-neutral state management
+export 'src/jux/state_router.dart';
+
+// Visit tokens for edit session isolation
+export 'src/jux/visit_token.dart';
+
+// Surface controller for state management
+export 'src/jux/surface_controller.dart';
