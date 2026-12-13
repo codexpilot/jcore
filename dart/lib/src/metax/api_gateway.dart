@@ -36,10 +36,10 @@ class ApiGateway {
   final MetaXTransport _transport;
   _MetaXSession? _session;
   int? get userId => _session?.userId;
-  Iterable<MetaXModel> get relatedModels =>
+  Iterable<ApiModel> get relatedModels =>
       _session?.relatedSources.values.map((b) => b.relationship) ?? const [];
 
-  Future<List<MetaXModel>> signIn(String username, String password) async {
+  Future<List<ApiModel>> signIn(String username, String password) async {
     await authenticate(username, password);
     final session = _requireSession();
     try {
@@ -74,8 +74,8 @@ class ApiGateway {
 
   Future<
     ({
-      MetaXModel model,
-      Map<String, MetaXModel> models,
+      ApiModel model,
+      Map<String, ApiModel> models,
       WorkspaceSchema ux,
     })
   >
@@ -93,7 +93,7 @@ class ApiGateway {
       _loadCatalogs(session),
       _request('GET', '/api/mjux', headers: session.authHeaders),
     ]);
-    final models = sources[0] as List<MetaXModel>;
+    final models = sources[0] as List<ApiModel>;
     final payload = _singleRow(sources[1] as MetaXResponse, 'UX schema');
     final WorkspaceSchema ux;
     try {
@@ -101,7 +101,7 @@ class ApiGateway {
     } on TypeError {
       throw const ApiException('AIXHub returned an invalid UX schema.');
     }
-    final workspaceModels = <String, MetaXModel>{};
+    final workspaceModels = <String, ApiModel>{};
     final relatedSources = <jux.RelatedSourceDef, _RelatedSourceBinding>{};
     for (final surface in ux.surfaces.values) {
       final code = ux.modelCodeForSurface(surface);
@@ -219,12 +219,12 @@ class ApiGateway {
     _session = session;
     return (
       model: workspaceModels[ux.modelCode]!,
-      models: Map<String, MetaXModel>.unmodifiable(workspaceModels),
+      models: Map<String, ApiModel>.unmodifiable(workspaceModels),
       ux: ux,
     );
   }
 
-  Future<List<MetaXModel>> _loadCatalogs(_MetaXSession session) async {
+  Future<List<ApiModel>> _loadCatalogs(_MetaXSession session) async {
     final responses = await Future.wait([
       _request('GET', '/api/versions'),
       _request('POST', '/api/core/getmodelx', headers: session.authHeaders),
@@ -290,7 +290,7 @@ class ApiGateway {
     }
   }
 
-  Future<List<MetaXField>> fields(MetaXModel model) async {
+  Future<List<ApiField>> fields(ApiModel model) async {
     final session = _requireSession();
     final projection = await _fields(session, model.readQueryId);
     final byCode = {for (final field in projection) field.code: field};
@@ -307,13 +307,13 @@ class ApiGateway {
 
   /// Returns the result groups for the model's registered read query.
   Future<DataModel> list(
-    MetaXModel model, {
+    ApiModel model, {
     Map<String, dynamic> filters = const {},
   }) => _query(model.readQueryId, filters);
 
   /// Executes a registered composed read for this model.
   Future<List<DataModel>> composed(
-    MetaXModel model,
+    ApiModel model,
     int queryId,
     Map<String, dynamic> values,
   ) async {
@@ -393,7 +393,7 @@ class ApiGateway {
     }
   }
 
-  Future<Map<String, dynamic>?> read(MetaXModel model, Object id) async {
+  Future<Map<String, dynamic>?> read(ApiModel model, Object id) async {
     final result = await _query(model.readQueryId, {'i': id});
     if (result.data.length > 1) {
       throw ApiException(
@@ -406,7 +406,7 @@ class ApiGateway {
   }
 
   Future<Map<String, dynamic>> save(
-    MetaXModel model,
+    ApiModel model,
     Map<String, dynamic> values,
   ) async {
     final result = await saveResult(model, values);
@@ -415,7 +415,7 @@ class ApiGateway {
 
   /// Saves a record and returns all result groups.
   Future<DataModel> saveResult(
-    MetaXModel model,
+    ApiModel model,
     Map<String, dynamic> values,
   ) async {
     final result = await _query(model.writeQueryId, values);
@@ -608,7 +608,7 @@ class ApiGateway {
   static void _checkRelatedProjection(
     DataModel model,
     _MetaXSession session,
-    MetaXModel expected,
+    ApiModel expected,
     Set<String> requiredFields,
   ) {
     if (model.modelId != expected.id) {
@@ -677,7 +677,7 @@ class ApiGateway {
         session.activationAttempt == owner.activationAttempts;
   }
 
-  List<MetaXModel> _catalog(MetaXResponse models, MetaXResponse queries) {
+  List<ApiModel> _catalog(MetaXResponse models, MetaXResponse queries) {
     try {
       final reads = <int, Map<String, int>>{};
       final writes = <int, Map<String, int>>{};
@@ -706,7 +706,7 @@ class ApiGateway {
         )[query['c'] as String] = query['i'] as int;
       }
 
-      final enabled = <MetaXModel>[];
+      final enabled = <ApiModel>[];
       for (final model in _mainGroup(models, 'model catalog')) {
         if (model['a'] != 1) continue;
         final id = model['i'] as int;
@@ -715,7 +715,7 @@ class ApiGateway {
         final write = writes[id]?['set$code'];
         if (read == null || write == null) continue;
         enabled.add(
-          MetaXModel(
+          ApiModel(
             id: id,
             code: code,
             name: model['n'] as String,
@@ -757,7 +757,7 @@ class ApiGateway {
     }
   }
 
-  Future<List<MetaXField>> _fields(_MetaXSession session, int queryId) async {
+  Future<List<ApiField>> _fields(_MetaXSession session, int queryId) async {
     final cached = session.schemas[queryId];
     if (cached != null) return cached;
     final response = await _request(
@@ -780,7 +780,7 @@ class ApiGateway {
       final fields =
           (schema['fields'] as List)
               .cast<Map<String, dynamic>>()
-              .map(MetaXField.fromProjection)
+              .map(ApiField.fromProjection)
               .toList()
             ..sort((a, b) => a.position.compareTo(b.position));
       final codes = <String>{};
@@ -948,7 +948,7 @@ class _MetaXSession {
   _MetaXSession? activationOwner;
   int? activationAttempt;
   final versions = <String, String>{};
-  final schemas = <int, List<MetaXField>>{};
+  final schemas = <int, List<ApiField>>{};
   final schemaModels = <int, int>{};
   final composedSchemas = <int, List<int>>{};
   final catalogFields = <int, List<Map<String, dynamic>>>{};
@@ -961,6 +961,6 @@ class _MetaXSession {
 
 class _RelatedSourceBinding {
   const _RelatedSourceBinding(this.relationship, this.target);
-  final MetaXModel relationship;
-  final MetaXModel target;
+  final ApiModel relationship;
+  final ApiModel target;
 }

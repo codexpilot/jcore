@@ -7,7 +7,7 @@ import 'api_models.dart';
 class SessionQueryService implements jdata.IQueryService {
   SessionQueryService({
     required ApiGateway client,
-    required Iterable<MetaXModel> models,
+    required Iterable<ApiModel> models,
     this._allowsDomain,
   }) {
     // Auxiliary relationship sources grant only their validated read.
@@ -121,7 +121,7 @@ class QueryService implements jdata.IQueryService {
   });
 
   final ApiGateway client;
-  final MetaXModel model;
+  final ApiModel model;
   final String? Function()? editedCode;
 
   @override

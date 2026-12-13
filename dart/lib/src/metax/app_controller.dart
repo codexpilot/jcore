@@ -39,7 +39,7 @@ final class JuxAppController {
   final _windows = <String, JuxWindow>{};
   final _scopes = <int, _Scope>{};
   JuxSessionData? _data;
-  ({MetaXModel model, Map<String, MetaXModel> models, WorkspaceSchema ux})?
+  ({ApiModel model, Map<String, ApiModel> models, WorkspaceSchema ux})?
   _catalog;
   bool _disposed = false;
   int _generation = 0;

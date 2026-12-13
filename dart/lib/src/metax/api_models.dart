@@ -1,7 +1,7 @@
 import 'package:jcore/data.dart' show parseRegisteredDataTypeId;
 
-class MetaXModel {
-  const MetaXModel({
+class ApiModel {
+  const ApiModel({
     required this.id,
     required this.code,
     required this.name,
@@ -18,8 +18,8 @@ class MetaXModel {
   final Set<int> composedQueryIds;
 }
 
-class MetaXField {
-  const MetaXField({
+class ApiField {
+  const ApiField({
     required this.id,
     required this.code,
     required this.name,
@@ -32,9 +32,9 @@ class MetaXField {
     this.fieldTypeId,
   });
 
-  factory MetaXField.fromProjection(Map<String, dynamic> json) {
+  factory ApiField.fromProjection(Map<String, dynamic> json) {
     final typeName = (json['dataTypeName'] as String).toUpperCase();
-    return MetaXField(
+    return ApiField(
       id: json['id'] as int,
       code: json['code'] as String,
       name: json['name'] as String,
@@ -60,7 +60,7 @@ class MetaXField {
   final int? catalogTypeId;
   final int? fieldTypeId;
 
-  MetaXField asCatalogField(Map<String, dynamic> definition) => MetaXField(
+  ApiField asCatalogField(Map<String, dynamic> definition) => ApiField(
     id: definition['i'] as int,
     code: code,
     name: definition['n'] as String,
