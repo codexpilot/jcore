@@ -7,8 +7,11 @@ import 'metax_models.dart';
 import 'metax_workspace_schema.dart';
 
 /// The operations needed by MetaX controls and the account dialog.
-abstract interface class MetaXDataSource {
+abstract interface class MetaXDomainSource {
   Future<List<DomainXEntry>> getDomains();
+}
+
+abstract interface class MetaXDataSource implements MetaXDomainSource {
   Future<List<TypeXEntry>> getTypeXCatalog({required int group});
   Future<({List<String> labels, bool mayBeTruncated})> resolveRelatedLabels({
     required jux.RelatedSourceDef source,
@@ -50,6 +53,9 @@ class MetaXGateway implements MetaXDataSource {
   final Uri baseUri;
   final MetaXTransport _transport;
   _MetaXSession? _session;
+  int? get userId => _session?.userId;
+  Iterable<MetaXModel> get relatedModels =>
+      _session?.relatedSources.values.map((b) => b.relationship) ?? const [];
 
   Future<List<MetaXModel>> signIn(String username, String password) async {
     await authenticate(username, password);
@@ -78,7 +84,10 @@ class MetaXGateway implements MetaXDataSource {
       throw const MetaXApiException('AIXHub did not return a session.');
     }
 
-    _session = _MetaXSession(credential);
+    _session = _MetaXSession(
+      credential,
+      userId: int.tryParse('${login['userId']}'),
+    );
   }
 
   Future<
@@ -94,6 +103,7 @@ class MetaXGateway implements MetaXDataSource {
         _MetaXSession(
             activeSession.credential,
             authIdentity: activeSession.authIdentity,
+            userId: activeSession.userId,
           )
           ..activationOwner = activeSession
           ..activationAttempt = ++activeSession.activationAttempts;
@@ -480,6 +490,20 @@ class MetaXGateway implements MetaXDataSource {
     required jux.RelatedSourceDef source,
     required Map<String, dynamic> selectedRecord,
     required int channelId,
+  }) => readRelatedLabels(
+    source: source,
+    selectedRecord: selectedRecord,
+    channelId: channelId,
+    read: _query,
+    domains: getDomains,
+  );
+
+  Future<({List<String> labels, bool mayBeTruncated})> readRelatedLabels({
+    required jux.RelatedSourceDef source,
+    required Map<String, dynamic> selectedRecord,
+    required int channelId,
+    required Future<DataModel> Function(int, Map<String, dynamic>) read,
+    required Future<List<DomainXEntry>> Function() domains,
   }) async {
     final session = _requireSession();
     final binding = session.relatedSources[source];
@@ -506,9 +530,9 @@ class MetaXGateway implements MetaXDataSource {
         'The selected record has an invalid identity or domain.',
       );
     }
-    final domains = await getDomains();
+    final entries = await domains();
     checkSession();
-    if (!domains.any(
+    if (!entries.any(
       (item) =>
           item.id == domain.toInt() &&
           item.active == 1 &&
@@ -518,7 +542,7 @@ class MetaXGateway implements MetaXDataSource {
         'The selected record is outside the active channel.',
       );
     }
-    final relationships = await _query(binding.relationship.readQueryId, {
+    final relationships = await read(binding.relationship.readQueryId, {
       'dxi': domain.toInt(),
       'a': 1,
       'mpx': source.relationshipType,
@@ -555,7 +579,7 @@ class MetaXGateway implements MetaXDataSource {
           !_relatedActive(active)) {
         throw const MetaXApiException('The relationship result is invalid.');
       }
-      final result = await _query(binding.target.readQueryId, {
+      final result = await read(binding.target.readQueryId, {
         source.targetIdField: target,
         'dxi': domain.toInt(),
         'a': 1,
@@ -926,10 +950,11 @@ class MetaXGateway implements MetaXDataSource {
 }
 
 class _MetaXSession {
-  _MetaXSession(this.credential, {Object? authIdentity})
+  _MetaXSession(this.credential, {Object? authIdentity, this.userId})
     : authIdentity = authIdentity ?? Object();
 
   final String credential;
+  final int? userId;
   final Object authIdentity;
   int activationAttempts = 0;
   _MetaXSession? activationOwner;

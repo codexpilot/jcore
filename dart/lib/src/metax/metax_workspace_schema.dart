@@ -54,6 +54,28 @@ class MetaXWorkspaceSchema {
           surface.viewModelBinding != 'composed') {
         throw FormatException('Invalid surface for ${destination.id}.');
       }
+      final source = (registry[collectionKey]! as jux.PanelDef).dataSchemaRef;
+      final mobile = composition.mobile;
+      void validateTarget(String key, jux.UIX type) {
+        final panel = registry[key];
+        if (panel is! jux.PanelDef ||
+            panel.uix != type ||
+            panel.dataSchemaRef != source) {
+          throw FormatException(
+            'Invalid ${type.code} binding for ${destination.id}.$key.',
+          );
+        }
+      }
+
+      validateTarget(mobile.startingPanel, jux.UIX.collectionPanel);
+      for (final entry in mobile.transitions.entries) {
+        switch (entry.key) {
+          case 'select_row':
+            validateTarget(entry.value, jux.UIX.inspectionPanel);
+          case 'create' || 'edit':
+            validateTarget(entry.value, jux.UIX.formPanel);
+        }
+      }
       allPanelKeys.addAll({
         collectionKey,
         ?composition.desktop.center,

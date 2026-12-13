@@ -103,7 +103,11 @@ void main() {
 
       // All handles used the same slot
       final slots = handles.map((h) => h.slot).toSet();
-      expect(slots.length, equals(1), reason: 'All handles should reuse same slot');
+      expect(
+        slots.length,
+        equals(1),
+        reason: 'All handles should reuse same slot',
+      );
 
       // All handles have different generations
       final generations = handles.map((h) => h.generation).toSet();
@@ -117,7 +121,7 @@ void main() {
       expect(generations, equals({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
     });
 
-    test('generation counter exhaustion throws', () {
+    test('generation exhaustion preserves stale handle safety', () {
       final router = StateRouter();
 
       // Reuse slot 255 times (max generation)
@@ -126,12 +130,10 @@ void main() {
         router.release(handle);
       }
 
-      // 256th allocation should throw
-      expect(
-        () => router.register('exhausted.path', {}),
-        throwsStateError,
-        reason: 'Generation counter overflow should throw',
-      );
+      final next = router.register('exhausted.path', {});
+      expect(next.slot, 1);
+      expect(next.generation, 1);
+      expect(router.lookup('exhausted.path'), next);
     });
   });
 
@@ -141,8 +143,12 @@ void main() {
 
       // Register hierarchical paths
       final appHandle = router.register('app', {'level': 'app'});
-      final workspaceHandle = router.register('app.workspace', {'level': 'workspace'});
-      final surfaceHandle = router.register('app.workspace.surface', {'level': 'surface'});
+      final workspaceHandle = router.register('app.workspace', {
+        'level': 'workspace',
+      });
+      final surfaceHandle = router.register('app.workspace.surface', {
+        'level': 'surface',
+      });
 
       final appNotifications = <Map>[];
       final workspaceNotifications = <Map>[];
@@ -258,36 +264,42 @@ void main() {
       }
     });
 
-    test('observer removal during notification does not affect other observers', () {
-      final router = StateRouter();
-      final handle = router.register('removal', {});
+    test(
+      'observer removal during notification does not affect other observers',
+      () {
+        final router = StateRouter();
+        final handle = router.register('removal', {});
 
-      final received1 = <String>[];
-      final received2 = <String>[];
+        final received1 = <String>[];
+        final received2 = <String>[];
 
-      final (_, token1) = router.enroll<Map>(handle, (changes) {
-        received1.add('observer1');
-      });
+        final (_, token1) = router.enroll<Map>(handle, (changes) {
+          received1.add('observer1');
+        });
 
-      router.enroll<Map>(handle, (changes) {
-        received2.add('observer2');
-      });
+        router.enroll<Map>(handle, (changes) {
+          received2.add('observer2');
+        });
 
-      // First notification - both receive
-      router.notify(handle, {'event': 1});
+        // First notification - both receive
+        router.notify(handle, {'event': 1});
 
-      expect(received1, equals(['observer1']));
-      expect(received2, equals(['observer2']));
+        expect(received1, equals(['observer1']));
+        expect(received2, equals(['observer2']));
 
-      // Remove observer 1
-      router.unroll(handle, token1);
+        // Remove observer 1
+        router.unroll(handle, token1);
 
-      // Second notification - only observer 2 receives
-      router.notify(handle, {'event': 2});
+        // Second notification - only observer 2 receives
+        router.notify(handle, {'event': 2});
 
-      expect(received1, equals(['observer1'])); // No new notifications
-      expect(received2, equals(['observer2', 'observer2'])); // Still receiving
-    });
+        expect(received1, equals(['observer1'])); // No new notifications
+        expect(
+          received2,
+          equals(['observer2', 'observer2']),
+        ); // Still receiving
+      },
+    );
   });
 
   group('StateRouter Integration - Edge Cases', () {

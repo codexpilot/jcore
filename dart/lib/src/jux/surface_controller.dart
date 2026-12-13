@@ -231,6 +231,7 @@ class SurfaceController {
     _draftRevision++;
     _notifyChange({
       'draftRevision': _draftRevision,
+      'field.$fieldCode': value,
       'hasChanges': draft.isDirty,
     });
   }
@@ -345,6 +346,12 @@ class SurfaceController {
   }
 
   void _notifyChange(Map<String, dynamic> changes) {
-    if (_live) _router.notify(_handle, _path == null ? changes : this);
+    if (_live) {
+      _router.notify(
+        _handle,
+        _path == null ? changes : this,
+        fields: changes.keys.toSet(),
+      );
+    }
   }
 }

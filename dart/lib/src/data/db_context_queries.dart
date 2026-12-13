@@ -88,16 +88,35 @@ class _ReadRequest {
 }
 
 extension _DbContextQueries on DbContext {
+  // Session projections may register model bindings without a runtime
+  // QueryX/ParamX catalog. Their gateway accepts flat operation parameters.
+  Map<String, dynamic> _requestFor(
+    int id,
+    QueryX? query,
+    Map<String, dynamic> op,
+    dynamic data,
+  ) {
+    if (query != null) return _encodeQuery(query, op, data);
+    final binding = _modelQueries[id];
+    if (binding == null ||
+        binding.invalidatesModelIds.isNotEmpty ||
+        data is! List ||
+        data.isNotEmpty) {
+      throw ArgumentError('Unavailable model read: $id');
+    }
+    return Map.of(op);
+  }
+
   Future<DataModel> _executeQuery(
     int queryId,
     Map<String, dynamic> op,
     dynamic data,
     bool cache,
   ) async {
-    final query = _requireQuery(queryId);
-    final request = _encodeQuery(query, op, data);
+    final query = queries.byId(queryId);
+    final request = _requestFor(queryId, query, op, data);
     final binding = modelQuery(queryId);
-    if (query.isSet) {
+    if (query?.isSet == true) {
       final scope = _scope;
       final result = await _executeModel(queryId, request);
       _requireScope(scope);
@@ -132,10 +151,10 @@ extension _DbContextQueries on DbContext {
     dynamic data,
     bool cache,
   ) async {
-    final query = _requireQuery(queryId);
-    final request = _encodeQuery(query, op, data);
+    final query = queries.byId(queryId);
+    final request = _requestFor(queryId, query, op, data);
     final binding = modelQuery(queryId);
-    if (query.isSet) {
+    if (query?.isSet == true) {
       final scope = _scope;
       final result = await _executeComposedModel(queryId, request);
       _requireScope(scope);

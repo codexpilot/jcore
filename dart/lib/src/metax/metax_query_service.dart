@@ -8,7 +8,15 @@ class MetaXSessionQueryService implements jdata.QueryService {
   MetaXSessionQueryService({
     required MetaXGateway client,
     required Iterable<MetaXModel> models,
-  }) {
+    Set<int>? domainIds,
+  }) : _domainIds = domainIds == null ? null : Set.unmodifiable(domainIds) {
+    // Auxiliary relationship sources grant only their validated read.
+    for (final model in client.relatedModels) {
+      _services[model.readQueryId] = MetaXQueryService(
+        client: client,
+        model: model,
+      );
+    }
     for (final model in models) {
       final service = MetaXQueryService(client: client, model: model);
       for (final queryId in {
@@ -25,6 +33,28 @@ class MetaXSessionQueryService implements jdata.QueryService {
         _services[queryId] = service;
       }
     }
+  }
+
+  final Set<int>? _domainIds;
+
+  bool _inScope(Object? domain) {
+    final allowed = _domainIds;
+    return allowed == null || allowed.contains(int.tryParse('$domain'));
+  }
+
+  // AIXHub enforces account permissions. Limit the projected rows further to
+  // the active channel when the result includes a domain reference.
+  jdata.DataModel _project(jdata.DataModel model) {
+    final index = model.columnIndexByCode('dxi');
+    if (_domainIds == null || index < 0) return model;
+    final rows = model.data.where((row) => _inScope(row[index])).toList();
+    if (rows.length == model.data.length) return model;
+    return jdata.DataModel(
+      data: rows,
+      meta: model.meta,
+      resultMessage: model.resultMessage,
+      pagination: model.pagination,
+    );
   }
 
   final _services = <int, MetaXQueryService>{};
@@ -53,13 +83,29 @@ class MetaXSessionQueryService implements jdata.QueryService {
   Future<jdata.DataModel> executeQuery(
     int queryId,
     Map<String, dynamic> params,
-  ) => _serviceFor(queryId).executeQuery(queryId, params);
+  ) async {
+    final service = _serviceFor(queryId);
+    if (params.containsKey('dxi') && !_inScope(params['dxi'])) {
+      throw const MetaXApiException('Domain outside the selected channel.');
+    }
+    final result = await service.executeQuery(queryId, params);
+    return queryId == service.model.readQueryId ? _project(result) : result;
+  }
 
   @override
   Future<List<jdata.DataModel>> executeComposedQuery(
     int queryId,
     Map<String, dynamic> params,
-  ) => _serviceFor(queryId).executeComposedQuery(queryId, params);
+  ) async {
+    final result = await _serviceFor(queryId)
+        .executeComposedQuery(queryId, params);
+    final groups = result.map(_project).toList();
+    if (groups.isNotEmpty &&
+        groups.first.data.length != result.first.data.length) {
+      throw const MetaXApiException('Record outside the selected channel.');
+    }
+    return List.unmodifiable(groups);
+  }
 
   @override
   Future<({jdata.DataModel model, jdata.Pagination? pagination})>
@@ -85,7 +131,10 @@ class MetaXQueryService implements jdata.QueryService {
     Map<String, dynamic> params,
   ) async {
     if (queryId == model.readQueryId) {
-      return client.list(model, filters: {...params, 'active_only': true});
+      return client.list(
+        model,
+        filters: params.isEmpty ? const {'active_only': true} : params,
+      );
     }
     if (queryId == model.writeQueryId) {
       // RecordX has already built the flat sparse payload. The older

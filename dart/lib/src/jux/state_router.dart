@@ -87,7 +87,9 @@ class StateRouter {
     }
 
     // Allocate or reuse slot
-    final slot = _freeSlots.isNotEmpty ? _freeSlots.removeLast() : _states.length;
+    final slot = _freeSlots.isNotEmpty
+        ? _freeSlots.removeLast()
+        : _states.length;
 
     // Increment generation
     final generation = (_generations[slot] ?? 0) + 1;
@@ -98,11 +100,7 @@ class StateRouter {
 
     // Create entry
     final handle = StateHandle.encode(slot, generation);
-    final entry = StateEntry(
-      path: path,
-      owner: owner,
-      generation: generation,
-    );
+    final entry = StateEntry(path: path, owner: owner, generation: generation);
 
     // Store
     if (slot == _states.length) {
@@ -130,7 +128,8 @@ class StateRouter {
     _states[handle.slot] = null;
 
     // Recycle slot
-    _freeSlots.add(handle.slot);
+    entry.observers.clear();
+    if (entry.generation < 255) _freeSlots.add(handle.slot);
     // Note: generation counter stays incremented in _generations
   }
 
@@ -142,16 +141,17 @@ class StateRouter {
   /// Type parameter [T] is the state type expected by the observer.
   (T state, int token) enroll<T>(
     StateHandle handle,
-    void Function(T state) onChanged,
-  ) {
+    void Function(T state) onChanged, {
+    Set<String>? interests,
+  }) {
     final entry = _getEntryOrThrow(handle);
+    final state = entry.owner as T;
 
     final observer = StateObserver((changes) {
       onChanged(changes as T);
-    });
+    }, interests: interests == null ? null : Set.unmodifiable(interests));
 
     final token = entry.addObserver(observer);
-    final state = entry.owner as T;
 
     return (state, token);
   }
@@ -169,11 +169,25 @@ class StateRouter {
   ///
   /// Only enrolled observers receive the notification.
   /// The [changes] value is passed directly to observer callbacks.
-  void notify(StateHandle handle, dynamic changes) {
+  void notify(StateHandle handle, dynamic changes, {Set<String>? fields}) {
     final entry = _getEntryOrThrow(handle);
-    for (final observer in entry.observers.values) {
-      observer.notify(changes);
+    // Callbacks can unroll themselves, replace a renderer or release the owner.
+    for (final token in entry.observers.keys.toList()) {
+      final observer = entry.observers[token];
+      if (observer == null) continue;
+      final interests = observer.interests;
+      if (interests == null ||
+          fields == null ||
+          fields.any(interests.contains)) {
+        observer.notify(changes);
+      }
     }
+  }
+
+  /// A delayed UI action cannot reach a released or replaced owner.
+  void dispatch<T>(StateHandle handle, void Function(T) action) {
+    final entry = _getEntry(handle);
+    if (entry != null) action(entry.owner as T);
   }
 
   /// Read current state owner (typed).
@@ -196,6 +210,9 @@ class StateRouter {
     final entry = _states[handle.slot];
     if (entry == null) return null;
     if (entry.generation != handle.generation) return null;
+    // Two scopes can allocate the same packed value. Only the original
+    // registration (also returned by lookup) is live on this router.
+    if (!identical(_registry[entry.path], handle)) return null;
     return entry;
   }
 

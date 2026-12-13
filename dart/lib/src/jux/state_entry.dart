@@ -49,7 +49,9 @@ class StateEntry<TOwner> {
 
 /// Observer callback for state change notifications.
 class StateObserver {
-  StateObserver(this.notify);
+  StateObserver(this.notify, {this.interests});
+
+  final Set<String>? interests;
 
   /// Callback invoked when state changes
   final void Function(dynamic changes) notify;

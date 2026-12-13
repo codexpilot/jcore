@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import '../data/db_context.dart';
-import 'state_handle.dart';
 import 'state_router.dart';
 import 'surface_controller.dart';
 import 'uidef.dart';
+import 'visit_token.dart';
 
 /// A configured source for a record surface. Multiple destinations can use it.
 typedef RecordSource = ({int modelId, int writeQueryId});
@@ -49,6 +49,21 @@ final class RecordWorkspaceController {
   String? get activeDestination => _history.lastOrNull;
   SurfaceController? get active => _open[activeDestination];
   bool get hasChanges => _open.values.any((s) => s.hasChanges);
+
+  /// Capture all retained visits before opening an asynchronous discard prompt.
+  bool Function() captureGuard() {
+    final visits = {
+      for (final s in _open.values) s: (s.currentVisit, s.draftRevision),
+    };
+    return () =>
+        !_disposed &&
+        !isSaving &&
+        visits.length == _open.length &&
+        _open.values.every(
+          (s) => visits[s] == (s.currentVisit, s.draftRevision),
+        );
+  }
+
   bool get isSaving => _open.values.any((s) => s.isSaving);
   bool get canGoBack => _history.length > 1 || (active?.canGoBack ?? false);
 
@@ -87,8 +102,14 @@ final class RecordWorkspaceController {
   /// Navigation retains drafts. Closing releases only the selected destination.
   Future<void> close(Future<bool> Function() confirmDiscard) async {
     final surface = active;
-    if (surface == null || !await _mayLeave(surface, confirmDiscard)) return;
+    if (surface == null ||
+        !await _mayLeave(surface, confirmDiscard) ||
+        !identical(surface, active) ||
+        surface.isSaving) {
+      return;
+    }
     _open.remove(_history.removeLast())!.dispose();
+    if (_history.isEmpty && _open.isNotEmpty) _history.add(_open.keys.last);
     router.notify(handle, this);
   }
 
@@ -99,9 +120,34 @@ final class RecordWorkspaceController {
     if (surface.isSaving) return false;
     final revision = surface.draftRevision;
     final visit = surface.currentVisit;
-    if (surface.hasChanges && !await confirmDiscard()) return false;
-    return !_disposed && identical(surface, active) && !surface.isSaving &&
-        visit == surface.currentVisit && revision == surface.draftRevision;
+    if (surface.hasChanges && !await confirmDiscard()) {
+      return false;
+    }
+    return !_disposed &&
+        identical(surface, active) &&
+        !surface.isSaving &&
+        visit == surface.currentVisit &&
+        revision == surface.draftRevision;
+  }
+
+  /// Only declared, editable fields on this still-current visit may mutate it.
+  void updateField(
+    SurfaceController target,
+    VisitToken visit,
+    String field,
+    Object? value,
+  ) {
+    if (_disposed || target != active || target.currentVisit != visit) return;
+    final binding = panels[target.activePanel]?.fields
+        .where((f) => f.key == field)
+        .singleOrNull;
+    if (binding == null || binding.readOnly || binding.control == 'display') {
+      return;
+    }
+    router.dispatch<SurfaceController>(
+      target.handle,
+      (owner) => owner.updateField(field, value, visit),
+    );
   }
 
   /// Resolve the transition from the current definition, never the screen width.
@@ -111,16 +157,29 @@ final class RecordWorkspaceController {
     required Future<bool> Function() confirmDiscard,
     Object? recordId,
   }) async {
-    if (_disposed || !identical(target, active)) return;
+    if (_disposed || !identical(target, active)) {
+      return;
+    }
     final panel = panels[target.activePanel]!;
-    final transition = _composition(activeDestination!).mobile.transitions[command];
-    if (command != 'select_row' && command != 'back' &&
-        !panel.commands.any((c) => c.command == command)) return;
+    final transition = _composition(activeDestination!)
+        .mobile
+        .transitions[command];
+    if (command != 'select_row' &&
+        command != 'back' &&
+        !panel.commands.any((c) => c.command == command)) {
+      return;
+    }
     switch (command) {
       case 'refresh':
         await target.load(force: true);
       case 'select_row':
-        if (transition == null || recordId == null || target.currentVisit != null) return;
+        if (panel.key !=
+                _composition(activeDestination!).mobile.startingPanel ||
+            transition == null ||
+            recordId == null ||
+            target.currentVisit != null) {
+          return;
+        }
         target.selectRecord(recordId);
         target.navigateToPanel(transition);
       case 'edit':
@@ -131,16 +190,24 @@ final class RecordWorkspaceController {
         } else {
           target.startCreate();
         }
-        if (!_disposed && _open.containsValue(target) && target.currentVisit != null) {
+        if (!_disposed &&
+            _open.containsValue(target) &&
+            target.currentVisit != null) {
           target.navigateToPanel(transition);
         }
       case 'save':
-        if (target.currentVisit != null && !target.isSaving) {
+        if (target.currentVisit != null &&
+            target.hasChanges &&
+            !target.isSaving) {
           await target.save(target.draftRevision);
         }
       case 'cancel':
       case 'back':
-        if (!await _mayLeave(target, confirmDiscard)) return;
+        if (!await _mayLeave(target, confirmDiscard) ||
+            !identical(target, active) ||
+            target.isSaving) {
+          return;
+        }
         if (target.currentVisit != null) target.cancelEdit();
         if (!target.goBack() && _history.length > 1) {
           _history.removeLast();
@@ -152,13 +219,8 @@ final class RecordWorkspaceController {
   /// Recheck the retained visits after returning from a modal confirmation.
   Future<bool> confirmDiscardAll(Future<bool> Function() confirm) async {
     if (_disposed || isSaving) return false;
-    final visits = {
-      for (final s in _open.values) s: (s.currentVisit, s.draftRevision),
-    };
-    if (!await confirm() || _disposed || isSaving) return false;
-    return visits.length == _open.length && _open.values.every(
-      (s) => visits[s] == (s.currentVisit, s.draftRevision),
-    );
+    final stillCurrent = captureGuard();
+    return await confirm() && stillCurrent();
   }
 
   void dispose() {

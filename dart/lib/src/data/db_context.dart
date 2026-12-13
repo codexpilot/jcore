@@ -57,8 +57,12 @@ class DbContext {
   Future<DataModel> fetchRecord({
     required int modelId,
     required dynamic recordId,
-    int queryId = 5000,
-  }) => _queryRecord(queryId, modelId, recordId);
+    int? queryId,
+  }) => _queryRecord(
+    queryId ?? _modelRefreshQueries[modelId]?.queryId ?? 5000,
+    modelId,
+    recordId,
+  );
 
   /// Open a positional DataModel for editing in this scope.
   ///
@@ -154,7 +158,11 @@ class DbContext {
   Future<DataModel> fetchModelList({
     required int modelId,
     Map<String, dynamic> filters = const {},
-  }) => executeQuery(queryId: getModelListQuery(modelId).i, op: filters);
+  }) => executeQuery(
+    queryId:
+        _modelRefreshQueries[modelId]?.queryId ?? getModelListQuery(modelId).i,
+    op: filters,
+  );
 
   /// Executes a QueryX operation and returns its result.
   ///

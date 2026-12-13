@@ -10,10 +10,7 @@ void main() {
     });
 
     test('encode rejects negative slot', () {
-      expect(
-        () => StateHandle.encode(-1, 0),
-        throwsA(isA<ArgumentError>()),
-      );
+      expect(() => StateHandle.encode(-1, 0), throwsA(isA<ArgumentError>()));
     });
 
     test('encode rejects slot above max (16,777,215)', () {
@@ -24,17 +21,11 @@ void main() {
     });
 
     test('encode rejects negative generation', () {
-      expect(
-        () => StateHandle.encode(0, -1),
-        throwsA(isA<ArgumentError>()),
-      );
+      expect(() => StateHandle.encode(0, -1), throwsA(isA<ArgumentError>()));
     });
 
     test('encode rejects generation above max (255)', () {
-      expect(
-        () => StateHandle.encode(0, 256),
-        throwsA(isA<ArgumentError>()),
-      );
+      expect(() => StateHandle.encode(0, 256), throwsA(isA<ArgumentError>()));
     });
 
     test('two handles with same slot and generation are equal', () {
@@ -61,6 +52,58 @@ void main() {
       expect(handle.toString(), equals('StateHandle(slot: 42, gen: 7)'));
     });
   });
+
+  test(
+    'targeted observers can unroll during publication and stale actions stop',
+    () {
+      final router = StateRouter();
+      final owner = Object();
+      final target = router.register('app.model', owner);
+      final events = <String>[];
+      late int token;
+      router.enroll<Object>(target, (_) {
+        events.add('name');
+        router.unroll(target, token);
+      }, interests: {'field.n'});
+      final (_, second) = router.enroll<Object>(
+        target,
+        (_) => events.add('retired'),
+      );
+      token = second;
+      router.enroll<Object>(
+        target,
+        (_) => events.add('code'),
+        interests: {'field.c'},
+      );
+      router.notify(target, owner, fields: {'field.n'});
+      router.notify(target, owner, fields: {'field.c'});
+      router.release(target);
+      final next = router.register('app.model', Object());
+      router.dispatch<Object>(target, (_) => events.add('late'));
+      router.dispatch<Object>(next, (_) => events.add('new'));
+      expect(events, ['name', 'code', 'new']);
+    },
+  );
+
+  test(
+    'a matching slot and generation from another scope cannot act or release',
+    () {
+      final first = StateRouter();
+      final second = StateRouter();
+      final old = first.register('app.model', 'first');
+      final current = second.register('app.model', 'second');
+      expect(old.value, current.value);
+      final events = <String>[];
+      final (_, token) = second.enroll<String>(current, events.add);
+      second.unroll(old, token);
+      second.release(old);
+      second.dispatch<String>(old, events.add);
+      expect(() => second.read<String>(old), throwsStateError);
+      second.notify(current, 'live');
+      expect(events, ['live']);
+      expect(second.read<String>(second.lookup('app.model')!), 'second');
+    },
+  );
 
   group('StateRouter - Registration', () {
     test('register and read state owner', () {
@@ -191,7 +234,7 @@ void main() {
       expect(handles.map((h) => h.generation).toSet().length, equals(10));
     });
 
-    test('exhausted slot throws after 255 reuses', () {
+    test('exhausted slot retires without interrupting registration', () {
       final router = StateRouter();
 
       // Use slot 255 times
@@ -200,10 +243,10 @@ void main() {
         router.release(handle);
       }
 
-      // 256th use should throw
+      expect(router.register('path256', {}).slot, 1);
       expect(
-        () => router.register('path256', {}),
-        throwsA(isA<StateError>()),
+        () => router.read<Object>(StateHandle.encode(0, 1)),
+        throwsStateError,
       );
     });
   });
@@ -326,7 +369,9 @@ void main() {
       final router = StateRouter();
 
       // Register
-      final handle = router.register('app.workspace.surface', {'state': 'initial'});
+      final handle = router.register('app.workspace.surface', {
+        'state': 'initial',
+      });
 
       // Enroll two observers
       final received1 = <String>[];
@@ -336,7 +381,7 @@ void main() {
         received1.add(s['event'] as String);
       });
 
-      final (_, token2) = router.enroll<Map>(handle, (s) {
+      router.enroll<Map>(handle, (s) {
         received2.add(s['event'] as String);
       });
 
@@ -352,7 +397,10 @@ void main() {
       router.notify(handle, {'event': 'update3'});
 
       expect(received1, equals(['update1', 'update2'])); // Stopped
-      expect(received2, equals(['update1', 'update2', 'update3'])); // Still receiving
+      expect(
+        received2,
+        equals(['update1', 'update2', 'update3']),
+      ); // Still receiving
 
       // Release
       router.release(handle);
