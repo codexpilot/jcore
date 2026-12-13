@@ -61,9 +61,9 @@ export 'src/jux/view_model.dart';
 export 'src/jux/workspace_view_model.dart';
 
 // Panel-level ViewModels for different view types
-export 'src/jux/jux_form_view_model.dart';
-export 'src/jux/jux_collection_view_model.dart';
-export 'src/jux/jux_inspection_view_model.dart';
+export 'src/jux/form_view_model.dart';
+export 'src/jux/collection_view_model.dart';
+export 'src/jux/inspection_view_model.dart';
 
 // StateRouter for framework-neutral state management
 export 'src/jux/state_router.dart';

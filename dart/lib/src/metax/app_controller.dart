@@ -5,7 +5,7 @@ import 'metax_input.dart';
 
 import 'metax_gateway.dart';
 import 'metax_models.dart';
-import 'metax_query_service.dart';
+import 'query_service.dart';
 import 'metax_workspace_schema.dart';
 
 enum MetaXStage {
