@@ -22,7 +22,7 @@ void main() {
   _testMetaX();
   _testJuxCatalog();
   _testJuxValidation();
-  _testJuxWorkspaceViewModel();
+  _testWorkspaceViewModel();
 }
 
 void _testDataModule() {
@@ -52,7 +52,7 @@ void _testDataTypeRegistry() {
         4: 'DATETIME',
         5: 'TIME',
         6: 'UUID',
-        7: 'JSONB',
+        7: 'JSON',
         8: 'BINARY',
         20000: 'NUMERIC',
         10000: 'TEXT',
@@ -68,6 +68,7 @@ void _testDataTypeRegistry() {
       expect(jcore.DataTypeRegistry.fromName('CUID'), isNull);
       expect(jcore.DataTypeRegistry.fromName('int16'), 1);
       expect(jcore.DataTypeRegistry.fromPostgresType('int2'), 1);
+      expect(jcore.DataTypeRegistry.fromPostgresType('jsonb'), 7);
     });
 
     test('encodes and decodes NUMERIC precision and scale', () {
@@ -853,7 +854,7 @@ void _activateTestModels(
   );
 }
 
-DbContext _activateContext(QueryService service) {
+DbContext _activateContext(IQueryService service) {
   final context = DbContext(queryService: service);
   _activateMetadata(context);
   return context;
@@ -864,7 +865,7 @@ void _activateMetadata(DbContext context) =>
 
 final _testModel = _contextModel(1, 'Order', 'order');
 
-class _SharedResultService implements QueryService {
+class _SharedResultService implements IQueryService {
   _SharedResultService(this.result, this.groups);
   final DataModel result;
   final List<DataModel> groups;
@@ -888,7 +889,7 @@ class _SharedResultService implements QueryService {
   ) async => (model: result, pagination: result.pagination);
 }
 
-class _TestService implements QueryService {
+class _TestService implements IQueryService {
   _TestService(this.respond);
 
   _TestService.cost(String cost)
@@ -1122,7 +1123,7 @@ void _testDbContextQueryX() {
 }
 
 DbContext _context({
-  QueryService? service,
+  IQueryService? service,
   List<ModelX>? models,
   List<FieldX>? fields,
   List<QueryX>? queries,
@@ -2238,7 +2239,7 @@ PanelComposition _juxPanelComposition(String panel) => PanelComposition(
 );
 
 void _testJuxValidation() {
-  group('UIDef validation with registry', () {
+  group('IUxDef validation with registry', () {
     test('WorkspaceDef validates viewKey references exist', () {
       final workspace = _juxWorkspace('test_workspace', 'missing_view');
       expect(workspace.validate(), isEmpty);
@@ -2552,10 +2553,10 @@ void _testJuxValidation() {
 const _juxOriginalRecord = {'i': 1, 'name': 'Original'};
 const _juxSavedRecord = {'i': 1, 'name': 'Saved'};
 
-ComposedViewModel _juxViewModel(QueryService service) =>
+ComposedViewModel _juxViewModel(IQueryService service) =>
     ComposedViewModel(queryService: service, fullView: _juxSurface('test'));
 
-ComposedViewModel _editingJuxViewModel(QueryService service) =>
+ComposedViewModel _editingJuxViewModel(IQueryService service) =>
     _juxViewModel(service)
       ..selectRecord(_juxOriginalRecord)
       ..startEdit()
@@ -2568,7 +2569,7 @@ void _editFirstJuxRecord(ComposedViewModel vm, String name) {
     ..updateDraft('name', name);
 }
 
-class _JuxQueryService implements QueryService {
+class _JuxQueryService implements IQueryService {
   _JuxQueryService({this.onLoad, this.onSave});
 
   final FutureOr<DataModel> Function(Map<String, dynamic>)? onLoad;
@@ -2605,7 +2606,7 @@ class _JuxQueryService implements QueryService {
   }
 }
 
-class _JuxProfileQueryService implements QueryService {
+class _JuxProfileQueryService implements IQueryService {
   final rows = [
     <String, dynamic>{'i': 1, 'name': 'Profile 1', 'path': '/path/1'},
     <String, dynamic>{'i': 2, 'name': 'Profile 2', 'path': '/path/2'},
@@ -2648,7 +2649,7 @@ class _JuxProfileQueryService implements QueryService {
   }
 }
 
-void _testJuxWorkspaceViewModel() {
+void _testWorkspaceViewModel() {
   group('ComposedViewModel', () {
     test('load succeeds when no save is in progress', () async {
       final vm = _juxViewModel(_JuxProfileQueryService());

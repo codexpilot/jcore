@@ -1,15 +1,15 @@
 import 'package:jcore/jux.dart' as jux;
 
 /// Validated AIXHub UX definitions for one MetaX workspace.
-class MetaXWorkspaceSchema {
-  const MetaXWorkspaceSchema._(
+class WorkspaceSchema {
+  const WorkspaceSchema._(
     this.workspace,
     this.surface,
     this.surfaces,
     this.panels,
   );
 
-  factory MetaXWorkspaceSchema.fromJson(Map<String, dynamic> json) {
+  factory WorkspaceSchema.fromJson(Map<String, dynamic> json) {
     final workspace = jux.WorkspaceDef.fromJson(
       json['workspace'] as Map<String, dynamic>,
     );
@@ -99,7 +99,7 @@ class MetaXWorkspaceSchema {
         destination.viewKey: registry[destination.viewKey] as jux.SurfaceDef,
     });
 
-    return MetaXWorkspaceSchema._(
+    return WorkspaceSchema._(
       workspace,
       initialSurface,
       surfacesMap,

@@ -1,4 +1,4 @@
-import 'metax_models.dart';
+import 'api_models.dart';
 
 /// Parsed dimensions from a TypeX table type name.
 ///

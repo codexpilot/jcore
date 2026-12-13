@@ -1,6 +1,6 @@
 import 'package:jcore/data.dart' show Numeric;
 
-import 'metax_models.dart';
+import 'api_models.dart';
 
 enum DomainSelectorMode { framework, template, solution, templateAndSolution }
 

@@ -91,7 +91,7 @@ void main() {
   });
 }
 
-DbContext _context(QueryService service) =>
+DbContext _context(IQueryService service) =>
     DbContext(queryService: service)..activate(
       models: [],
       types: [],
@@ -145,7 +145,7 @@ DataModel _model(int id) => DataModel(
 PagedQueryResult _page(int offset, int id) =>
     (model: _model(id), pagination: Pagination(limit: 10, offset: offset));
 
-class _PageService implements QueryService {
+class _PageService implements IQueryService {
   _PageService(this.pages);
 
   final List<Future<PagedQueryResult>> pages;

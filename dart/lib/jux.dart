@@ -73,5 +73,5 @@ export 'src/jux/visit_token.dart';
 
 // Surface controller for state management
 export 'src/jux/surface_controller.dart';
-export 'src/jux/record_workspace_controller.dart';
+export 'src/jux/workspace_controller.dart';
 export 'src/jux/action_context.dart';

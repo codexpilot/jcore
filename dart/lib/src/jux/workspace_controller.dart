@@ -13,8 +13,8 @@ typedef RecordSource = ({int modelId, int writeQueryId});
 ///
 /// The application owns the scoped router and database. Closing this workspace
 /// releases its subscriptions without invalidating other windows.
-final class RecordWorkspaceController {
-  RecordWorkspaceController({
+final class WorkspaceController {
+  WorkspaceController({
     required this.router,
     required this.dbContext,
     required this.path,

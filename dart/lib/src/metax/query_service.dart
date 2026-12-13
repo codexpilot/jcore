@@ -1,21 +1,18 @@
 import 'package:jcore/data.dart' as jdata;
 
-import 'metax_gateway.dart';
-import 'metax_models.dart';
+import 'api_gateway.dart';
+import 'api_models.dart';
 
 /// Routes the active session's QueryX operations to the corresponding model.
 class SessionQueryService implements jdata.IQueryService {
   SessionQueryService({
-    required MetaXGateway client,
+    required ApiGateway client,
     required Iterable<MetaXModel> models,
-    Set<int>? domainIds,
-  }) : _domainIds = domainIds == null ? null : Set.unmodifiable(domainIds) {
+    this._allowsDomain,
+  }) {
     // Auxiliary relationship sources grant only their validated read.
     for (final model in client.relatedModels) {
-      _services[model.readQueryId] = QueryService(
-        client: client,
-        model: model,
-      );
+      _services[model.readQueryId] = QueryService(client: client, model: model);
     }
     for (final model in models) {
       final service = QueryService(client: client, model: model);
@@ -26,7 +23,7 @@ class SessionQueryService implements jdata.IQueryService {
       }) {
         final previous = _services[queryId];
         if (previous != null && previous.model.id != model.id) {
-          throw MetaXApiException(
+          throw ApiException(
             'Query $queryId is bound to multiple models.',
           );
         }
@@ -35,18 +32,20 @@ class SessionQueryService implements jdata.IQueryService {
     }
   }
 
-  final Set<int>? _domainIds;
+  final bool Function(int)? _allowsDomain;
 
   bool _inScope(Object? domain) {
-    final allowed = _domainIds;
-    return allowed == null || allowed.contains(int.tryParse('$domain'));
+    final allowed = _allowsDomain;
+    if (allowed == null) return true;
+    final id = int.tryParse('$domain');
+    return id != null && allowed(id);
   }
 
   // AIXHub enforces account permissions. Limit the projected rows further to
   // the active channel when the result includes a domain reference.
   jdata.DataModel _project(jdata.DataModel model) {
     final index = model.columnIndexByCode('dxi');
-    if (_domainIds == null || index < 0) return model;
+    if (_allowsDomain == null || index < 0) return model;
     final rows = model.data.where((row) => _inScope(row[index])).toList();
     if (rows.length == model.data.length) return model;
     return jdata.DataModel(
@@ -75,7 +74,7 @@ class SessionQueryService implements jdata.IQueryService {
 
   QueryService _serviceFor(int queryId) =>
       _services[queryId] ??
-      (throw MetaXApiException(
+      (throw ApiException(
         'Query $queryId is unavailable in this session.',
       ));
 
@@ -86,7 +85,7 @@ class SessionQueryService implements jdata.IQueryService {
   ) async {
     final service = _serviceFor(queryId);
     if (params.containsKey('dxi') && !_inScope(params['dxi'])) {
-      throw const MetaXApiException('Domain outside the selected channel.');
+      throw const ApiException('Domain outside the selected channel.');
     }
     final result = await service.executeQuery(queryId, params);
     return queryId == service.model.readQueryId ? _project(result) : result;
@@ -102,7 +101,7 @@ class SessionQueryService implements jdata.IQueryService {
     final groups = result.map(_project).toList();
     if (groups.isNotEmpty &&
         groups.first.data.length != result.first.data.length) {
-      throw const MetaXApiException('Record outside the selected channel.');
+      throw const ApiException('Record outside the selected channel.');
     }
     return List.unmodifiable(groups);
   }
@@ -121,7 +120,7 @@ class QueryService implements jdata.IQueryService {
     this.editedCode,
   });
 
-  final MetaXGateway client;
+  final ApiGateway client;
   final MetaXModel model;
   final String? Function()? editedCode;
 
@@ -145,7 +144,7 @@ class QueryService implements jdata.IQueryService {
         code == null ? params : {...params, 'c': code},
       );
     }
-    throw MetaXApiException('Query $queryId is unavailable for ${model.name}.');
+    throw ApiException('Query $queryId is unavailable for ${model.name}.');
   }
 
   @override
@@ -154,7 +153,7 @@ class QueryService implements jdata.IQueryService {
     Map<String, dynamic> params,
   ) async {
     if (!model.composedQueryIds.contains(queryId)) {
-      throw MetaXApiException(
+      throw ApiException(
         'Query $queryId is unavailable for ${model.name}.',
       );
     }
@@ -166,15 +165,15 @@ class QueryService implements jdata.IQueryService {
       final data = params['data'];
       if ((data is! List || data.isNotEmpty) ||
           (operations != null && operations is! List)) {
-        throw const MetaXApiException('Invalid composed query parameters.');
+        throw const ApiException('Invalid composed query parameters.');
       }
       for (final operation in operations as List? ?? const []) {
         if (operation is! Map<String, dynamic>) {
-          throw const MetaXApiException('Invalid composed query parameters.');
+          throw const ApiException('Invalid composed query parameters.');
         }
         for (final entry in operation.entries) {
           if (values.containsKey(entry.key)) {
-            throw const MetaXApiException(
+            throw const ApiException(
               'Duplicate composed query parameter.',
             );
           }
@@ -190,7 +189,7 @@ class QueryService implements jdata.IQueryService {
     if (id is String) {
       final number = BigInt.tryParse(id);
       if (number == null) {
-        throw const MetaXApiException('Invalid composed query ID.');
+        throw const ApiException('Invalid composed query ID.');
       }
       values['i'] = number;
     }
@@ -200,7 +199,7 @@ class QueryService implements jdata.IQueryService {
   @override
   Future<({jdata.DataModel model, jdata.Pagination? pagination})>
   executePagedQuery(int queryId, Map<String, dynamic> params) async {
-    throw MetaXApiException(
+    throw ApiException(
       'Paged queries are not supported for MetaX operations.',
     );
   }

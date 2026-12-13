@@ -3,27 +3,9 @@ import 'dart:convert';
 import 'package:jcore/data.dart';
 import 'package:jcore/jux.dart' as jux;
 
-import 'metax_models.dart';
-import 'metax_workspace_schema.dart';
-
-/// The operations needed by MetaX controls and the account dialog.
-abstract interface class MetaXDomainSource {
-  Future<List<DomainXEntry>> getDomains();
-}
-
-abstract interface class MetaXDataSource implements MetaXDomainSource {
-  Future<List<TypeXEntry>> getTypeXCatalog({required int group});
-  Future<({List<String> labels, bool mayBeTruncated})> resolveRelatedLabels({
-    required jux.RelatedSourceDef source,
-    required Map<String, dynamic> selectedRecord,
-    required int channelId,
-  });
-  Future<void> changePassword({
-    required String currentPassword,
-    required String newPassword,
-    required String confirmPassword,
-  });
-}
+import 'api_models.dart';
+import 'workspace_schema.dart';
+import 'workspace_data.dart';
 
 /// The host returns the response bytes untouched, including for non-2xx statuses.
 typedef MetaXResponse = ({int statusCode, List<int> bodyBytes});
@@ -38,8 +20,8 @@ typedef MetaXTransport = Future<MetaXResponse> Function(
 );
 
 /// Session-scoped MetaX operations. Credentials stay in memory.
-class MetaXGateway implements MetaXDataSource {
-  MetaXGateway({required this.baseUri, required this._transport});
+class ApiGateway {
+  ApiGateway({required this.baseUri, required this._transport});
 
   static const _versionKeys = {
     'jcore': 'X-AIX-JCore',
@@ -81,7 +63,7 @@ class MetaXGateway implements MetaXDataSource {
     if (login['success'] != true ||
         credential is! String ||
         credential.isEmpty) {
-      throw const MetaXApiException('AIXHub did not return a session.');
+      throw const ApiException('AIXHub did not return a session.');
     }
 
     _session = _MetaXSession(
@@ -94,7 +76,7 @@ class MetaXGateway implements MetaXDataSource {
     ({
       MetaXModel model,
       Map<String, MetaXModel> models,
-      MetaXWorkspaceSchema ux,
+      WorkspaceSchema ux,
     })
   >
   syncWorkspace() async {
@@ -113,11 +95,11 @@ class MetaXGateway implements MetaXDataSource {
     ]);
     final models = sources[0] as List<MetaXModel>;
     final payload = _singleRow(sources[1] as MetaXResponse, 'UX schema');
-    final MetaXWorkspaceSchema ux;
+    final WorkspaceSchema ux;
     try {
-      ux = MetaXWorkspaceSchema.fromJson(payload);
+      ux = WorkspaceSchema.fromJson(payload);
     } on TypeError {
-      throw const MetaXApiException('AIXHub returned an invalid UX schema.');
+      throw const ApiException('AIXHub returned an invalid UX schema.');
     }
     final workspaceModels = <String, MetaXModel>{};
     final relatedSources = <jux.RelatedSourceDef, _RelatedSourceBinding>{};
@@ -126,7 +108,7 @@ class MetaXGateway implements MetaXDataSource {
       if (workspaceModels.containsKey(code)) continue;
       final model = models.where((model) => model.code == code).singleOrNull;
       if (model == null) {
-        throw MetaXApiException('AIXHub has no active $code model.');
+        throw ApiException('AIXHub has no active $code model.');
       }
       final projections = await Future.wait([
         _fields(session, model.readQueryId),
@@ -150,7 +132,7 @@ class MetaXGateway implements MetaXDataSource {
       if (panel.auxiliarySources.isEmpty) continue;
       final primary = workspaceModels[panel.dataSchemaRef];
       if (primary == null) {
-        throw MetaXApiException('${panel.key} has no active primary model.');
+        throw ApiException('${panel.key} has no active primary model.');
       }
       for (final source in panel.auxiliarySources) {
         final related = models
@@ -166,7 +148,7 @@ class MetaXGateway implements MetaXDataSource {
             source.sourceField != 'x1' ||
             source.targetField != 'x2' ||
             source.targetIdField != 'i') {
-          throw MetaXApiException(
+          throw ApiException(
             '${panel.key} has an unsupported related source.',
           );
         }
@@ -222,7 +204,7 @@ class MetaXGateway implements MetaXDataSource {
             relationCatalog[source.targetField]!['dt'] != 3 ||
             targetCatalog[source.targetIdField]!['dt'] != 3 ||
             targetCatalog[source.targetLabelField]!['dt'] != 10000) {
-          throw MetaXApiException(
+          throw ApiException(
             '${panel.key} has invalid related source projections.',
           );
         }
@@ -230,7 +212,7 @@ class MetaXGateway implements MetaXDataSource {
       }
     }
     if (!_canUseSession(session)) {
-      throw const MetaXApiException('The AIXHub session ended during sync.');
+      throw const ApiException('The AIXHub session ended during sync.');
     }
     session.relatedSources.addAll(relatedSources);
     session.activationOwner = null;
@@ -250,14 +232,14 @@ class MetaXGateway implements MetaXDataSource {
       _request('POST', '/api/core/getfieldx', headers: session.authHeaders),
     ]);
     if (!_canUseSession(session)) {
-      throw const MetaXApiException('The AIXHub session ended during sync.');
+      throw const ApiException('The AIXHub session ended during sync.');
     }
     final release = _singleRow(responses[0], 'release');
     final versionHeaders = <String, String>{};
     for (final entry in _versionKeys.entries) {
       final value = release[entry.key];
       if (value is! String || value.trim().isEmpty) {
-        throw MetaXApiException('AIXHub release is missing ${entry.key}.');
+        throw ApiException('AIXHub release is missing ${entry.key}.');
       }
       versionHeaders[entry.value] = value;
     }
@@ -279,7 +261,6 @@ class MetaXGateway implements MetaXDataSource {
     }
   }
 
-  @override
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -297,13 +278,13 @@ class MetaXGateway implements MetaXDataSource {
       },
     );
     if (!identical(_session?.authIdentity, session.authIdentity)) {
-      throw const MetaXApiException(
+      throw const ApiException(
         'The AIXHub session ended during the request.',
       );
     }
     final result = _singleRow(response, 'password change response');
     if (result['success'] != true) {
-      throw const MetaXApiException(
+      throw const ApiException(
         'AIXHub did not confirm the password change.',
       );
     }
@@ -319,7 +300,7 @@ class MetaXGateway implements MetaXDataSource {
           field.asCatalogField(definition),
     ];
     if (fields.isEmpty) {
-      throw MetaXApiException('AIXHub has no projected ${model.name} columns.');
+      throw ApiException('AIXHub has no projected ${model.name} columns.');
     }
     return List.unmodifiable(fields);
   }
@@ -337,7 +318,7 @@ class MetaXGateway implements MetaXDataSource {
     Map<String, dynamic> values,
   ) async {
     if (!model.composedQueryIds.contains(queryId)) {
-      throw MetaXApiException(
+      throw ApiException(
         'Query $queryId is unavailable for ${model.name}.',
       );
     }
@@ -364,12 +345,12 @@ class MetaXGateway implements MetaXDataSource {
                 (group['mxi'] as int) <= 0 ||
                 group['fields'] is! List,
           )) {
-        throw MetaXApiException(
+        throw ApiException(
           'AIXHub returned an invalid composed query $queryId schema.',
         );
       }
       if (!identical(_session, session)) {
-        throw const MetaXApiException(
+        throw const ApiException(
           'The AIXHub session ended during the query.',
         );
       }
@@ -385,7 +366,7 @@ class MetaXGateway implements MetaXDataSource {
       values: values,
     );
     if (!identical(_session, session)) {
-      throw const MetaXApiException(
+      throw const ApiException(
         'The AIXHub session ended during the query.',
       );
     }
@@ -402,11 +383,11 @@ class MetaXGateway implements MetaXDataSource {
       }
       return List.unmodifiable(result);
     } on FormatException catch (error) {
-      throw MetaXApiException(
+      throw ApiException(
         'Invalid grouped JSON for query $queryId. ${error.message}',
       );
     } on TypeError catch (error) {
-      throw MetaXApiException(
+      throw ApiException(
         'AIXHub returned invalid grouped JSON for query $queryId. $error',
       );
     }
@@ -415,7 +396,7 @@ class MetaXGateway implements MetaXDataSource {
   Future<Map<String, dynamic>?> read(MetaXModel model, Object id) async {
     final result = await _query(model.readQueryId, {'i': id});
     if (result.data.length > 1) {
-      throw MetaXApiException(
+      throw ApiException(
         'AIXHub returned multiple ${model.name} records.',
       );
     }
@@ -443,7 +424,7 @@ class MetaXGateway implements MetaXDataSource {
         result.modelId != model.id ||
         idColumn < 0 ||
         result.fieldAt(0, idColumn) == null) {
-      throw MetaXApiException(
+      throw ApiException(
         'AIXHub did not return a saved ${model.name} record.',
       );
     }
@@ -456,7 +437,7 @@ class MetaXGateway implements MetaXDataSource {
           dataTypeId: int64DataTypeId,
         )(0);
       } on FormatException {
-        throw MetaXApiException(
+        throw ApiException(
           'AIXHub did not return a saved ${model.name} record.',
         );
       }
@@ -464,7 +445,6 @@ class MetaXGateway implements MetaXDataSource {
     return result;
   }
 
-  @override
   Future<List<DomainXEntry>> getDomains() async {
     final session = _requireSession();
     final response = await _request(
@@ -473,20 +453,24 @@ class MetaXGateway implements MetaXDataSource {
       headers: session.authHeaders,
       values: {'a': 1},
     );
+    if (!identical(_session, session)) {
+      throw const ApiException(
+        'The session changed during catalog loading.',
+      );
+    }
     try {
       final entries = (jsonDecode(_body(response)) as List)
           .cast<Map<String, dynamic>>();
       return entries.map(DomainXEntry.fromJson).toList();
     } on FormatException {
-      throw const MetaXApiException('AIXHub returned invalid domains.');
+      throw const ApiException('AIXHub returned invalid domains.');
     } on TypeError {
-      throw const MetaXApiException('AIXHub returned invalid domains.');
+      throw const ApiException('AIXHub returned invalid domains.');
     }
   }
 
   /// Resolve one validated relationship source in the selected session scope.
-  @override
-  Future<({List<String> labels, bool mayBeTruncated})> resolveRelatedLabels({
+  Future<RelatedLabels> resolveRelatedLabels({
     required jux.RelatedSourceDef source,
     required Map<String, dynamic> selectedRecord,
     required int channelId,
@@ -498,7 +482,7 @@ class MetaXGateway implements MetaXDataSource {
     domains: getDomains,
   );
 
-  Future<({List<String> labels, bool mayBeTruncated})> readRelatedLabels({
+  Future<RelatedLabels> readRelatedLabels({
     required jux.RelatedSourceDef source,
     required Map<String, dynamic> selectedRecord,
     required int channelId,
@@ -508,13 +492,13 @@ class MetaXGateway implements MetaXDataSource {
     final session = _requireSession();
     final binding = session.relatedSources[source];
     if (binding == null) {
-      throw const MetaXApiException(
+      throw const ApiException(
         'The related source is unavailable in this session.',
       );
     }
     void checkSession() {
       if (!identical(_session, session)) {
-        throw const MetaXApiException(
+        throw const ApiException(
           'The AIXHub session ended during the query.',
         );
       }
@@ -526,7 +510,7 @@ class MetaXGateway implements MetaXDataSource {
         id <= BigInt.zero ||
         domain == null ||
         domain != BigInt.from(domain.toInt())) {
-      throw const MetaXApiException(
+      throw const ApiException(
         'The selected record has an invalid identity or domain.',
       );
     }
@@ -538,7 +522,7 @@ class MetaXGateway implements MetaXDataSource {
           item.active == 1 &&
           item.parent == channelId,
     )) {
-      throw const MetaXApiException(
+      throw const ApiException(
         'The selected record is outside the active channel.',
       );
     }
@@ -577,7 +561,7 @@ class MetaXGateway implements MetaXDataSource {
           relationDomain != domain ||
           type != BigInt.from(source.relationshipType) ||
           !_relatedActive(active)) {
-        throw const MetaXApiException('The relationship result is invalid.');
+        throw const ApiException('The relationship result is invalid.');
       }
       final result = await read(binding.target.readQueryId, {
         source.targetIdField: target,
@@ -592,7 +576,7 @@ class MetaXGateway implements MetaXDataSource {
         source.targetLabelField,
       });
       if (result.data.length > 1) {
-        throw const MetaXApiException('The related target result is invalid.');
+        throw const ApiException('The related target result is invalid.');
       }
       if (result.data.isEmpty) continue;
       final targetId = _relatedId(result.fieldByCode(source.targetIdField, 0));
@@ -602,7 +586,7 @@ class MetaXGateway implements MetaXDataSource {
           targetDomain != domain ||
           !_relatedActive(result.fieldByCode('a', 0)) ||
           label is! String) {
-        throw const MetaXApiException('The related target result is invalid.');
+        throw const ApiException('The related target result is invalid.');
       }
       labels.add(label);
     }
@@ -628,7 +612,7 @@ class MetaXGateway implements MetaXDataSource {
     Set<String> requiredFields,
   ) {
     if (model.modelId != expected.id) {
-      throw const MetaXApiException('The related result has the wrong model.');
+      throw const ApiException('The related result has the wrong model.');
     }
     // AIXHub constructs result descriptors from FieldX. Projection type names
     // can differ from the corresponding FieldX data type IDs.
@@ -643,7 +627,7 @@ class MetaXGateway implements MetaXDataSource {
           model.meta[column + 1].p != expected.id ||
           model.meta[column + 1].i != expectedFields[code]!['i'] ||
           model.meta[column + 1].dt != expectedFields[code]!['dt']) {
-        throw MetaXApiException(
+        throw ApiException(
           'The related result has an invalid $code projection.',
         );
       }
@@ -654,7 +638,6 @@ class MetaXGateway implements MetaXDataSource {
   ///
   /// - group 4: Table types (TableX ttx field)
   /// - group 6: Model types (ModelX mtx field)
-  @override
   Future<List<TypeXEntry>> getTypeXCatalog({required int group}) async {
     final session = _requireSession();
     final response = await _request(
@@ -664,19 +647,24 @@ class MetaXGateway implements MetaXDataSource {
       values: {'tgi': group, 'a': 1},
     );
 
+    if (!identical(_session, session)) {
+      throw const ApiException(
+        'The session changed during catalog loading.',
+      );
+    }
     try {
       final entries = _mainGroup(response, 'TypeX catalog');
       return entries.map(TypeXEntry.fromJson).toList();
     } on FormatException {
-      throw const MetaXApiException('AIXHub returned invalid TypeX catalog.');
+      throw const ApiException('AIXHub returned invalid TypeX catalog.');
     } on TypeError {
-      throw const MetaXApiException('AIXHub returned invalid TypeX catalog.');
+      throw const ApiException('AIXHub returned invalid TypeX catalog.');
     }
   }
 
   _MetaXSession _requireSession() =>
       _session ??
-      (throw const MetaXApiException(
+      (throw const ApiException(
         'Sign in to AIXHub first.',
         statusCode: 401,
       ));
@@ -739,11 +727,11 @@ class MetaXGateway implements MetaXDataSource {
       }
       return List.unmodifiable(enabled);
     } on FormatException {
-      throw const MetaXApiException(
+      throw const ApiException(
         'AIXHub returned invalid MetaX catalog JSON.',
       );
     } on TypeError {
-      throw const MetaXApiException(
+      throw const ApiException(
         'AIXHub returned an invalid MetaX catalog.',
       );
     }
@@ -759,11 +747,11 @@ class MetaXGateway implements MetaXDataSource {
       }
       return byModel;
     } on FormatException {
-      throw const MetaXApiException(
+      throw const ApiException(
         'AIXHub returned invalid MetaX field JSON.',
       );
     } on TypeError {
-      throw const MetaXApiException(
+      throw const ApiException(
         'AIXHub returned an invalid MetaX field catalog.',
       );
     }
@@ -779,7 +767,7 @@ class MetaXGateway implements MetaXDataSource {
       parameters: {'dxv': session.versions['X-AIX-DXV']!},
     );
     if (!_canUseSession(session)) {
-      throw const MetaXApiException('The AIXHub session ended during sync.');
+      throw const ApiException('The AIXHub session ended during sync.');
     }
     final schema = _singleRow(response, 'query $queryId schema');
     try {
@@ -808,11 +796,11 @@ class MetaXGateway implements MetaXDataSource {
       }
       return session.schemas[queryId] = List.unmodifiable(fields);
     } on FormatException catch (error) {
-      throw MetaXApiException(
+      throw ApiException(
         'Invalid schema for query $queryId. ${error.message}',
       );
     } on TypeError {
-      throw MetaXApiException(
+      throw ApiException(
         'AIXHub returned an invalid schema for query $queryId.',
       );
     }
@@ -822,7 +810,7 @@ class MetaXGateway implements MetaXDataSource {
     final session = _requireSession();
 
     if (session.versions.isEmpty) {
-      throw const MetaXApiException('Load the MetaX catalog before querying.');
+      throw const ApiException('Load the MetaX catalog before querying.');
     }
     final queryHeaders = {...session.authHeaders, ...session.versions};
 
@@ -834,7 +822,7 @@ class MetaXGateway implements MetaXDataSource {
     );
 
     if (!identical(_session, session)) {
-      throw const MetaXApiException(
+      throw const ApiException(
         'The AIXHub session ended during the query.',
       );
     }
@@ -843,11 +831,11 @@ class MetaXGateway implements MetaXDataSource {
 
       return DataModel.decodeResponse(body: responseBody);
     } on FormatException catch (error) {
-      throw MetaXApiException(
+      throw ApiException(
         'Invalid grouped JSON for query $queryId. ${error.message}',
       );
     } on TypeError catch (error) {
-      throw MetaXApiException(
+      throw ApiException(
         'AIXHub returned invalid grouped JSON for query $queryId. $error',
       );
     }
@@ -875,7 +863,7 @@ class MetaXGateway implements MetaXDataSource {
     }
 
     final detail = _errorDetail(response);
-    throw MetaXApiException(
+    throw ApiException(
       'AIXHub $method $path returned ${response.statusCode}.$detail',
       statusCode: response.statusCode,
     );
@@ -891,13 +879,13 @@ class MetaXGateway implements MetaXDataSource {
     } on FormatException {
       // Include the endpoint context without forwarding invalid JSON.
     }
-    throw MetaXApiException('AIXHub returned an invalid $label.');
+    throw ApiException('AIXHub returned an invalid $label.');
   }
 
   static Map<String, dynamic> _singleRow(MetaXResponse response, String label) {
     final rows = _mainGroup(response, label);
     if (rows.length == 1) return rows.single;
-    throw MetaXApiException('AIXHub returned an invalid $label.');
+    throw ApiException('AIXHub returned an invalid $label.');
   }
 
   static List<Map<String, dynamic>> _mainGroup(
@@ -921,7 +909,7 @@ class MetaXGateway implements MetaXDataSource {
         result['message'] == 'successfull') {
       return (data[0] as List).cast<Map<String, dynamic>>();
     }
-    throw MetaXApiException('AIXHub returned an invalid $label.');
+    throw ApiException('AIXHub returned an invalid $label.');
   }
 
   static String _errorDetail(MetaXResponse response) {

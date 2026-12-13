@@ -382,7 +382,7 @@ DataModel _model(int modelId, List<int> ids) => DataModel(
   ],
 );
 
-class _CacheService implements QueryService {
+class _CacheService implements IQueryService {
   _CacheService({this.flat, this.composed});
 
   final Future<DataModel> Function(int, Map<String, dynamic>)? flat;

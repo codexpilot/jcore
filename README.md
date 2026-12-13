@@ -205,7 +205,7 @@ This enables a single ViewModel to work with customer, sales_order, or any other
 ```
 MetaX (Native Client Support)
    ↓
-MetaXAppController → RecordWorkspaceController → SurfaceController
+JuxAppController → WorkspaceController → SurfaceController
    (Bootstrap)         (Destinations/Surfaces)      (Panel/Draft)
        ↓                      ↓                           ↓
    Gateway             DbContext Cache              ViewModels
@@ -215,13 +215,13 @@ MetaXAppController → RecordWorkspaceController → SurfaceController
 
 ### Core Controllers
 
-**1. MetaXAppController** (`package:jcore/metax.dart`)
+**1. JuxAppController** (`package:jcore/metax.dart`)
 - Bootstrap lifecycle: sign-in → schema sync → channel selection → active
 - Schema validation and retry on failure
 - Late response protection (generation-based)
 - Multi-window session coordination
 
-**2. RecordWorkspaceController** (`package:jcore/jux.dart`)
+**2. WorkspaceController** (`package:jcore/jux.dart`)
 - Destination navigation with history
 - Retained surfaces across navigation
 - Draft preservation across all surfaces
@@ -242,64 +242,47 @@ MetaXAppController → RecordWorkspaceController → SurfaceController
 - ✅ Late response protection via generation counters
 - ✅ Guard mechanisms for pending drafts
 
-### Usage Example
+### Catalogs and workspace data
+
+The [lookup contracts](dart/lib/src/metax/workspace_data.dart) separate
+domain and TypeX reads. Before channel selection the session implements
+`IDomainSource`. An active window implements `IWorkspaceData`, which combines
+`IDomainSource`, `ITypeSource` and related label lookup. Record queries run
+through the window’s `DbContext`. Account operations stay on the window.
+
+The session shares one pending read per catalog and TypeX group. Pass
+`refresh: true` to reload, including after an empty response. Overlapping
+retries share one request. A failed refresh preserves the last valid
+snapshot. The window filters domains to its channel and rejects results
+after closure.
+
+### Usage example
+
+Supply a signed-in controller after schema synchronization. Load domains
+before selecting a channel so the controller can validate the choice.
 
 ```dart
-import 'package:jcore/data.dart';
-import 'package:jcore/jux.dart';
 import 'package:jcore/metax.dart';
 
-// 1. Create gateway with HTTP transport
-final gateway = MetaXGateway(baseUrl: 'https://api.example.com');
-
-// 2. Create app controller
-final app = MetaXAppController(
-  appId: 'my-app',
-  client: gateway,
-  validateSchema: (schema) {
-    // Optional: validate workspace schema
-    if (schema.version < requiredVersion) {
-      throw Exception('Schema version too old');
-    }
-  },
-);
-
-// 3. Sign in
-await app.signIn(username, password);
-
-// 4. On sync success, select channel
-if (app.stage == MetaXStage.selectingChannel) {
+Future<JuxWindow> openChannel(JuxAppController app, int channelId) async {
+  if (app.stage != MetaXStage.selectingChannel) {
+    throw StateError('The app is not ready for channel selection.');
+  }
+  final session = app.data!;
+  await session.getDomains();
+  if (!session.allows(channelId)) throw StateError('Unavailable channel.');
   app.selectChannel(channelId);
+  return app.window() ?? (throw StateError(app.error ?? 'Cannot open window.'));
 }
-
-// 5. Create workspace controller for active window
-final workspace = RecordWorkspaceController(
-  router: app.router,
-  dbContext: app.data!.dbContext,
-  path: 'app.workspace',
-  workspace: workspaceDef,
-  surfaces: surfaceDefs,
-  panels: panelDefs,
-  sources: dataSources,
-);
-
-// 6. Navigate to destination
-workspace.activate('modelx');
-
-// 7. Access active surface
-final surface = workspace.active;
-await surface?.startEdit();
-surface?.updateField('name', 'New Value', surface.currentVisit!);
-await surface?.save(surface.draftRevision);
 ```
 
 ### Integration with AIX Platform
 
 The MetaX module connects native Flutter applications to the AIX platform:
 
-- **MetaXGateway**: HTTP transport to AIXHub for authentication and schema sync
-- **MetaXQueryService**: Routes DbContext queries to AIXHub QueryX endpoints
-- **MetaXWorkspaceSchema**: Synced workspace, surface, and panel definitions
+- **ApiGateway**: HTTP transport to AIXHub for authentication and schema sync
+- **SessionQueryService** routes DbContext queries to AIXHub QueryX endpoints.
+- **WorkspaceSchema**: Synced workspace, surface, and panel definitions
 - **FieldRules**: Metadata-driven validation from FieldX definitions
 
 ## Verification
