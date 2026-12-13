@@ -5,7 +5,7 @@
 ///
 /// - Base types: 0-8 (9 types)
 ///   - 0: BOOLEAN, 1: SMALLINT, 2: INT32, 3: INT64
-///   - 4: DATETIME, 5: TIME, 6: UUID, 7: JSONB, 8: BINARY
+///   - 4: DATETIME, 5: TIME, 6: UUID, 7: JSON, 8: BINARY
 ///
 /// - TEXT range: 10000-19999
 ///   - 10000: unlimited TEXT
@@ -44,7 +44,7 @@ const baseTypes = <int, ({String name, String postgresType})>{
   4: (name: 'DATETIME', postgresType: 'bigint'),
   5: (name: 'TIME', postgresType: 'bigint'),
   6: (name: 'UUID', postgresType: 'uuid'),
-  7: (name: 'JSONB', postgresType: 'jsonb'),
+  7: (name: 'JSON', postgresType: 'jsonb'),
   8: (name: 'BINARY', postgresType: 'bytea'),
   numericBase: (name: 'NUMERIC', postgresType: 'numeric'),
   textBase: (name: 'TEXT', postgresType: 'text'),

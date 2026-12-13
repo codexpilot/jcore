@@ -26,7 +26,7 @@
 | ParamX | pxi | pxis | Foreign key → paramx.i |
 | SQLX | sxi | sxis | Foreign key → sqlx.i |
 | RelationX | rxi | rxis | Foreign key → relationx.i |
-| MapX | maxi | maxis | Foreign key → mapx.i |
+| MapX | mpxi | mpxis | Foreign key → mapx.i |
 
 **Example:**
 ```sql
@@ -46,8 +46,8 @@ CREATE TABLE mx.tablex (
 
 ## Pattern Rules
 
-1. **Singular form** ends in `xi` (except MapX which uses `maxi`)
-2. **Plural form** adds `s` to singular: `xis` or `maxis`
+1. **Singular form** ends in `xi` (including MapX which uses `mpxi`)
+2. **Plural form** adds `s` to singular: `xis` or `mpxis`
 3. **Array types** always use plural form: `dxis INT[]`
 4. **Variable prefix** is `v_` followed by taxonomy pattern: `v_dxi`
 5. **JSON keys** use the taxonomy pattern: `"dxi"`, `"txi"`, `"mxi"`
@@ -128,18 +128,20 @@ The API layer translates between descriptive names and taxonomy patterns.
 
 ## Special Cases
 
-### MapX Uses `maxi/maxis`
+### MapX Uses `mpxi/mpxis`
 
-MapX is unique in using a four-letter base to avoid confusion with model IDs:
+MapX uses `mpxi/mpxis` to avoid confusion with ModelX (`mxi/mxis`) while maintaining the `-xi` suffix pattern:
 
 ```sql
 -- Correct
-DECLARE v_maxi INT;      -- MapX ID
-DECLARE v_maxis INT[];   -- MapX ID array
+DECLARE v_mpxi INT;      -- MapX ID
+DECLARE v_mpxis INT[];   -- MapX ID array
 
 -- Wrong (conflicts with ModelX)
 DECLARE v_mxi INT;       -- This is ModelX, not MapX!
 ```
+
+The `mp` prefix is consistent with the MapX table's `mpx` field (MapX operation type).
 
 ### Self-Referential Columns
 

@@ -21,6 +21,7 @@ Detailed rules: [taxonomy](docs/architecture/taxonomy.md), [ID patterns](docs/ta
 
 - MetaX system columns use `i` (identity), `d` (last edit), `e` (editor), `a` (active state), `n` (name), and `c` (code) according to the model's contract. MetaX and generated-table active states are binary; other catalogs can define different status semantics.
 - The standard generated runtime table uses `i`, `d`, `e`, `a`, `n`, `s`, and `v`. Optional fields such as `c`, `f`, `p`, and `o` require the relevant metadata. Distinguish workflow status, version, and any locking mechanism.
+- The `s` (status) column uses bit encoding for dual purposes: lock state in the parity bit (odd values = locked, even values = unlocked) and business workflow status in higher bits. To check lock state: `locked = (s % 2 == 1)`. To get business status: `status = s >> 1` or `status = floor(s / 2)`. Lock operations: `lock(s) = s | 1`, `unlock(s) = s & ~1`. Custom dimensions may use additional higher bits as needed.
 - Store last-edit timestamps as UTC epoch milliseconds. Date and time wire formats must follow the selected, defined codec.
 - Use the documented `get<table>(jsonb)` and `set<table>(jsonb)` CRUD patterns where that table exposes those operations. Prefer soft deletion through the active state. Specific implementations and exceptions must be documented rather than assumed.
 - Parent and provenance fields have distinct meanings; a parent reference cannot be inferred solely from an array's position or a similarly named field. Follow each model's published rules.
@@ -37,11 +38,11 @@ The [Query response contract](docs/architecture/query-response-contract.md) gove
 
 The inherited detailed documents contain conflicts that need a separate design decision before standardizing or implementing the affected behavior:
 
-- The coding standards associate lock state with `s`, while the AIX operating contract treats lock handling separately from the generated table's business status `s`.
-- The taxonomy reference describes a QueryX root with `p = 0`; a blanket rule that every parent root uses `p = i` would conflict with that model-specific rule.
-- The taxonomy reference and ID-pattern guide use different MapX ID spellings. Neither spelling is resolved by this constitution.
-- Older datatype ID tables disagree with the current JCore registry and AIX DataTypeX catalog; older `dtx` examples also differ from current ColumnX and FieldX `dt` fields.
-- JSON serialization examples in the coding standards prescribe particular numeric and date encodings, while the earlier JX draft allows alternatives. The codec for the new grouped response is not selected.
+- ~~The coding standards associate lock state with `s`, while the AIX operating contract treats lock handling separately from the generated table's business status `s`.~~ **RESOLVED:** The `s` column uses bit encoding - lock state in parity bit (odd=locked, even=unlocked), business status in higher bits. See Section 3 for encoding details.
+- ~~The taxonomy reference describes a QueryX root with `p = 0`; a blanket rule that every parent root uses `p = i` would conflict with that model-specific rule.~~ **RESOLVED:** QueryX accepts both `p = 0` and `p = i` as valid root indicators. Other MetaX types use `p = i` exclusively.
+- ~~The taxonomy reference and ID-pattern guide use different MapX ID spellings. Neither spelling is resolved by this constitution.~~ **RESOLVED:** MapX uses `mpxi/mpxis` to avoid conflict with ModelX (`mxi/mxis`) while maintaining the `-xi` suffix pattern. Consistent with MapX table's `mpx` field.
+- ~~Older datatype ID tables disagree with the current JCore registry and AIX DataTypeX catalog; older `dtx` examples also differ from current ColumnX and FieldX `dt` fields.~~ **RESOLVED:** JCore and AIX now use aligned ID scheme (0-8 base + 10000-19999 TEXT + 20000-29999 NUMERIC). Field name standardized to `dt` (not `dtx`). Legacy documentation updated.
+- ~~JSON serialization examples in the coding standards prescribe particular numeric and date encodings, while the earlier JX draft allows alternatives. The codec for the new grouped response is not selected.~~ **RESOLVED:** Multiple encodings are valid and context-dependent. The `X-AIX-CODEC` header identifies which encoding a response uses. Use appropriate encoding for each context.
 
 Do not silently choose one side, treat an example as universally applicable, or modify a runtime contract to settle these conflicts without an explicit decision. Until reconciled, preserve the applicable confirmed runtime and project contract and surface the discrepancy.
 

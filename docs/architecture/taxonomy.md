@@ -130,7 +130,7 @@ JCore uses **group-specific patterns** instead of generic `txi` for type referen
 | QueryX | **qxi** | **qxis** | Query ID reference |
 | ParamX | **pxi** | **pxis** | Parameter ID reference |
 | SQLX | **sxi** | **sxis** | SQL ID reference |
-| MapX | **mapxi** | **mapxis** | Unified rule ID reference |
+| MapX | **mpxi** | **mpxis** | Unified rule ID reference |
 | TypeX | **tx** | **txs** | Type ID reference (generic) |
 
 ---
@@ -512,7 +512,7 @@ Before claiming JCore compliance, verify:
 ```
 dxi/dxis    txi/txis    cxi/cxis    mxi/mxis
 fxi/fxis    qxi/qxis    pxi/pxis    sxi/sxis
-mapxi/mapxis           tx/txs
+mpxi/mpxis            tx/txs
 ```
 
 ### Type Patterns

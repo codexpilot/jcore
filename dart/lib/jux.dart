@@ -13,7 +13,6 @@
 ///
 /// - **ViewModel**: Base class with reactive state (loading, error)
 /// - **WorkspaceViewModel**: Workspace-level navigation and state
-/// - **ComposedViewModel**: Surface-level with panel composition
 /// - **JuxFormViewModel**: Edit views with validation and dirty tracking
 /// - **JuxCollectionViewModel**: List views with pagination and search
 /// - **JuxInspectionViewModel**: Read-only detail views
@@ -43,7 +42,7 @@
 /// ```
 /// Workspace → Surface → Panel → Control
 ///     ↓         ↓         ↓        ↓
-/// WorkspaceVM ComposedVM FormVM   FieldControl
+/// WorkspaceCtrl SurfaceCtrl PanelVM  FieldControl
 ///     ↓         ↓         ↓
 /// QueryService (from package:jcore/data.dart)
 /// ```

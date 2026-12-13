@@ -42,6 +42,7 @@ import remain `jcore` and `package:jcore/jcore.dart`.
 - **data** - Data types, exact numeric values, JSONC, and QueryService interface
 - **models** - MetaX models (Go and Dart implementations)
 - **jux** - UI/UX framework with reactive ViewModels (Dart)
+- **metax** - MetaX session, schema sync, and native client support (Dart)
 
 **Planned:**
 - jsync and other language implementations
@@ -80,7 +81,7 @@ Contributor credit is listed in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
 JCore defines the canonical taxonomy for AIX MetaX systems:
 
-**10 Core MetaX Types:**
+**11 Core MetaX Types:**
 1. **DomainX** - Domain hierarchy and scope configuration
 2. **TypeG** - Type group catalog (organizes types into semantic categories)
 3. **TypeX** - Type catalog (all system types with group-based ID construction)
@@ -91,6 +92,7 @@ JCore defines the canonical taxonomy for AIX MetaX systems:
 8. **QueryX** - Query operation metadata
 9. **ParamX** - Query parameter metadata
 10. **SqlX** - SQL template metadata
+11. **MapX** - Relationship and mapping registry
 
 **Taxonomy Documentation:**
 - **[ID Patterns](docs/taxonomy/ID-PATTERNS.md)** - Singular/plural ID naming (dxi/dxis, mxi/mxis, etc.)
@@ -193,6 +195,112 @@ JUX ViewModels use MetaX metadata for:
 - **QueryX bindings**: List, get, save, delete operations
 
 This enables a single ViewModel to work with customer, sales_order, or any other model without modification.
+
+## MetaX Module
+
+**MetaX** provides session management, schema synchronization, and state coordination for native Flutter applications built on the AIX metadata platform.
+
+### Architecture
+
+```
+MetaX (Native Client Support)
+   ↓
+MetaXAppController → RecordWorkspaceController → SurfaceController
+   (Bootstrap)         (Destinations/Surfaces)      (Panel/Draft)
+       ↓                      ↓                           ↓
+   Gateway             DbContext Cache              ViewModels
+       ↓                      ↓                           ↓
+   AIXHub             Query Results               User Interface
+```
+
+### Core Controllers
+
+**1. MetaXAppController** (`package:jcore/metax.dart`)
+- Bootstrap lifecycle: sign-in → schema sync → channel selection → active
+- Schema validation and retry on failure
+- Late response protection (generation-based)
+- Multi-window session coordination
+
+**2. RecordWorkspaceController** (`package:jcore/jux.dart`)
+- Destination navigation with history
+- Retained surfaces across navigation
+- Draft preservation across all surfaces
+- Guarded sign-out (protects pending edits)
+
+**3. SurfaceController** (`package:jcore/jux.dart`)
+- Selection and panel transitions
+- Visit token isolation (prevents stale callbacks)
+- Draft revision counter (concurrent edit detection)
+- Save semantics: preserve typing during async save
+
+### Key Features
+
+- ✅ Full application lifecycle (sign-in → active → sign-out)
+- ✅ Automatic schema sync from AIXHub
+- ✅ Multi-window support with isolated data scopes
+- ✅ Concurrent edit detection and resolution
+- ✅ Late response protection via generation counters
+- ✅ Guard mechanisms for pending drafts
+
+### Usage Example
+
+```dart
+import 'package:jcore/data.dart';
+import 'package:jcore/jux.dart';
+import 'package:jcore/metax.dart';
+
+// 1. Create gateway with HTTP transport
+final gateway = MetaXGateway(baseUrl: 'https://api.example.com');
+
+// 2. Create app controller
+final app = MetaXAppController(
+  appId: 'my-app',
+  client: gateway,
+  validateSchema: (schema) {
+    // Optional: validate workspace schema
+    if (schema.version < requiredVersion) {
+      throw Exception('Schema version too old');
+    }
+  },
+);
+
+// 3. Sign in
+await app.signIn(username, password);
+
+// 4. On sync success, select channel
+if (app.stage == MetaXStage.selectingChannel) {
+  app.selectChannel(channelId);
+}
+
+// 5. Create workspace controller for active window
+final workspace = RecordWorkspaceController(
+  router: app.router,
+  dbContext: app.data!.dbContext,
+  path: 'app.workspace',
+  workspace: workspaceDef,
+  surfaces: surfaceDefs,
+  panels: panelDefs,
+  sources: dataSources,
+);
+
+// 6. Navigate to destination
+workspace.activate('modelx');
+
+// 7. Access active surface
+final surface = workspace.active;
+await surface?.startEdit();
+surface?.updateField('name', 'New Value', surface.currentVisit!);
+await surface?.save(surface.draftRevision);
+```
+
+### Integration with AIX Platform
+
+The MetaX module connects native Flutter applications to the AIX platform:
+
+- **MetaXGateway**: HTTP transport to AIXHub for authentication and schema sync
+- **MetaXQueryService**: Routes DbContext queries to AIXHub QueryX endpoints
+- **MetaXWorkspaceSchema**: Synced workspace, surface, and panel definitions
+- **FieldRules**: Metadata-driven validation from FieldX definitions
 
 ## Verification
 
