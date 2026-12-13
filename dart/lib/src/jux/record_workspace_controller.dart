@@ -1,0 +1,174 @@
+import 'dart:async';
+
+import '../data/db_context.dart';
+import 'state_handle.dart';
+import 'state_router.dart';
+import 'surface_controller.dart';
+import 'uidef.dart';
+
+/// A configured source for a record surface. Multiple destinations can use it.
+typedef RecordSource = ({int modelId, int writeQueryId});
+
+/// Retains the surfaces and destination history for one window.
+///
+/// The application owns the scoped router and database. Closing this workspace
+/// releases its subscriptions without invalidating other windows.
+final class RecordWorkspaceController {
+  RecordWorkspaceController({
+    required this.router,
+    required this.dbContext,
+    required this.path,
+    required this.workspace,
+    required this.surfaces,
+    required this.panels,
+    required this.sources,
+  }) {
+    for (final destination in workspace.destinations) {
+      final composition = surfaces[destination.viewKey]?.panels;
+      final panel = panels[composition?.mobile.startingPanel];
+      if (panel == null || !sources.containsKey(panel.dataSchemaRef)) {
+        throw FormatException('Missing data binding for ${destination.id}.');
+      }
+    }
+    handle = router.register(path, this);
+    activate(workspace.initialDestination);
+  }
+
+  final StateRouter router;
+  final DbContext dbContext;
+  final String path;
+  final WorkspaceDef workspace;
+  final Map<String, SurfaceDef> surfaces;
+  final Map<String, PanelDef> panels;
+  final Map<String, RecordSource> sources;
+  late final StateHandle handle;
+  final _open = <String, SurfaceController>{};
+  final _history = <String>[];
+  bool _disposed = false;
+
+  String? get activeDestination => _history.lastOrNull;
+  SurfaceController? get active => _open[activeDestination];
+  bool get hasChanges => _open.values.any((s) => s.hasChanges);
+  bool get isSaving => _open.values.any((s) => s.isSaving);
+  bool get canGoBack => _history.length > 1 || (active?.canGoBack ?? false);
+
+  PanelComposition _composition(String id) {
+    final destination = workspace.destinations.firstWhere((d) => d.id == id);
+    return surfaces[destination.viewKey]!.panels!;
+  }
+
+  void activate(String id) {
+    if (_disposed || activeDestination == id) return;
+    final mobile = _composition(id).mobile;
+    if (!_open.containsKey(id)) {
+      final code = panels[mobile.startingPanel]!.dataSchemaRef;
+      final source = sources[code]!;
+      final surface = SurfaceController.attached(
+        router: router,
+        path: '$path.${Uri.encodeComponent(id).replaceAll('.', '%2E')}',
+        dbContext: dbContext,
+        modelId: source.modelId,
+        writeQueryId: source.writeQueryId,
+        initialPanel: mobile.startingPanel,
+      );
+      _open[id] = surface;
+      unawaited(_load(surface, code));
+    }
+    _history.remove(id);
+    _history.add(id);
+    router.notify(handle, this);
+  }
+
+  Future<void> _load(SurfaceController surface, String code) async {
+    await surface.initialize(code);
+    if (!_disposed && _open.containsValue(surface)) await surface.load();
+  }
+
+  /// Navigation retains drafts. Closing releases only the selected destination.
+  Future<void> close(Future<bool> Function() confirmDiscard) async {
+    final surface = active;
+    if (surface == null || !await _mayLeave(surface, confirmDiscard)) return;
+    _open.remove(_history.removeLast())!.dispose();
+    router.notify(handle, this);
+  }
+
+  Future<bool> _mayLeave(
+    SurfaceController surface,
+    Future<bool> Function() confirmDiscard,
+  ) async {
+    if (surface.isSaving) return false;
+    final revision = surface.draftRevision;
+    final visit = surface.currentVisit;
+    if (surface.hasChanges && !await confirmDiscard()) return false;
+    return !_disposed && identical(surface, active) && !surface.isSaving &&
+        visit == surface.currentVisit && revision == surface.draftRevision;
+  }
+
+  /// Resolve the transition from the current definition, never the screen width.
+  Future<void> dispatch(
+    SurfaceController target,
+    String command, {
+    required Future<bool> Function() confirmDiscard,
+    Object? recordId,
+  }) async {
+    if (_disposed || !identical(target, active)) return;
+    final panel = panels[target.activePanel]!;
+    final transition = _composition(activeDestination!).mobile.transitions[command];
+    if (command != 'select_row' && command != 'back' &&
+        !panel.commands.any((c) => c.command == command)) return;
+    switch (command) {
+      case 'refresh':
+        await target.load(force: true);
+      case 'select_row':
+        if (transition == null || recordId == null || target.currentVisit != null) return;
+        target.selectRecord(recordId);
+        target.navigateToPanel(transition);
+      case 'edit':
+      case 'create':
+        if (transition == null || target.currentVisit != null) return;
+        if (command == 'edit') {
+          await target.startEdit();
+        } else {
+          target.startCreate();
+        }
+        if (!_disposed && _open.containsValue(target) && target.currentVisit != null) {
+          target.navigateToPanel(transition);
+        }
+      case 'save':
+        if (target.currentVisit != null && !target.isSaving) {
+          await target.save(target.draftRevision);
+        }
+      case 'cancel':
+      case 'back':
+        if (!await _mayLeave(target, confirmDiscard)) return;
+        if (target.currentVisit != null) target.cancelEdit();
+        if (!target.goBack() && _history.length > 1) {
+          _history.removeLast();
+          router.notify(handle, this);
+        }
+    }
+  }
+
+  /// Recheck the retained visits after returning from a modal confirmation.
+  Future<bool> confirmDiscardAll(Future<bool> Function() confirm) async {
+    if (_disposed || isSaving) return false;
+    final visits = {
+      for (final s in _open.values) s: (s.currentVisit, s.draftRevision),
+    };
+    if (!await confirm() || _disposed || isSaving) return false;
+    return visits.length == _open.length && _open.values.every(
+      (s) => visits[s] == (s.currentVisit, s.draftRevision),
+    );
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final surface in _open.values) {
+      surface.dispose();
+    }
+    _open.clear();
+    _history.clear();
+    router.release(handle);
+  }
+}

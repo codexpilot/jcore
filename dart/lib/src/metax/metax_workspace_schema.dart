@@ -1,0 +1,159 @@
+import 'package:jcore/jux.dart' as jux;
+
+/// Validated AIXHub UX definitions for one MetaX workspace.
+class MetaXWorkspaceSchema {
+  const MetaXWorkspaceSchema._(
+    this.workspace,
+    this.surface,
+    this.surfaces,
+    this.panels,
+  );
+
+  factory MetaXWorkspaceSchema.fromJson(Map<String, dynamic> json) {
+    final workspace = jux.WorkspaceDef.fromJson(
+      json['workspace'] as Map<String, dynamic>,
+    );
+    final surfaces = (json['surfaces'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(jux.SurfaceDef.fromJson);
+    final panels = (json['panels'] as List).cast<Map<String, dynamic>>().map(
+      jux.PanelDef.fromJson,
+    );
+    final registry = <String, jux.UIDef>{};
+    for (final definition in [workspace, ...surfaces, ...panels]) {
+      if (registry.containsKey(definition.key)) {
+        throw FormatException('Duplicate UX definition ${definition.key}.');
+      }
+      registry[definition.key] = definition;
+    }
+    final errors = [
+      for (final definition in registry.values)
+        ...definition.validate(registry),
+    ];
+    if (errors.isNotEmpty) throw FormatException(errors.join(' '));
+
+    // Phase 1 supports multiple destinations (ModelX, TableX)
+    if (workspace.destinations.isEmpty) {
+      throw const FormatException(
+        'Workspace requires at least one destination.',
+      );
+    }
+
+    // Validate and collect all surfaces and panels
+    final allPanelKeys = <String>{};
+    for (final destination in workspace.destinations) {
+      final surface = registry[destination.viewKey] as jux.SurfaceDef?;
+      if (surface == null) {
+        throw FormatException('Surface ${destination.viewKey} not found.');
+      }
+      final composition = surface.panels;
+      final collectionKey = composition?.desktop.left;
+      if (composition == null ||
+          collectionKey == null ||
+          registry[collectionKey]?.uix != jux.UIX.collectionPanel ||
+          surface.viewModelBinding != 'composed') {
+        throw FormatException('Invalid surface for ${destination.id}.');
+      }
+      allPanelKeys.addAll({
+        collectionKey,
+        ?composition.desktop.center,
+        ?composition.desktop.right,
+        composition.mobile.startingPanel,
+        ...composition.mobile.transitions.values,
+      });
+    }
+
+    // Use initial destination for backward compatibility
+    final initialDestId = workspace.initialDestination;
+    final initialDest = workspace.destinations.firstWhere(
+      (d) => d.id == initialDestId,
+      orElse: () => workspace.destinations.first,
+    );
+    final initialSurface = registry[initialDest.viewKey] as jux.SurfaceDef;
+
+    // Build surfaces map for multi-destination support
+    final surfacesMap = Map<String, jux.SurfaceDef>.unmodifiable({
+      for (final destination in workspace.destinations)
+        destination.viewKey: registry[destination.viewKey] as jux.SurfaceDef,
+    });
+
+    return MetaXWorkspaceSchema._(
+      workspace,
+      initialSurface,
+      surfacesMap,
+      Map.unmodifiable({
+        for (final key in allPanelKeys) key: registry[key] as jux.PanelDef,
+      }),
+    );
+  }
+
+  final jux.WorkspaceDef workspace;
+  final jux.SurfaceDef surface;
+  final Map<String, jux.SurfaceDef> surfaces;
+  final Map<String, jux.PanelDef> panels;
+
+  String get modelCode => panels[surface.panels!.desktop.left]!.dataSchemaRef;
+
+  String modelCodeForSurface(jux.SurfaceDef surface) =>
+      panels[surface.panels!.desktop.left]!.dataSchemaRef;
+
+  void validateBindings({
+    required Set<String> readFields,
+    required Set<String> writeFields,
+    required int readQueryId,
+    required int writeQueryId,
+    String? modelCode,
+  }) {
+    final code = modelCode ?? this.modelCode;
+    for (final panel in panels.values) {
+      // Skip panels from other models (multi-destination support)
+      if (panel.dataSchemaRef != code) {
+        continue;
+      }
+      for (final field in panel.fields) {
+        if (!readFields.contains(field.key)) {
+          throw FormatException(
+            '${panel.key} references unknown field ${field.key}.',
+          );
+        }
+        if (panel.uix != jux.UIX.formPanel) continue;
+        final supported = switch (field.control) {
+          'display' ||
+          'text' ||
+          'number' ||
+          'int64' ||
+          'numeric' ||
+          'toggle' => true,
+          'domain_selector' => field.key == 'dxi',
+          'typex_selector' => field.key == 'mtx' || field.key == 'ttx',
+          'dimensional_typex_selector' => field.key == 'ttx',
+          _ => false,
+        };
+        if (!supported) {
+          throw FormatException(
+            '${panel.key} has unsupported control ${field.control} for ${field.key}.',
+          );
+        }
+        if (!field.readOnly &&
+            field.control != 'display' &&
+            !writeFields.contains(field.key)) {
+          throw FormatException(
+            '${panel.key} cannot write field ${field.key}.',
+          );
+        }
+      }
+      for (final command in panel.commands) {
+        final expectedQuery = switch (command.command) {
+          'refresh' => readQueryId,
+          'save' => writeQueryId,
+          _ => null,
+        };
+        if (command.operation != expectedQuery) {
+          throw FormatException(
+            '${panel.key} has an invalid ${command.command} binding.',
+          );
+        }
+      }
+    }
+  }
+}

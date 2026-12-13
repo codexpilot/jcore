@@ -1,0 +1,145 @@
+import 'package:jcore/data.dart' show parseRegisteredDataTypeId;
+
+class MetaXModel {
+  const MetaXModel({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.readQueryId,
+    required this.writeQueryId,
+    this.composedQueryIds = const {},
+  });
+
+  final int id;
+  final String code;
+  final String name;
+  final int readQueryId;
+  final int writeQueryId;
+  final Set<int> composedQueryIds;
+}
+
+class MetaXField {
+  const MetaXField({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.position,
+    required this.typeId,
+    required this.typeName,
+    this.isArray = false,
+    this.encoding,
+    this.catalogTypeId,
+    this.fieldTypeId,
+  });
+
+  factory MetaXField.fromProjection(Map<String, dynamic> json) {
+    final typeName = (json['dataTypeName'] as String).toUpperCase();
+    return MetaXField(
+      id: json['id'] as int,
+      code: json['code'] as String,
+      name: json['name'] as String,
+      position: json['position'] as int,
+      // Convert AIXHub type IDs to JCore type IDs
+      typeId:
+          parseRegisteredDataTypeId(typeName) ??
+          (throw FormatException('Unknown AIXHub type name: $typeName')),
+      typeName: typeName,
+      isArray: json['isArray'] == true,
+      encoding: json['encoding'] as String?,
+    );
+  }
+
+  final int id;
+  final String code;
+  final String name;
+  final int position;
+  final int typeId;
+  final String typeName;
+  final bool isArray;
+  final String? encoding;
+  final int? catalogTypeId;
+  final int? fieldTypeId;
+
+  MetaXField asCatalogField(Map<String, dynamic> definition) => MetaXField(
+    id: definition['i'] as int,
+    code: code,
+    name: definition['n'] as String,
+    position: position,
+    typeId: typeId,
+    typeName: typeName,
+    isArray: isArray,
+    encoding: encoding,
+    catalogTypeId: definition['dt'] as int?,
+    fieldTypeId: definition['ftx'] as int?,
+  );
+}
+
+class DomainXEntry {
+  const DomainXEntry({
+    required this.id,
+    required this.name,
+    required this.active,
+    required this.parent,
+  });
+
+  factory DomainXEntry.fromJson(Map<String, dynamic> json) => DomainXEntry(
+    id: json['i'] as int,
+    name: json['n'] as String,
+    active: json['a'] as int,
+    parent: json['p'] as int,
+  );
+
+  final int id;
+  final String name;
+  final int active;
+  final int parent;
+}
+
+class TypeXEntry {
+  const TypeXEntry({
+    required this.id,
+    required this.key,
+    required this.name,
+    required this.group,
+    required this.code,
+    required this.active,
+    this.dateLastEdit,
+    this.lastEditor,
+    this.dataType,
+  });
+
+  factory TypeXEntry.fromJson(Map<String, dynamic> json) => TypeXEntry(
+    id: json['i'] as int,
+    key: json['k'] as int,
+    name: json['n'] as String,
+    group: json['tgi'] as int,
+    code: json['c'] as String,
+    active: json['a'] as int,
+    dateLastEdit: json['d'] as int?,
+    lastEditor: json['e'] as int?,
+    dataType: json['dt'] as int?,
+  );
+
+  final int id;
+  final int key;
+  final String name;
+  final int group;
+  final String code;
+  final int active;
+  final int? dateLastEdit;
+  final int? lastEditor;
+  final int? dataType;
+
+  String get displayName => '$id - $name';
+  bool get isActive => active == 1;
+}
+
+class MetaXApiException implements Exception {
+  const MetaXApiException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}

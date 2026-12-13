@@ -1,10 +1,9 @@
+import 'dart:async';
+
 import 'package:test/test.dart';
 import 'package:jcore/jux.dart';
 import 'package:jcore/data.dart';
-import 'package:jcore/models.dart';
 
-/// Minimal mock for testing - SurfaceController will be fully tested
-/// with real DbContext integration tests in Week 2+
 void main() {
   group('SurfaceController - Basic Structure', () {
     test('constructor initializes with required dependencies', () {
@@ -23,52 +22,6 @@ void main() {
       expect(controller.draftRevision, equals(0));
       expect(controller.hasChanges, isFalse);
       expect(controller.isSaving, isFalse);
-    });
-
-    test('visit token isolation - stale tokens are ignored', () {
-      final router = StateRouter();
-      final handle = router.register('test.surface', {});
-      final dbContext = DbContext();
-
-      final controller = SurfaceController(
-        router: router,
-        handle: handle,
-        dbContext: dbContext,
-        modelId: 104,
-      );
-
-      // Create a draft manually for testing
-      final record = RecordX(
-        modelId: 104,
-        recordId: 42,
-        schemaVersion: 1,
-        recordVersion: 1,
-      );
-
-      // Simulate having a draft (normally done via startEdit)
-      // This is testing the token validation logic only
-
-      final visit1 = VisitToken.generate();
-      final visit2 = VisitToken.generate();
-
-      expect(visit1, isNot(equals(visit2)));
-    });
-
-    test('draft revision increments on field updates', () {
-      final router = StateRouter();
-      final handle = router.register('test.surface', {});
-
-      final controller = SurfaceController(
-        router: router,
-        handle: handle,
-        dbContext: DbContext(),
-        modelId: 104,
-      );
-
-      expect(controller.draftRevision, equals(0));
-
-      // Note: Full updateField testing requires DbContext mock
-      // This test verifies the structure exists
     });
 
     test('dispose releases resources', () {
@@ -198,4 +151,345 @@ void main() {
       expect(json['c'], equals('code123'));
     });
   });
+
+  group('Retained record Surface', () {
+    late StateRouter router;
+    late _Queries queries;
+    late DbContext db;
+    late SurfaceController surface;
+
+    Future<SurfaceController> attach(String path) async {
+      final owner = SurfaceController.attached(
+        router: router,
+        path: path,
+        dbContext: db,
+        modelId: 104,
+        writeQueryId: 208,
+        initialPanel: 'collection',
+      );
+      addTearDown(owner.dispose);
+      await owner.initialize('modelx');
+      await owner.load();
+      return owner;
+    }
+
+    setUp(() async {
+      router = StateRouter();
+      queries = _Queries();
+      db = DbContext(queryService: queries)
+        ..registerModelQueries([
+          ModelQueryBinding(queryId: 207, modelId: 104, refreshesCache: true),
+          ModelQueryBinding(
+            queryId: 208,
+            modelId: 104,
+            invalidatesModelIds: {104},
+          ),
+        ]);
+      surface = await attach('modelx');
+    });
+
+    Future<VisitToken> openEditor() async {
+      surface.selectRecord(42);
+      surface.navigateToPanel('inspection');
+      await surface.startEdit();
+      surface.navigateToPanel('form');
+      return surface.currentVisit!;
+    }
+
+    test(
+      'typed registration retains selection and draft across observers',
+      () async {
+        final updates = <SurfaceController>[];
+        final (initial, token) = router.enroll<SurfaceController>(
+          surface.handle,
+          updates.add,
+        );
+        expect(initial, same(surface));
+        expect(initial.activePanel, 'collection');
+        expect(initial.goBack(), isFalse);
+        final visit = await openEditor();
+        expect(updates.last, same(surface));
+        router.unroll(surface.handle, token);
+        final count = updates.length;
+        surface.updateField('n', 'Beta', visit);
+        expect(updates, hasLength(count));
+        final (restored, _) = router.enroll<SurfaceController>(
+          surface.handle,
+          (_) {},
+        );
+        expect(restored.activePanel, 'form');
+        expect(restored.draftRecord!['n'], 'Beta');
+        expect(restored.draftRecord, same(restored.draftRecord));
+        expect(restored.selectedRecord!['n'], 'Original');
+        expect(
+          () => restored.draftRecord!['n'] = 'mutated',
+          throwsUnsupportedError,
+        );
+        expect(queries.reads, 1);
+      },
+    );
+
+    test('two destinations share reads, retain independent drafts and release the last subscription', () async {
+      final mirror = await attach('modelx_alt');
+      expect(db.modelConsumers(104), hasLength(2));
+      expect(queries.reads, 1);
+      expect(mirror.records, same(surface.records));
+      final visit = await openEditor();
+      surface.updateField('n', 'First draft', visit);
+      mirror.selectRecord(43);
+      await mirror.startEdit();
+      mirror.updateField('n', 'Second draft', mirror.currentVisit!);
+      final read = queries.delayRead = Completer<DataModel>();
+      final first = surface.load(force: true);
+      final second = mirror.load(force: true);
+      expect(queries.reads, 2);
+      read.complete(_records('Refreshed'));
+      await Future.wait([first, second]);
+      expect(surface.records, same(mirror.records));
+      expect(surface.selectedRecord!['n'], 'Refreshed');
+      expect(surface.draftRecord!['n'], 'First draft');
+      expect(mirror.draftRecord!['n'], 'Second draft');
+      expect(mirror.selectedRecord!['n'], 'Other');
+      surface.dispose();
+      expect(db.modelConsumers(104), hasLength(1));
+      mirror.dispose();
+      expect(db.getModelSnapshot(104), isNull);
+      expect(router.lookup('modelx_alt'), isNull);
+    });
+
+    test('closing and reopening rejects the previous publication', () async {
+      final read = queries.delayRead = Completer<DataModel>();
+      final pending = surface.load(force: true);
+      surface.dispose();
+      final replacement = await attach('modelx');
+      read.complete(_records('Stale'));
+      await pending;
+      expect(replacement.records.first['n'], 'Original');
+      expect(replacement.loadError, isNull);
+      expect(queries.reads, 3);
+    });
+
+    test(
+      'replays edits, clears and reversions made after submission exactly once',
+      () async {
+        final visit = await openEditor();
+        surface.updateField('n', 'Alpha', visit);
+        surface.updateField('c', 'Submitted code', visit);
+        final write = queries.delayWrite = Completer<DataModel>();
+        final pending = surface.save(surface.draftRevision);
+        expect(surface.isSaving, isTrue);
+        surface.updateField('n', 'Beta', visit);
+        surface.updateField('c', 'Old code', visit);
+        surface.updateField('note', null, visit);
+        await surface.save(surface.draftRevision);
+        expect(queries.writes, [
+          {'i': BigInt.from(42), 'v': 1, 'n': 'Alpha', 'c': 'Submitted code'},
+        ]);
+        write.complete(queries.saved);
+        await pending;
+        expect(surface.currentVisit, visit);
+        expect(surface.activePanel, 'form');
+        expect(surface.selectedRecord!['n'], 'Alpha');
+        expect(surface.draftRecord!['n'], 'Beta');
+        expect(surface.draftRecord!['note'], isNull);
+        expect(surface.draftRecord!['c'], 'Old code');
+        expect(surface.hasChanges, isTrue);
+        expect(surface.isSaving, isFalse);
+        expect(surface.draftRevision, 5);
+        await surface.save(surface.draftRevision);
+        expect(queries.writes.last, {
+          'i': BigInt.from(42),
+          'v': 2,
+          'n': 'Beta',
+          'c': 'Old code',
+          'note': null,
+        });
+        expect(surface.hasChanges, isFalse);
+        expect(surface.activePanel, 'inspection');
+        expect(surface.currentVisit, isNull);
+        expect(queries.reads, 3);
+      },
+    );
+
+    test(
+      'an insert adopts the returned identity for the next update',
+      () async {
+        surface.startCreate();
+        surface.navigateToPanel('form');
+        final visit = surface.currentVisit!;
+        surface.updateField('n', 'Alpha', visit);
+        final write = queries.delayWrite = Completer<DataModel>();
+        final pending = surface.save(surface.draftRevision);
+        surface.updateField('n', 'Beta', visit);
+        write.complete(queries.saved);
+        await pending;
+        expect(queries.writes.single, {'i': 0, 'n': 'Alpha'});
+        expect(surface.draftRecord!['i'], BigInt.from(42));
+        await surface.save(surface.draftRevision);
+        expect(queries.writes.last, {
+          'i': BigInt.from(42),
+          'v': 2,
+          'n': 'Beta',
+        });
+        expect(surface.activePanel, 'collection');
+      },
+    );
+
+    test(
+      'failed writes preserve the latest draft and baseline for retry',
+      () async {
+        final visit = await openEditor();
+        surface.updateField('n', 'Alpha', visit);
+        final write = queries.delayWrite = Completer<DataModel>();
+        final pending = surface.save(surface.draftRevision);
+        surface.updateField('n', 'Beta', visit);
+        write.completeError(StateError('offline'));
+        await pending;
+        expect(surface.saveError, contains('offline'));
+        expect(surface.selectedRecord!['n'], 'Original');
+        expect(surface.draftRecord!['n'], 'Beta');
+        expect(surface.isSaving, isFalse);
+        expect(queries.reads, 1);
+        await surface.save(surface.draftRevision);
+        expect(surface.saveError, isNull);
+        expect(queries.writes.last, {
+          'i': BigInt.from(42),
+          'v': 1,
+          'n': 'Beta',
+        });
+      },
+    );
+
+    test(
+      'refresh retry after a successful write never resubmits the record',
+      () async {
+        final visit = await openEditor();
+        surface.updateField('n', 'Saved', visit);
+        queries.failRead = true;
+        await surface.save(surface.draftRevision);
+        expect(
+          surface.refreshWarning,
+          contains('Saved, but the collection could not refresh'),
+        );
+        expect(surface.activePanel, 'inspection');
+        expect(surface.selectedRecord!['n'], 'Saved');
+        expect(surface.saveError, isNull);
+        expect(surface.draftRecord, isNull);
+        surface.goBack();
+        expect(surface.loadError, contains('Load failed'));
+        await surface.load(force: true);
+        expect(surface.loadError, isNull);
+        expect(surface.refreshWarning, isNull);
+        expect(surface.records.first['n'], 'Saved');
+        expect(queries.writes, hasLength(1));
+      },
+    );
+
+    test('late input and completion cannot replace a new visit at the same revision', () async {
+      final visit = await openEditor();
+      surface.updateField('n', 'First', visit);
+      final write = queries.delayWrite = Completer<DataModel>();
+      final pending = surface.save(surface.draftRevision);
+      surface.cancelEdit();
+      await surface.startEdit();
+      final nextVisit = surface.currentVisit!;
+      surface.updateField('n', 'Second', nextVisit);
+      surface.updateField('n', 'Stale', visit);
+      write.complete(queries.saved);
+      await pending;
+      expect(surface.currentVisit, nextVisit);
+      expect(surface.draftRevision, 1);
+      expect(surface.activePanel, 'form');
+      expect(surface.draftRecord!['n'], 'Second');
+      expect(surface.isSaving, isFalse);
+    });
+
+    test('session retirement invalidates in-flight writes', () async {
+      final visit = await openEditor();
+      surface.updateField('n', 'First', visit);
+      final write = queries.delayWrite = Completer<DataModel>();
+      final pending = surface.save(surface.draftRevision);
+      db.clear();
+      write.complete(queries.saved);
+      await pending;
+      expect(surface.draftRecord, isNull);
+      expect(surface.selectedRecord, isNull);
+      expect(surface.activePanel, 'collection');
+      expect(surface.saveError, isNull);
+      expect(surface.records, isEmpty);
+    });
+  });
+}
+
+DataModel _records(
+  String name, {
+  String code = 'Old code',
+  String? note = 'Hint',
+  int version = 1,
+  bool single = false,
+}) => DataModel(
+  meta: [
+    Metadata(i: 104, c: 'modelx', n: 'ModelX', t: 300000, p: 0),
+    for (final (index, code) in ['i', 'n', 'c', 'note', 'v'].indexed)
+      Metadata(i: index + 1, c: code, n: code, t: 400000, p: 104),
+  ],
+  data: [
+    [BigInt.from(42), name, code, note, version],
+    if (!single) [BigInt.from(43), 'Other', '', null, 1],
+  ],
+);
+
+class _Queries implements QueryService {
+  int reads = 0;
+  final writes = <Map<String, dynamic>>[];
+  bool failRead = false;
+  Completer<DataModel>? delayRead;
+  Completer<DataModel>? delayWrite;
+  DataModel collection = _records('Original');
+  late DataModel saved;
+
+  @override
+  Future<DataModel> executeQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) async {
+    if (queryId == 207) {
+      reads++;
+      if (failRead) {
+        failRead = false;
+        throw StateError('offline');
+      }
+      final read = delayRead;
+      delayRead = null;
+      if (read != null) return read.future;
+      return collection;
+    }
+    if (queryId != 208) throw StateError('Unexpected query $queryId');
+    writes.add(params);
+    final next = {...collection.rowsByCode.first, ...params};
+    final version = (next['v'] as int) + 1;
+    collection = _records(
+      next['n'],
+      code: next['c'],
+      note: next['note'],
+      version: version,
+    );
+    saved = DataModel(meta: collection.meta, data: [collection.data.first]);
+    final write = delayWrite;
+    delayWrite = null;
+    if (write != null) return write.future;
+    return saved;
+  }
+
+  @override
+  Future<List<DataModel>> executeComposedQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<PagedQueryResult> executePagedQuery(
+    int queryId,
+    Map<String, dynamic> params,
+  ) => throw UnimplementedError();
 }

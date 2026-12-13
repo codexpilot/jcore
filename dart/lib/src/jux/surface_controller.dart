@@ -1,101 +1,126 @@
-/// Surface-level state management (no Flutter dependencies).
-///
-/// SurfaceController manages:
-/// - DbContext subscription for cached model data
-/// - RecordX draft for editing (with visit token isolation)
-/// - Selected record ID
-/// - Panel navigation history
-/// - Draft revision counter for concurrent Save + typing detection
-///
-/// Usage:
-/// ```dart
-/// final router = StateRouter();
-/// final handle = router.register('app.workspace.surface', surfaceState);
-///
-/// final controller = SurfaceController(
-///   router: router,
-///   handle: handle,
-///   dbContext: DbContext.instance,
-///   modelId: 104,
-/// );
-///
-/// await controller.initialize('modelx');
-///
-/// // Select and edit
-/// controller.selectRecord('42');
-/// await controller.startEdit();
-/// final visit = controller.currentVisit!;
-/// controller.updateField('n', 'New Name', visit);
-///
-/// // Save
-/// final capturedRevision = controller.draftRevision;
-/// await controller.save(capturedRevision);
-///
-/// // Dispose
-/// controller.dispose();
-/// ```
+/// Record Surface state shared by native and other Dart hosts.
 library;
 
-import 'dart:async';
-
 import '../data/db_context.dart';
-import '../model/data_model.dart';
+import '../data/edited_values.dart';
 import '../data/record_x.dart';
-import 'state_handle.dart';
+import '../model/data_model.dart';
 import 'state_router.dart';
 import 'visit_token.dart';
 
-/// Surface-level controller coordinating DbContext, drafts, and StateRouter.
+/// Owns one destination's selection, navigation and edit visit. The collection
+/// snapshot lives in the injected [DbContext] and can serve many destinations.
 class SurfaceController {
+  /// Compatibility constructor for callers with an existing map registration.
   SurfaceController({
-    required StateRouter router,
-    required StateHandle handle,
-    required DbContext dbContext,
-    required int modelId,
-  }) : _router = router,
-       _handle = handle,
-       _dbContext = dbContext,
-       _modelId = modelId;
+    required this._router,
+    required this._handle,
+    required this._dbContext,
+    required this._modelId,
+    this._writeQueryId = 5001,
+  }) : _path = null;
+
+  /// Registers this controller as the typed owner. Both initial enrollment
+  /// and subsequent notifications expose this same live controller.
+  SurfaceController.attached({
+    required this._router,
+    required String path,
+    required this._dbContext,
+    required this._modelId,
+    required this._writeQueryId,
+    required String initialPanel,
+  }) : _path = path {
+    _panelHistory.add(initialPanel);
+    _handle = _router.register(path, this);
+  }
 
   final StateRouter _router;
-  final StateHandle _handle;
+  final String? _path;
+  late final StateHandle _handle;
   final DbContext _dbContext;
   final int _modelId;
-
+  final int _writeQueryId;
+  final List<String> _panelHistory = [];
   ModelCacheSubscription? _cacheSubscription;
-  DataModel? _snapshot;
+  ModelCacheSnapshot? _snapshot;
+  Object? _selectedRecordId;
+  DataModel? _selection;
   RecordX? _draft;
-  String? _selectedRecordId;
+  Map<String, dynamic>? _projection;
   VisitToken? _currentVisit;
   int _draftRevision = 0;
-  bool _isSaving = false;
-  final List<String> _panelHistory = [];
+  Set<String>? _editsDuringSave;
+  bool _disposed = false;
+  int _readGeneration = 0;
+  bool _isLoading = false;
+  String? _loadError;
+  String? _saveError;
+  String? _refreshWarning;
 
-  /// Current visit token (renewed on startEdit/startCreate)
+  StateHandle get handle => _handle;
+  String? get activePanel => _panelHistory.lastOrNull;
+  bool get canGoBack => _panelHistory.length > (_path == null ? 0 : 1);
+  bool get _live =>
+      !_disposed && (_path == null || _router.lookup(_path) == _handle);
+  bool get isLoading => _isLoading;
+  String? get loadError => _loadError;
+  String? get saveError => _saveError;
+  String? get refreshWarning => _refreshWarning;
   VisitToken? get currentVisit => _currentVisit;
-
-  /// Draft revision counter (incremented on each field update)
   int get draftRevision => _draftRevision;
-
-  /// Whether a save operation is in progress
-  bool get isSaving => _isSaving;
-
-  /// Whether draft has unsaved changes
+  bool get isSaving => _editsDuringSave != null;
   bool get hasChanges => _draft?.isDirty ?? false;
+  List<Map<String, dynamic>> get records =>
+      _snapshot?.root.rowsByCode ?? const [];
+  Map<String, dynamic>? get selectedRecord => _selection?.rowsByCode.single;
 
-  /// Initialize subscription to DbContext cache
+  /// Build a read-only projection once for all readers of this revision.
+  Map<String, dynamic>? get draftRecord {
+    final draft = _draft;
+    if (draft == null) return null;
+    return _projection ??= Map<String, dynamic>.unmodifiable({
+      ...?draft.cachedModel?.rowsByCode.single,
+      for (final entry in draft.toJson().entries)
+        entry.key: freezeEditedValue(entry.value),
+    });
+  }
+
+  /// Bind the logical destination once, independently of renderer lifetime.
   Future<void> initialize(String dataSource) async {
+    if (!_live || _cacheSubscription != null) {
+      throw StateError('A live Surface can bind its collection once.');
+    }
     _cacheSubscription = _dbContext.subscribeModel(
       modelId: _modelId,
       uxId: 'surface',
-      instanceId: _handle.toString(),
+      instanceId: _path ?? _handle.toString(),
       dataSource: dataSource,
       onChanged: _handleCacheUpdate,
     );
   }
 
   void _handleCacheUpdate(ModelCacheSnapshot? snapshot) {
-    _snapshot = snapshot?.root;
+    if (!_live) return;
+    _snapshot = snapshot;
+    if (snapshot == null || snapshot.isStale) {
+      // DbContext invalidates in-flight reads before publishing this event.
+      _readGeneration++;
+      _isLoading = false;
+      if (snapshot == null) {
+        _selection = null;
+        _selectedRecordId = null;
+        _clearDraft();
+        _loadError = _refreshWarning = null;
+        if (_panelHistory.length > 1) _panelHistory.length = 1;
+      }
+    } else {
+      _loadError = _refreshWarning = null;
+      final id = _selectedRecordId;
+      if (id != null) {
+        // Keep the saved detail when an active-only list excludes that record.
+        _selection = _rowFor(id) ?? _selection;
+      }
+    }
     _notifyChange({
       'snapshot': snapshot?.root,
       'revision': snapshot?.revision,
@@ -103,138 +128,190 @@ class SurfaceController {
     });
   }
 
-  /// Select a record by ID
-  void selectRecord(String recordId) {
-    if (_selectedRecordId == recordId) {
-      return;
+  /// Reuse a valid publication. DbContext coalesces simultaneous refreshes.
+  Future<void> load({bool force = false}) => _load(force: force);
+
+  Future<void> _load({required bool force, bool afterSave = false}) async {
+    if (!_live) return;
+    if (_cacheSubscription == null) {
+      throw StateError('Initialize the Surface before loading its collection.');
     }
-
-    _selectedRecordId = recordId;
-    _notifyChange({'selectedRecordId': recordId});
-  }
-
-  /// Start editing the selected record
-  Future<void> startEdit() async {
-    if (_selectedRecordId == null) {
-      throw StateError('No record selected');
-    }
-
-    final snapshot = _snapshot;
-    if (snapshot == null) {
-      throw StateError('No snapshot available');
-    }
-
-    // Fetch the full record for editing
-    final recordModel = await _dbContext.fetchRecord(
-      modelId: _modelId,
-      recordId: _selectedRecordId,
-    );
-
-    _draft = _dbContext.openForEdit(
-      recordModel,
-      modelId: _modelId,
-      recordId: _selectedRecordId,
-    );
-    _currentVisit = VisitToken.generate();
-    _draftRevision = 0;
-
-    _notifyChange({
-      'draft': _draft,
-      'visitToken': _currentVisit,
-      'draftRevision': _draftRevision,
-    });
-  }
-
-  /// Start creating a new record
-  void startCreate() {
-    _draft = _dbContext.openForCreate(modelId: _modelId);
-    _currentVisit = VisitToken.generate();
-    _draftRevision = 0;
-    _selectedRecordId = null;
-
-    _notifyChange({
-      'draft': _draft,
-      'visitToken': _currentVisit,
-      'draftRevision': _draftRevision,
-    });
-  }
-
-  /// Update a draft field (checks visit token for stale callbacks)
-  void updateField(String fieldCode, dynamic value, VisitToken visitToken) {
-    if (_draft == null) {
-      throw StateError('No draft active');
-    }
-
-    // Reject stale callbacks
-    if (_currentVisit != visitToken) {
-      return;
-    }
-
-    _draft!.setField(fieldCode, value);
-    _draftRevision++;
-
-    _notifyChange({
-      'draftRevision': _draftRevision,
-      'hasChanges': _draft!.isDirty,
-    });
-  }
-
-  /// Save draft changes (concurrent edit detection via revision)
-  Future<void> save(int capturedRevision) async {
-    if (_draft == null) {
-      throw StateError('No draft to save');
-    }
-
-    _isSaving = true;
-    _notifyChange({'isSaving': true});
-
+    if (!force && _snapshot?.isStale == false && _loadError == null) return;
+    final generation = ++_readGeneration;
+    _isLoading = true;
+    _loadError = _refreshWarning = null;
+    _notifyChange({'isLoading': true, 'loadError': null});
     try {
-      final savedModel = await _dbContext.saveChanges(_draft!);
-
-      // Check if user typed during save
-      if (_draftRevision == capturedRevision) {
-        // No concurrent edits - clear draft
-        _draft = null;
-        _currentVisit = null;
-        _draftRevision = 0;
-
-        _notifyChange({
-          'draft': null,
-          'visitToken': null,
-          'draftRevision': 0,
-          'hasChanges': false,
-          'savedRecord': savedModel,
-        });
-      } else {
-        // Concurrent edits - preserve draft and re-open with fresh baseline
-        final recordId = savedModel.fieldByCode('i', 0);
-        _draft = _dbContext.openForEdit(
-          savedModel,
-          modelId: _modelId,
-          recordId: recordId,
-        );
-
-        // Reapply pending changes from current draft
-        // (Note: This is simplified - real implementation would merge changes)
-
-        _notifyChange({
-          'saveCompleted': true,
-          'hasChanges': _draft!.isDirty,
-          'savedRecord': savedModel,
-        });
+      await _dbContext.refreshModel(_modelId);
+    } catch (error) {
+      if (_live && generation == _readGeneration) {
+        _loadError = 'Load failed: $error';
+        if (afterSave) {
+          _refreshWarning =
+              'Saved, but the collection could not refresh. $error';
+        }
       }
     } finally {
-      _isSaving = false;
-      _notifyChange({'isSaving': false});
+      if (_live && generation == _readGeneration) {
+        _isLoading = false;
+        _notifyChange({'isLoading': false, 'loadError': _loadError});
+      }
     }
   }
 
-  /// Cancel editing and discard draft
-  void cancelEdit() {
-    _draft = null;
-    _currentVisit = null;
-    _draftRevision = 0;
+  DataModel? _rowFor(Object id) {
+    final model = _snapshot?.root;
+    if (model == null) return null;
+    final column = model.columnIndexByCode('i');
+    if (column < 0) return null;
+    for (final row in model.data) {
+      final value = row[column];
+      if (value == id ||
+          (value is BigInt && id is int && value == BigInt.from(id)) ||
+          (value is int && id is BigInt && BigInt.from(value) == id)) {
+        return DataModel(meta: model.meta, data: [row]);
+      }
+    }
+    return null;
+  }
 
+  void selectRecord(Object recordId) {
+    if (!_live) return;
+    final row = _rowFor(recordId);
+    if (_path != null && row == null) {
+      throw StateError('Record $recordId is unavailable in this collection.');
+    }
+    _clearDraft();
+    _selection = row;
+    _selectedRecordId = row?.fieldByCode('i', 0) ?? recordId;
+    _refreshWarning = null;
+    _notifyChange({'selectedRecordId': _selectedRecordId});
+  }
+
+  /// Use the selected positional row directly. No point query is needed for
+  /// the registered record Surface whose collection projects the form fields.
+  Future<void> startEdit() async {
+    if (!_live) return;
+    final id = _selectedRecordId;
+    if (id == null) throw StateError('No record selected');
+    final record =
+        _selection ??
+        await _dbContext.fetchRecord(modelId: _modelId, recordId: id);
+    if (!_live || id != _selectedRecordId) return;
+    _beginVisit(
+      _dbContext.openForEdit(record, modelId: _modelId, recordId: id),
+    );
+  }
+
+  void startCreate() {
+    if (!_live) return;
+    _selection = null;
+    _selectedRecordId = null;
+    _beginVisit(_dbContext.openForCreate(modelId: _modelId));
+  }
+
+  void _beginVisit(RecordX draft) {
+    _clearDraft();
+    _draft = draft;
+    _currentVisit = VisitToken.generate();
+    _refreshWarning = null;
+    _notifyChange({
+      'draft': _draft,
+      'visitToken': _currentVisit,
+      'draftRevision': _draftRevision,
+    });
+  }
+
+  void updateField(String fieldCode, dynamic value, VisitToken visitToken) {
+    final draft = _draft;
+    if (!_live || draft == null || _currentVisit != visitToken) return;
+    draft.setField(fieldCode, value);
+    _projection = null;
+    _editsDuringSave?.add(fieldCode);
+    _draftRevision++;
+    _notifyChange({
+      'draftRevision': _draftRevision,
+      'hasChanges': draft.isDirty,
+    });
+  }
+
+  /// Save one revision. A later edit must survive even if it reverted the
+  /// field to its old baseline, so track touched codes instead of diffing JSON.
+  Future<void> save(int capturedRevision) async {
+    if (!_live || isSaving || capturedRevision != _draftRevision) return;
+    final draft = _draft;
+    if (draft == null) throw StateError('No draft to save');
+    final visit = _currentVisit;
+    final changed = _editsDuringSave = <String>{};
+    bool current() =>
+        _live && _currentVisit == visit && identical(_editsDuringSave, changed);
+    _saveError = _refreshWarning = null;
+    late final DataModel saved;
+    try {
+      // DbContext captures the sparse fields synchronously before any
+      // observer can dispatch more input in response to the saving state.
+      final write = _dbContext.saveChanges(draft, queryId: _writeQueryId);
+      _notifyChange({'isSaving': true});
+      saved = await write;
+      if (!current()) return;
+      if (!saved.isSuccess ||
+          saved.modelId != _modelId ||
+          saved.fieldByCode('i', 0) == null) {
+        throw const FormatException('Invalid saved record.');
+      }
+    } catch (error) {
+      if (!current()) return;
+      _editsDuringSave = null;
+      _saveError = 'Save failed: $error';
+      _notifyChange({'isSaving': false, 'saveError': _saveError});
+      if (_path == null) rethrow;
+      return;
+    }
+
+    _selection = saved;
+    _selectedRecordId = saved.fieldByCode('i', 0);
+    _editsDuringSave = null;
+    if (_draftRevision == capturedRevision) {
+      _clearDraft();
+      if (_path != null && canGoBack) _panelHistory.removeLast();
+    } else {
+      final rebased = _dbContext.openForEdit(
+        saved,
+        modelId: _modelId,
+        recordId: _selectedRecordId,
+      );
+      for (final code in changed) {
+        rebased.setField(code, draft.getField(code));
+      }
+      _draft = rebased;
+      _projection = null;
+    }
+    _notifyChange({
+      'isSaving': false,
+      'savedRecord': saved,
+      'draft': _draft,
+      'visitToken': _currentVisit,
+      'draftRevision': _draftRevision,
+      'hasChanges': hasChanges,
+      'activePanel': activePanel,
+    });
+    if (_path != null && _cacheSubscription != null) {
+      await _load(force: true, afterSave: true);
+    }
+  }
+
+  void _clearDraft() {
+    _currentVisit = null;
+    _draft = null;
+    _projection = null;
+    _draftRevision = 0;
+    _editsDuringSave = null;
+    _saveError = null;
+  }
+
+  /// The caller chooses the destination after confirming any discard guard.
+  void cancelEdit() {
+    _clearDraft();
     _notifyChange({
       'draft': null,
       'visitToken': null,
@@ -243,33 +320,31 @@ class SurfaceController {
     });
   }
 
-  /// Navigate to a panel
   void navigateToPanel(String panelKey) {
     _panelHistory.add(panelKey);
     _notifyChange({'activePanel': panelKey});
   }
 
-  /// Go back in panel history
   bool goBack() {
-    if (_panelHistory.isEmpty) {
-      return false;
-    }
-
+    if (!canGoBack) return false;
     _panelHistory.removeLast();
-    final previousPanel = _panelHistory.isEmpty ? null : _panelHistory.last;
-
-    _notifyChange({'activePanel': previousPanel});
+    _refreshWarning = null;
+    _notifyChange({'activePanel': activePanel});
     return true;
   }
 
-  /// Dispose resources
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     _cacheSubscription?.close();
     _cacheSubscription = null;
+    _snapshot = null;
+    _selection = null;
+    _clearDraft();
     _router.release(_handle);
   }
 
   void _notifyChange(Map<String, dynamic> changes) {
-    _router.notify(_handle, changes);
+    if (_live) _router.notify(_handle, _path == null ? changes : this);
   }
 }
