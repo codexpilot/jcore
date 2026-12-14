@@ -45,6 +45,69 @@ print(DataTypeRegistry.nameOf(1)); // SMALLINT
 
 Import `package:jcore/jux.dart` for ViewModels and UI definitions.
 
+#### Bar layout requests
+
+[`IBar`](../../dart/lib/src/jux/bar.dart) describes an item's space within
+its parent. Workspace, Surface, Panel, Control and field definitions accept an
+optional `bar` object. The shared `Bar` type carries the request through schema
+loading. MJUX is responsible for rendering it.
+
+```dart
+import 'package:jcore/jcore.dart';
+
+void main() {
+  final IBar editor = Bar(
+    minCol: 2,
+    weight: Numeric('1.5'),
+    alignment: (horizontal: BarAlign.start, vertical: BarAlign.stretch),
+    anchor: {BarAnchor.top, BarAnchor.bottom},
+  );
+  final workspace = WorkspaceBar(dock: DockBar(span: Numeric('50')));
+  assert(editor.minimumExtentDp == Numeric('320'));
+  assert(workspace.capacityFor(640, sideDock: true) == 3);
+  assert(workspace.capacityFor(640) == 4);
+}
+```
+
+`span` is the size of one unit in logical pixels (dp). Content defaults to
+160 dp. `minCol` counts whole units and defaults to one. Panels require at
+least two units and default to two even when metadata omits `bar`.
+The editor above needs at least 2 × 160 = 320 dp. A positive `weight`
+shares surplus space proportionally. Panels have no fixed maximum.
+The default weight is zero.
+
+Use `keep` (the default) to stay in the row, `wrap` to move the item to
+another row or `collapse` to yield space. Only collapsible items can set
+`collapseOrder`, a nonnegative integer, with lower values first. Alignment
+positions content inside the space. Anchors attach the item to parent edges.
+`Bar.toJson()` writes exact decimals as strings. `Bar.fromJson` also accepts
+JSON numbers.
+
+[`WorkspaceBar`](../../dart/lib/src/jux/workspace_bar.dart) allows side
+docking only when the unrounded window width exceeds `minWidthForSideDock`
+(375 dp by default). Its [`DockBar`](../../dart/lib/src/jux/dock_bar.dart)
+sets the fixed navigation thickness. `dock.span` defaults to 50 dp, measured
+as width on either side or height at the bottom. The dock uses one unit,
+zero weight and `keep` behaviour. `WorkspaceDef.bar` supplies these defaults
+when metadata omits the bar.
+
+```json
+{
+  "bar": {
+    "span": 160,
+    "minWidthForSideDock": 375,
+    "dock": { "span": 50 }
+  }
+}
+```
+
+`capacityFor(width, sideDock: true)` counts whole bars after horizontal
+insets and the effective dock. A blocked side dock uses the bottom layout.
+Windows below 600 dp have room for at most two bars. Wider windows use all
+the units that fit. The result is capacity, independent of the number of
+Panels that a Surface chooses to display. MJUX still owns dock preferences,
+Flutter measurement and rendering.
+
 ## Data type registry
 
 Use DataTypeX IDs directly as Dart integers. For example, `1` identifies `SMALLINT`.

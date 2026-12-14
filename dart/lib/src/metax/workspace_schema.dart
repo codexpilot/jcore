@@ -48,6 +48,7 @@ class WorkspaceSchema {
         key: workspace.key,
         schemaVersion: workspace.schemaVersion,
         uix: workspace.uix,
+        bar: workspace.bar,
         title: workspace.title,
         destinations: List.unmodifiable([destination]),
         initialDestination: destinationId,

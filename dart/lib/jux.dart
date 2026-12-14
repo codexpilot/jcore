@@ -8,6 +8,7 @@
 /// - **UIG**: UI Groups (workspace, navigation, surface, panel, control)
 /// - **UIX**: UI Types with stable IDs and codes within group ranges
 /// - **IUxDef**: Versioned JSON definitions referencing UIX types
+/// - **IBar**: Layout spans, growth weights and behaviour for JUX items
 ///
 /// ## ViewModels
 ///
@@ -52,6 +53,9 @@ library;
 export 'src/jux/catalog.dart';
 
 // UI definition parsing and validation
+export 'src/jux/bar.dart';
+export 'src/jux/dock_bar.dart';
+export 'src/jux/workspace_bar.dart';
 export 'src/jux/uidef.dart';
 
 // Base ViewModel with reactive state management

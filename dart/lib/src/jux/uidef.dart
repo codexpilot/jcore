@@ -4,7 +4,9 @@
 /// declares its placement, supported workspaces, view-model binding, and fields.
 library;
 
+import 'bar.dart';
 import 'catalog.dart';
+import 'workspace_bar.dart';
 
 /// Base interface for all UI definitions.
 abstract class IUxDef {
@@ -23,6 +25,9 @@ abstract class IUxDef {
   /// Referenced UIX type.
   final UIX uix;
 
+  /// Optional sizing and placement within the parent.
+  IBar? get bar;
+
   /// Validate this definition.
   ///
   /// If [registry] is provided, validates cross-references to other definitions.
@@ -35,11 +40,18 @@ final class WorkspaceDef extends IUxDef {
     required super.key,
     required super.schemaVersion,
     required super.uix,
+    this._bar,
     required this.title,
     required this.destinations,
     required this.initialDestination,
     this.primaryDestinations,
   });
+
+  static final _defaultBar = WorkspaceBar();
+  final WorkspaceBar? _bar;
+
+  @override
+  WorkspaceBar get bar => _bar ?? _defaultBar;
 
   final String title;
   final List<DestinationDef> destinations;
@@ -126,6 +138,7 @@ final class WorkspaceDef extends IUxDef {
       key: key,
       schemaVersion: schemaVersion,
       uix: uix,
+      bar: _readBar(json, key, WorkspaceBar.fromJson),
       title: title,
       destinations: destinations,
       initialDestination: initialDestination,
@@ -161,6 +174,7 @@ final class SurfaceDef extends IUxDef {
     required super.key,
     required super.schemaVersion,
     required super.uix,
+    this.bar,
     required this.title,
     required this.supportedWorkspaces,
     required this.viewModelBinding,
@@ -168,6 +182,8 @@ final class SurfaceDef extends IUxDef {
   });
 
   final String title;
+  @override
+  final IBar? bar;
   final List<int> supportedWorkspaces;
   final String viewModelBinding;
   final PanelComposition? panels;
@@ -232,6 +248,7 @@ final class SurfaceDef extends IUxDef {
       key: key,
       schemaVersion: schemaVersion,
       uix: uix,
+      bar: _readBar(json, key, Bar.fromJson),
       title: title,
       supportedWorkspaces: supportedWorkspaces,
       viewModelBinding: viewModelBinding,
@@ -318,12 +335,19 @@ final class PanelDef extends IUxDef {
     required super.key,
     required super.schemaVersion,
     required super.uix,
+    this._bar,
     required this.title,
     required this.dataSchemaRef,
     required this.fields,
     required this.commands,
     this.auxiliarySources = const [],
   });
+
+  static final _defaultBar = Bar(minCol: IBar.panelMinimum);
+  final IBar? _bar;
+
+  @override
+  IBar get bar => _bar ?? _defaultBar;
 
   final String title;
   final String dataSchemaRef;
@@ -338,6 +362,9 @@ final class PanelDef extends IUxDef {
     final errors = <String>[];
     if (uix.placement != 'panel') {
       errors.add('$key: UIX ${uix.code} is not a panel type');
+    }
+    if (bar.minCol < IBar.panelMinimum) {
+      errors.add('$key.bar.minCol must be at least ${IBar.panelMinimum}');
     }
     final fieldKeys = fields.map((f) => f.key).toSet();
     if (fieldKeys.length != fields.length) {
@@ -417,6 +444,7 @@ final class PanelDef extends IUxDef {
       key: key,
       schemaVersion: schemaVersion,
       uix: uix,
+      bar: _readBar(json, key, Bar.fromJson, minimum: IBar.panelMinimum),
       title: title,
       dataSchemaRef: dataSchemaRef,
       fields: fields,
@@ -525,12 +553,15 @@ final class ControlDef extends IUxDef {
     required super.key,
     required super.schemaVersion,
     required super.uix,
+    this.bar,
     required this.name,
     required this.dataTypes,
     this.properties,
   });
 
   final String name;
+  @override
+  final IBar? bar;
   final List<String> dataTypes;
   final Map<String, dynamic>? properties;
 
@@ -571,6 +602,7 @@ final class ControlDef extends IUxDef {
       key: key,
       schemaVersion: schemaVersion,
       uix: uix,
+      bar: _readBar(json, key, Bar.fromJson),
       name: name,
       dataTypes: dataTypes,
       properties: properties,
@@ -585,19 +617,23 @@ final class FieldBinding {
     required this.label,
     required this.control,
     required this.readOnly,
+    this.bar,
   });
 
   final String key;
   final String label;
   final String control;
   final bool readOnly;
+  final IBar? bar;
 
   factory FieldBinding.fromJson(Map<String, dynamic> json, String parent) {
+    final key = _requireString(json, 'key', parent);
     return FieldBinding(
-      key: _requireString(json, 'key', parent),
+      key: key,
       label: _requireString(json, 'label', parent),
       control: _requireString(json, 'control', parent),
       readOnly: json['readOnly'] as bool? ?? false,
+      bar: _readBar(json, '$parent.fields[$key]', Bar.fromJson),
     );
   }
 }
@@ -624,6 +660,28 @@ final class CommandDef {
 }
 
 // Helper functions
+
+T? _readBar<T extends IBar>(
+  Map<String, dynamic> json,
+  String parent,
+  T Function(Map<String, Object?>) parse, {
+  int minimum = 1,
+}) {
+  if (!json.containsKey('bar')) return null;
+  final value = json['bar'];
+  if (value is! Map<String, Object?>) {
+    throw FormatException('$parent.bar: Expected object');
+  }
+  try {
+    final bar = parse({'minCol': minimum, ...value});
+    if (bar.minCol < minimum) {
+      throw FormatException('minCol must be at least $minimum');
+    }
+    return bar;
+  } on FormatException catch (error) {
+    throw FormatException('$parent.bar.${error.message}');
+  }
+}
 
 String _requireString(Map<String, dynamic> json, String key, [String? parent]) {
   final path = parent == null ? key : '$parent.$key';
