@@ -265,7 +265,8 @@ before selecting a channel so the controller can validate the choice.
 import 'package:jcore/metax.dart';
 
 Future<JuxWindow> openChannel(JuxAppController app, int channelId) async {
-  if (app.stage != MetaXStage.selectingChannel) {
+  if (app.stage != JuxAppStage.selectingScope ||
+      app.scope != WorkspaceScope.channel) {
     throw StateError('The app is not ready for channel selection.');
   }
   final session = app.data!;

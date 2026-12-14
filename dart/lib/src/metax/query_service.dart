@@ -9,6 +9,8 @@ class SessionQueryService implements jdata.IQueryService {
     required ApiGateway client,
     required Iterable<ApiModel> models,
     this._allowsDomain,
+    this._domainId,
+    this._allowsUpdate,
   }) {
     // Auxiliary relationship sources grant only their validated read.
     for (final model in client.relatedModels) {
@@ -23,9 +25,7 @@ class SessionQueryService implements jdata.IQueryService {
       }) {
         final previous = _services[queryId];
         if (previous != null && previous.model.id != model.id) {
-          throw ApiException(
-            'Query $queryId is bound to multiple models.',
-          );
+          throw ApiException('Query $queryId is bound to multiple models.');
         }
         _services[queryId] = service;
       }
@@ -33,6 +33,14 @@ class SessionQueryService implements jdata.IQueryService {
   }
 
   final bool Function(int)? _allowsDomain;
+  final int? _domainId;
+  final bool Function(int modelId, Object? recordId)? _allowsUpdate;
+
+  void _checkDomain() {
+    if (_domainId != null && !_inScope(_domainId)) {
+      throw const ApiException('The selected domain is no longer available.');
+    }
+  }
 
   bool _inScope(Object? domain) {
     final allowed = _allowsDomain;
@@ -45,6 +53,9 @@ class SessionQueryService implements jdata.IQueryService {
   // the active channel when the result includes a domain reference.
   jdata.DataModel _project(jdata.DataModel model) {
     final index = model.columnIndexByCode('dxi');
+    if (index < 0 && _domainId != null) {
+      throw const ApiException('Missing domain in query result.');
+    }
     if (_allowsDomain == null || index < 0) return model;
     final rows = model.data.where((row) => _inScope(row[index])).toList();
     if (rows.length == model.data.length) return model;
@@ -74,9 +85,7 @@ class SessionQueryService implements jdata.IQueryService {
 
   QueryService _serviceFor(int queryId) =>
       _services[queryId] ??
-      (throw ApiException(
-        'Query $queryId is unavailable in this session.',
-      ));
+      (throw ApiException('Query $queryId is unavailable in this session.'));
 
   @override
   Future<jdata.DataModel> executeQuery(
@@ -87,8 +96,34 @@ class SessionQueryService implements jdata.IQueryService {
     if (params.containsKey('dxi') && !_inScope(params['dxi'])) {
       throw const ApiException('Domain outside the selected channel.');
     }
-    final result = await service.executeQuery(queryId, params);
-    return queryId == service.model.readQueryId ? _project(result) : result;
+    final read = queryId == service.model.readQueryId;
+    final domain = _domainId;
+    if (domain == null) {
+      final result = await service.executeQuery(queryId, params);
+      return read ? _project(result) : result;
+    }
+
+    // Bind the domain at the data boundary. Updates keep the sparse RecordX
+    // payload and can target only a row from this scope's projection.
+    _checkDomain();
+    final insert = params['i'] == 0 || params['i'] == BigInt.zero;
+    if (!read &&
+        !insert &&
+        (_allowsUpdate?.call(service.model.id, params['i']) != true ||
+            params.containsKey('dxi'))) {
+      throw const ApiException('Record outside the selected domain.');
+    }
+    final result = await service.executeQuery(queryId, {
+      ...params,
+      if (read || insert) 'dxi': domain,
+      if (read) 'a': 1,
+    });
+    _checkDomain();
+    final projected = _project(result);
+    if (!read && projected.data.length != result.data.length) {
+      throw const ApiException('Saved record outside the selected domain.');
+    }
+    return projected;
   }
 
   @override
@@ -96,8 +131,10 @@ class SessionQueryService implements jdata.IQueryService {
     int queryId,
     Map<String, dynamic> params,
   ) async {
+    _checkDomain();
     final result = await _serviceFor(queryId)
         .executeComposedQuery(queryId, params);
+    _checkDomain();
     final groups = result.map(_project).toList();
     if (groups.isNotEmpty &&
         groups.first.data.length != result.first.data.length) {
@@ -153,9 +190,7 @@ class QueryService implements jdata.IQueryService {
     Map<String, dynamic> params,
   ) async {
     if (!model.composedQueryIds.contains(queryId)) {
-      throw ApiException(
-        'Query $queryId is unavailable for ${model.name}.',
-      );
+      throw ApiException('Query $queryId is unavailable for ${model.name}.');
     }
     // DbContext encodes operation parameters in an op array. The AIXHub
     // MetaX endpoint receives the equivalent flat filter object.
@@ -173,9 +208,7 @@ class QueryService implements jdata.IQueryService {
         }
         for (final entry in operation.entries) {
           if (values.containsKey(entry.key)) {
-            throw const ApiException(
-              'Duplicate composed query parameter.',
-            );
+            throw const ApiException('Duplicate composed query parameter.');
           }
           values[entry.key] = entry.value;
         }
@@ -199,8 +232,6 @@ class QueryService implements jdata.IQueryService {
   @override
   Future<({jdata.DataModel model, jdata.Pagination? pagination})>
   executePagedQuery(int queryId, Map<String, dynamic> params) async {
-    throw ApiException(
-      'Paged queries are not supported for MetaX operations.',
-    );
+    throw ApiException('Paged queries are not supported for MetaX operations.');
   }
 }

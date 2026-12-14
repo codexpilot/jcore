@@ -6,7 +6,7 @@ enum DomainSelectorMode { framework, template, solution, templateAndSolution }
 
 /// Channels can be selected independently. Other entries must belong to the
 /// selected channel, when one is supplied.
-bool matchesMetaXDomain(
+bool matchesDomain(
   DomainXEntry entry,
   DomainSelectorMode mode,
   int? channelId,
@@ -28,7 +28,7 @@ bool matchesMetaXDomain(
 
 /// Convert editable text to the scalar used in a RecordX draft.
 /// A cleared number is an explicit null. Text retains its whitespace.
-Object? parseMetaXInput(String control, String text) {
+Object? parseFieldInput(String control, String text) {
   if (control == 'text') return text;
   final value = text.trim();
   switch (control) {

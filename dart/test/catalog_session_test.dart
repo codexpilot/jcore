@@ -4,13 +4,13 @@ import 'dart:convert';
 import 'package:jcore/metax.dart';
 import 'package:test/test.dart';
 
-MetaXResponse response(Object data) =>
+ApiResponse response(Object data) =>
     (statusCode: 200, bodyBytes: utf8.encode(jsonEncode(data)));
 
 void main() {
   test('late domain and type reads cannot cross a new sign-in', () async {
-    final domains = Completer<MetaXResponse>();
-    final types = Completer<MetaXResponse>();
+    final domains = Completer<ApiResponse>();
+    final types = Completer<ApiResponse>();
     final gateway = ApiGateway(
       baseUri: Uri.parse('https://example.invalid'),
       transport: (_, uri, _, _) async => switch (uri.path) {

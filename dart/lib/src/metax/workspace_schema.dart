@@ -9,8 +9,11 @@ class WorkspaceSchema {
     this.panels,
   );
 
-  factory WorkspaceSchema.fromJson(Map<String, dynamic> json) {
-    final workspace = jux.WorkspaceDef.fromJson(
+  factory WorkspaceSchema.fromJson(
+    Map<String, dynamic> json, {
+    String? destinationId,
+  }) {
+    var workspace = jux.WorkspaceDef.fromJson(
       json['workspace'] as Map<String, dynamic>,
     );
     final surfaces = (json['surfaces'] as List)
@@ -32,7 +35,26 @@ class WorkspaceSchema {
     ];
     if (errors.isNotEmpty) throw FormatException(errors.join(' '));
 
-    // Phase 1 supports multiple destinations (ModelX, TableX)
+    // A single-purpose host activates only the requested destination and
+    // its declared sources. Never fall back to a different start page.
+    if (destinationId != null) {
+      final destination = workspace.destinations
+          .where((d) => d.id == destinationId)
+          .singleOrNull;
+      if (destination == null) {
+        throw FormatException('Missing workspace destination $destinationId.');
+      }
+      workspace = jux.WorkspaceDef(
+        key: workspace.key,
+        schemaVersion: workspace.schemaVersion,
+        uix: workspace.uix,
+        title: workspace.title,
+        destinations: List.unmodifiable([destination]),
+        initialDestination: destinationId,
+        primaryDestinations: List.unmodifiable([destinationId]),
+      );
+    }
+
     if (workspace.destinations.isEmpty) {
       throw const FormatException(
         'Workspace requires at least one destination.',

@@ -8,11 +8,11 @@ import 'workspace_schema.dart';
 import 'workspace_data.dart';
 
 /// The host returns the response bytes untouched, including for non-2xx statuses.
-typedef MetaXResponse = ({int statusCode, List<int> bodyBytes});
+typedef ApiResponse = ({int statusCode, List<int> bodyBytes});
 
 /// The gateway supplies a fully encoded body to preserve exact numeric tokens.
 /// The host owns the network client, its credentials policy and its lifetime.
-typedef MetaXTransport = Future<MetaXResponse> Function(
+typedef ApiTransport = Future<ApiResponse> Function(
   String method,
   Uri uri,
   Map<String, String> headers,
@@ -21,7 +21,11 @@ typedef MetaXTransport = Future<MetaXResponse> Function(
 
 /// Session-scoped MetaX operations. Credentials stay in memory.
 class ApiGateway {
-  ApiGateway({required this.baseUri, required this._transport});
+  ApiGateway({
+    required this._baseUri,
+    required this._transport,
+    this.destinationId,
+  });
 
   static const _versionKeys = {
     'jcore': 'X-AIX-JCore',
@@ -32,9 +36,29 @@ class ApiGateway {
     'uxv': 'X-AIX-UXV',
   };
 
-  final Uri baseUri;
-  final MetaXTransport _transport;
-  _MetaXSession? _session;
+  final String? destinationId;
+  Uri _baseUri;
+  Uri get baseUri => _baseUri;
+
+  /// Hosts with an editable endpoint may change it only before authentication.
+  void setEndpoint(String value) {
+    if (_session != null) throw StateError('Sign out before changing servers.');
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null ||
+        !{'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        uri.port < 1 ||
+        uri.port > 65535) {
+      throw const ApiException('Enter a valid HTTP or HTTPS server URL.');
+    }
+    _baseUri = uri;
+  }
+
+  final ApiTransport _transport;
+  _ApiSession? _session;
   int? get userId => _session?.userId;
   Iterable<ApiModel> get relatedModels =>
       _session?.relatedSources.values.map((b) => b.relationship) ?? const [];
@@ -66,23 +90,17 @@ class ApiGateway {
       throw const ApiException('AIXHub did not return a session.');
     }
 
-    _session = _MetaXSession(
+    _session = _ApiSession(
       credential,
       userId: int.tryParse('${login['userId']}'),
     );
   }
 
-  Future<
-    ({
-      ApiModel model,
-      Map<String, ApiModel> models,
-      WorkspaceSchema ux,
-    })
-  >
+  Future<({ApiModel model, Map<String, ApiModel> models, WorkspaceSchema ux})>
   syncWorkspace() async {
     final activeSession = _requireSession();
     final session =
-        _MetaXSession(
+        _ApiSession(
             activeSession.credential,
             authIdentity: activeSession.authIdentity,
             userId: activeSession.userId,
@@ -94,10 +112,10 @@ class ApiGateway {
       _request('GET', '/api/mjux', headers: session.authHeaders),
     ]);
     final models = sources[0] as List<ApiModel>;
-    final payload = _singleRow(sources[1] as MetaXResponse, 'UX schema');
+    final payload = _singleRow(sources[1] as ApiResponse, 'UX schema');
     final WorkspaceSchema ux;
     try {
-      ux = WorkspaceSchema.fromJson(payload);
+      ux = WorkspaceSchema.fromJson(payload, destinationId: destinationId);
     } on TypeError {
       throw const ApiException('AIXHub returned an invalid UX schema.');
     }
@@ -114,6 +132,11 @@ class ApiGateway {
         _fields(session, model.readQueryId),
         _fields(session, model.writeQueryId),
       ]);
+      if (destinationId != null &&
+          (session.schemaModels[model.readQueryId] != model.id ||
+              session.schemaModels[model.writeQueryId] != model.id)) {
+        throw ApiException('Unexpected model for the $code query pair.');
+      }
       final catalogCodes = {
         for (final field in session.catalogFields[model.id] ?? const [])
           field['c'],
@@ -148,9 +171,7 @@ class ApiGateway {
             source.sourceField != 'x1' ||
             source.targetField != 'x2' ||
             source.targetIdField != 'i') {
-          throw ApiException(
-            '${panel.key} has an unsupported related source.',
-          );
+          throw ApiException('${panel.key} has an unsupported related source.');
         }
         final projections = await Future.wait([
           _fields(session, related.readQueryId),
@@ -224,7 +245,7 @@ class ApiGateway {
     );
   }
 
-  Future<List<ApiModel>> _loadCatalogs(_MetaXSession session) async {
+  Future<List<ApiModel>> _loadCatalogs(_ApiSession session) async {
     final responses = await Future.wait([
       _request('GET', '/api/versions'),
       _request('POST', '/api/core/getmodelx', headers: session.authHeaders),
@@ -278,15 +299,11 @@ class ApiGateway {
       },
     );
     if (!identical(_session?.authIdentity, session.authIdentity)) {
-      throw const ApiException(
-        'The AIXHub session ended during the request.',
-      );
+      throw const ApiException('The AIXHub session ended during the request.');
     }
     final result = _singleRow(response, 'password change response');
     if (result['success'] != true) {
-      throw const ApiException(
-        'AIXHub did not confirm the password change.',
-      );
+      throw const ApiException('AIXHub did not confirm the password change.');
     }
   }
 
@@ -318,9 +335,7 @@ class ApiGateway {
     Map<String, dynamic> values,
   ) async {
     if (!model.composedQueryIds.contains(queryId)) {
-      throw ApiException(
-        'Query $queryId is unavailable for ${model.name}.',
-      );
+      throw ApiException('Query $queryId is unavailable for ${model.name}.');
     }
     final session = _requireSession();
     if (!session.composedSchemas.containsKey(queryId)) {
@@ -350,9 +365,7 @@ class ApiGateway {
         );
       }
       if (!identical(_session, session)) {
-        throw const ApiException(
-          'The AIXHub session ended during the query.',
-        );
+        throw const ApiException('The AIXHub session ended during the query.');
       }
       session.composedSchemas[queryId] = [
         model.id,
@@ -366,9 +379,7 @@ class ApiGateway {
       values: values,
     );
     if (!identical(_session, session)) {
-      throw const ApiException(
-        'The AIXHub session ended during the query.',
-      );
+      throw const ApiException('The AIXHub session ended during the query.');
     }
     try {
       final result = DataModel.decodeComposedResponse(body: _body(response));
@@ -396,9 +407,7 @@ class ApiGateway {
   Future<Map<String, dynamic>?> read(ApiModel model, Object id) async {
     final result = await _query(model.readQueryId, {'i': id});
     if (result.data.length > 1) {
-      throw ApiException(
-        'AIXHub returned multiple ${model.name} records.',
-      );
+      throw ApiException('AIXHub returned multiple ${model.name} records.');
     }
     if (result.data.isEmpty) return null;
 
@@ -424,9 +433,7 @@ class ApiGateway {
         result.modelId != model.id ||
         idColumn < 0 ||
         result.fieldAt(0, idColumn) == null) {
-      throw ApiException(
-        'AIXHub did not return a saved ${model.name} record.',
-      );
+      throw ApiException('AIXHub did not return a saved ${model.name} record.');
     }
     const int64DataTypeId = 3;
     if (result.meta[idColumn + 1].dt == int64DataTypeId) {
@@ -454,9 +461,7 @@ class ApiGateway {
       values: {'a': 1},
     );
     if (!identical(_session, session)) {
-      throw const ApiException(
-        'The session changed during catalog loading.',
-      );
+      throw const ApiException('The session changed during catalog loading.');
     }
     try {
       final entries = (jsonDecode(_body(response)) as List)
@@ -498,9 +503,7 @@ class ApiGateway {
     }
     void checkSession() {
       if (!identical(_session, session)) {
-        throw const ApiException(
-          'The AIXHub session ended during the query.',
-        );
+        throw const ApiException('The AIXHub session ended during the query.');
       }
     }
 
@@ -607,7 +610,7 @@ class ApiGateway {
 
   static void _checkRelatedProjection(
     DataModel model,
-    _MetaXSession session,
+    _ApiSession session,
     ApiModel expected,
     Set<String> requiredFields,
   ) {
@@ -648,9 +651,7 @@ class ApiGateway {
     );
 
     if (!identical(_session, session)) {
-      throw const ApiException(
-        'The session changed during catalog loading.',
-      );
+      throw const ApiException('The session changed during catalog loading.');
     }
     try {
       final entries = _mainGroup(response, 'TypeX catalog');
@@ -662,14 +663,11 @@ class ApiGateway {
     }
   }
 
-  _MetaXSession _requireSession() =>
+  _ApiSession _requireSession() =>
       _session ??
-      (throw const ApiException(
-        'Sign in to AIXHub first.',
-        statusCode: 401,
-      ));
+      (throw const ApiException('Sign in to AIXHub first.', statusCode: 401));
 
-  bool _canUseSession(_MetaXSession session) {
+  bool _canUseSession(_ApiSession session) {
     if (identical(_session, session)) return true;
     final owner = session.activationOwner;
     return owner != null &&
@@ -677,7 +675,7 @@ class ApiGateway {
         session.activationAttempt == owner.activationAttempts;
   }
 
-  List<ApiModel> _catalog(MetaXResponse models, MetaXResponse queries) {
+  List<ApiModel> _catalog(ApiResponse models, ApiResponse queries) {
     try {
       final reads = <int, Map<String, int>>{};
       final writes = <int, Map<String, int>>{};
@@ -727,17 +725,13 @@ class ApiGateway {
       }
       return List.unmodifiable(enabled);
     } on FormatException {
-      throw const ApiException(
-        'AIXHub returned invalid MetaX catalog JSON.',
-      );
+      throw const ApiException('AIXHub returned invalid MetaX catalog JSON.');
     } on TypeError {
-      throw const ApiException(
-        'AIXHub returned an invalid MetaX catalog.',
-      );
+      throw const ApiException('AIXHub returned an invalid MetaX catalog.');
     }
   }
 
-  Map<int, List<Map<String, dynamic>>> _fieldCatalog(MetaXResponse response) {
+  Map<int, List<Map<String, dynamic>>> _fieldCatalog(ApiResponse response) {
     try {
       final byModel = <int, List<Map<String, dynamic>>>{};
       for (final field in _mainGroup(response, 'field catalog')) {
@@ -747,9 +741,7 @@ class ApiGateway {
       }
       return byModel;
     } on FormatException {
-      throw const ApiException(
-        'AIXHub returned invalid MetaX field JSON.',
-      );
+      throw const ApiException('AIXHub returned invalid MetaX field JSON.');
     } on TypeError {
       throw const ApiException(
         'AIXHub returned an invalid MetaX field catalog.',
@@ -757,7 +749,7 @@ class ApiGateway {
     }
   }
 
-  Future<List<ApiField>> _fields(_MetaXSession session, int queryId) async {
+  Future<List<ApiField>> _fields(_ApiSession session, int queryId) async {
     final cached = session.schemas[queryId];
     if (cached != null) return cached;
     final response = await _request(
@@ -796,9 +788,7 @@ class ApiGateway {
       }
       return session.schemas[queryId] = List.unmodifiable(fields);
     } on FormatException catch (error) {
-      throw ApiException(
-        'Invalid schema for query $queryId. ${error.message}',
-      );
+      throw ApiException('Invalid schema for query $queryId. ${error.message}');
     } on TypeError {
       throw ApiException(
         'AIXHub returned an invalid schema for query $queryId.',
@@ -822,14 +812,25 @@ class ApiGateway {
     );
 
     if (!identical(_session, session)) {
-      throw const ApiException(
-        'The AIXHub session ended during the query.',
-      );
+      throw const ApiException('The AIXHub session ended during the query.');
     }
     try {
       final responseBody = _body(response);
 
-      return DataModel.decodeResponse(body: responseBody);
+      final result = DataModel.decodeResponse(body: responseBody);
+      final fields = session.schemas[queryId];
+      if (destinationId != null &&
+          fields != null &&
+          (result.modelId != session.schemaModels[queryId] ||
+              result.meta.length != fields.length + 1 ||
+              fields.any(
+                (field) => result.meta[field.position + 1].c != field.code,
+              ))) {
+        throw const FormatException(
+          'Result does not match the query projection.',
+        );
+      }
+      return result;
     } on FormatException catch (error) {
       throw ApiException(
         'Invalid grouped JSON for query $queryId. ${error.message}',
@@ -841,7 +842,7 @@ class ApiGateway {
     }
   }
 
-  Future<MetaXResponse> _request(
+  Future<ApiResponse> _request(
     String method,
     String path, {
     Map<String, String> headers = const {},
@@ -869,10 +870,9 @@ class ApiGateway {
     );
   }
 
-  static String _body(MetaXResponse response) =>
-      utf8.decode(response.bodyBytes);
+  static String _body(ApiResponse response) => utf8.decode(response.bodyBytes);
 
-  static Map<String, dynamic> _object(MetaXResponse response, String label) {
+  static Map<String, dynamic> _object(ApiResponse response, String label) {
     try {
       final payload = jsonDecode(_body(response));
       if (payload is Map<String, dynamic>) return payload;
@@ -882,14 +882,14 @@ class ApiGateway {
     throw ApiException('AIXHub returned an invalid $label.');
   }
 
-  static Map<String, dynamic> _singleRow(MetaXResponse response, String label) {
+  static Map<String, dynamic> _singleRow(ApiResponse response, String label) {
     final rows = _mainGroup(response, label);
     if (rows.length == 1) return rows.single;
     throw ApiException('AIXHub returned an invalid $label.');
   }
 
   static List<Map<String, dynamic>> _mainGroup(
-    MetaXResponse response,
+    ApiResponse response,
     String label,
   ) {
     final payload = _object(response, label);
@@ -912,7 +912,7 @@ class ApiGateway {
     throw ApiException('AIXHub returned an invalid $label.');
   }
 
-  static String _errorDetail(MetaXResponse response) {
+  static String _errorDetail(ApiResponse response) {
     try {
       final payload = jsonDecode(_body(response));
       if (payload is Map<String, dynamic>) {
@@ -937,15 +937,15 @@ class ApiGateway {
   };
 }
 
-class _MetaXSession {
-  _MetaXSession(this.credential, {Object? authIdentity, this.userId})
+class _ApiSession {
+  _ApiSession(this.credential, {Object? authIdentity, this.userId})
     : authIdentity = authIdentity ?? Object();
 
   final String credential;
   final int? userId;
   final Object authIdentity;
   int activationAttempts = 0;
-  _MetaXSession? activationOwner;
+  _ApiSession? activationOwner;
   int? activationAttempt;
   final versions = <String, String>{};
   final schemas = <int, List<ApiField>>{};

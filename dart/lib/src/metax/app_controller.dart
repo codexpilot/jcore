@@ -8,12 +8,15 @@ import 'workspace_schema.dart';
 import 'query_service.dart';
 import 'workspace_data.dart';
 
-enum MetaXStage {
+/// The unit of isolation for shared routers, caches and window attachments.
+enum WorkspaceScope { channel, domain }
+
+enum JuxAppStage {
   ready,
   signingIn,
   syncing,
   syncFailed,
-  selectingChannel,
+  selectingScope,
   active,
   signingOut,
 }
@@ -25,16 +28,18 @@ final class JuxAppController {
     required this.appId,
     required this.client,
     this.validateSchema,
+    this.scope = WorkspaceScope.channel,
   }) {
     handle = router.register(appId, this);
   }
 
   final void Function(WorkspaceSchema)? validateSchema;
+  final WorkspaceScope scope;
   final String appId;
   final ApiGateway client;
   final router = StateRouter();
   late final StateHandle handle;
-  MetaXStage _stage = MetaXStage.ready;
+  JuxAppStage _stage = JuxAppStage.ready;
   String? _error;
   final _windows = <String, JuxWindow>{};
   final _scopes = <int, _Scope>{};
@@ -44,86 +49,110 @@ final class JuxAppController {
   bool _disposed = false;
   int _generation = 0;
 
-  MetaXStage get stage => _stage;
+  JuxAppStage get stage => _stage;
   String? get error => _error;
   JuxSessionData? get data => _data;
   JuxWindow? window([String id = 'main']) => _windows[id];
   int? get channelId => window()?.channelId;
   WorkspaceController? get workspace => window()?.workspace;
 
-  void _publish(MetaXStage stage, [String? error]) {
+  void _publish(JuxAppStage stage, [String? error]) {
     if (_disposed) return;
     _stage = stage;
     _error = error;
     router.notify(handle, this);
   }
 
-  Future<void> signIn(String username, String password) async {
-    if (_disposed || stage != MetaXStage.ready) return;
-    _publish(MetaXStage.signingIn);
+  Future<void> signIn(
+    String username,
+    String password, {
+    String? endpoint,
+  }) async {
+    if (_disposed || stage != JuxAppStage.ready) return;
+    _publish(JuxAppStage.signingIn);
     try {
+      if (endpoint != null) client.setEndpoint(endpoint);
       await client.authenticate(username, password);
     } catch (error) {
-      _publish(MetaXStage.ready, 'Sign in failed. $error');
+      _publish(JuxAppStage.ready, 'Sign in failed. $error');
       return;
     }
     if (!_disposed) await _sync();
   }
 
   Future<void> retry() async {
-    if (!_disposed && stage == MetaXStage.syncFailed) await _sync();
+    if (!_disposed && stage == JuxAppStage.syncFailed) await _sync();
   }
 
   Future<void> _sync() async {
     final generation = ++_generation;
-    _publish(MetaXStage.syncing);
+    _publish(JuxAppStage.syncing);
     try {
       final catalog = await client.syncWorkspace();
       if (_disposed || generation != _generation) return;
       validateSchema?.call(catalog.ux);
       _catalog = catalog;
       _data = JuxSessionData._(client);
-      _publish(MetaXStage.selectingChannel);
+      _publish(JuxAppStage.selectingScope);
     } catch (error) {
       if (generation == _generation) {
-        _publish(MetaXStage.syncFailed, 'Could not sync schemas. $error');
+        _publish(JuxAppStage.syncFailed, 'Could not sync schemas. $error');
       }
     }
   }
 
   void selectChannel(int id) {
-    if (_disposed || stage != MetaXStage.selectingChannel) return;
+    if (scope == WorkspaceScope.channel) _select(id);
+  }
+
+  void selectDomain(int id) {
+    if (scope == WorkspaceScope.domain) _select(id);
+  }
+
+  void _select(int id) {
+    if (_disposed || stage != JuxAppStage.selectingScope) return;
     try {
       _attach('main', id);
-      _publish(MetaXStage.active);
+      _publish(JuxAppStage.active);
     } catch (error) {
       _detach();
-      _publish(MetaXStage.syncFailed, 'Could not open workspace. $error');
+      _publish(JuxAppStage.syncFailed, 'Could not open workspace. $error');
     }
   }
 
-  void _attach(String name, int channel) {
+  bool _allows(int id) => scope == WorkspaceScope.channel
+      ? _data!.allows(id)
+      : _data!._domainsById.containsKey(id);
+
+  void _attach(String name, int scopeId) {
     final catalog = _catalog!;
     final schema = catalog.ux;
     final session = _data!;
-    if (name.isEmpty || !session.allows(channel)) {
-      throw StateError('Unavailable window or channel.');
+    if (name.isEmpty || !_allows(scopeId)) {
+      throw StateError('Unavailable window or workspace scope.');
     }
-    final scope =
-        _scopes[channel] ??
+    final domain = scope == WorkspaceScope.domain
+        ? session._domainsById[scopeId]
+        : null;
+    final channel = domain?.parent ?? scopeId;
+    final owner =
+        _scopes[scopeId] ??
         _Scope(
-          SessionQueryService(
-            client: client,
-            models: catalog.models.values,
-            allowsDomain: (id) => session._allowsDomain(channel, id),
-          ).createDbContext(),
+          client: client,
+          models: catalog.models.values,
+          domainId: domain?.id,
+          allowsDomain: (id) => domain == null
+              ? session._allowsDomain(channel, id)
+              : !session._closed &&
+                    id == domain.id &&
+                    session._domainsById[id]?.parent == channel,
         );
     // Encode instance names separately from the definition path.
     String segment(String value) =>
         Uri.encodeComponent(value).replaceAll('.', '%2E');
     final workspace = WorkspaceController(
-      router: scope.router,
-      dbContext: scope.db,
+      router: owner.router,
+      dbContext: owner.db,
       path:
           '${segment(name)}:${segment(appId)}.${segment(schema.workspace.key)}',
       workspace: schema.workspace,
@@ -138,8 +167,8 @@ final class JuxAppController {
       },
     );
     _release(name);
-    _scopes[channel] = scope;
-    _windows[name] = JuxWindow._(channel, workspace, session);
+    _scopes[scopeId] = owner;
+    _windows[name] = JuxWindow._(channel, domain, workspace, session);
   }
 
   void _release(String name) {
@@ -147,26 +176,26 @@ final class JuxAppController {
     if (window == null) return;
     window._closed = true;
     window.workspace.dispose();
-    if (!_windows.values.any((other) => other.channelId == window.channelId)) {
-      _scopes.remove(window.channelId)!.db.clear();
+    if (!_windows.values.any((other) => other._scopeId == window._scopeId)) {
+      _scopes.remove(window._scopeId)!.close();
     }
   }
 
-  /// A null channel closes a window. Prepare the replacement before releasing
+  /// A null scopeId closes a window. Prepare the replacement before releasing
   /// the old binding. Concurrent edits or session changes cancel the decision.
   Future<bool> setWindow(
     String name,
-    int? channel, {
+    int? scopeId, {
     Future<bool> Function()? confirmDiscard,
   }) async {
     if (_disposed ||
         _catalog == null ||
         name.isEmpty ||
-        (channel != null && !_data!.allows(channel))) {
+        (scopeId != null && !_allows(scopeId))) {
       return false;
     }
     final old = _windows[name];
-    if (old?.channelId == channel) return true;
+    if (old?._scopeId == scopeId) return true;
     if (old != null) {
       final workspace = old.workspace;
       if (workspace.isSaving) return false;
@@ -177,21 +206,21 @@ final class JuxAppController {
       }
       if (old != _windows[name]) return false;
     }
-    if (channel == null) {
+    if (scopeId == null) {
       _release(name);
     } else {
-      _attach(name, channel);
+      _attach(name, scopeId);
     }
     _publish(
-      window() == null ? MetaXStage.selectingChannel : MetaXStage.active,
+      window() == null ? JuxAppStage.selectingScope : JuxAppStage.active,
     );
     return true;
   }
 
   Future<void> signOut({Future<bool> Function()? confirmDiscard}) async {
     if (_disposed ||
-        (stage != MetaXStage.syncFailed &&
-            stage != MetaXStage.syncing &&
+        (stage != JuxAppStage.syncFailed &&
+            stage != JuxAppStage.syncing &&
             _catalog == null)) {
       return;
     }
@@ -210,12 +239,12 @@ final class JuxAppController {
       }
     }
     _detach();
-    _publish(MetaXStage.signingOut);
+    _publish(JuxAppStage.signingOut);
     try {
       await client.signOut();
-      _publish(MetaXStage.ready);
+      _publish(JuxAppStage.ready);
     } catch (error) {
-      _publish(MetaXStage.ready, 'Could not end the AIXHub session. $error');
+      _publish(JuxAppStage.ready, 'Could not end the AIXHub session. $error');
     }
   }
 
@@ -238,8 +267,39 @@ final class JuxAppController {
 }
 
 final class _Scope {
-  _Scope(this.db);
-  final DbContext db;
+  _Scope({
+    required ApiGateway client,
+    required Iterable<ApiModel> models,
+    required int? domainId,
+    required bool Function(int) allowsDomain,
+  }) {
+    db = SessionQueryService(
+      client: client,
+      models: models,
+      domainId: domainId,
+      allowsDomain: (id) => !_closed && allowsDomain(id),
+      allowsUpdate: domainId == null
+          ? null
+          : (model, id) {
+              final rows = db.getCachedModel(model);
+              if (rows == null) return false;
+              final column = rows.columnIndexByCode('i');
+              return column >= 0 &&
+                  rows.data.any(
+                    (row) => row[column].toString() == id.toString(),
+                  );
+            },
+    ).createDbContext();
+  }
+
+  late final DbContext db;
+  bool _closed = false;
+
+  void close() {
+    _closed = true;
+    db.clear();
+  }
+
   final router = StateRouter();
 }
 
@@ -268,6 +328,7 @@ final class JuxSessionData implements IDomainSource {
   final _domains = _CatalogRead<DomainXEntry>();
   final _types = <int, _CatalogRead<TypeXEntry>>{};
   Set<int> _channels = {};
+  Map<int, DomainXEntry> _domainsById = {};
   Map<int, Set<int>> _domainIds = {};
 
   bool allows(int channel) => !_closed && _channels.contains(channel);
@@ -299,11 +360,16 @@ final class JuxSessionData implements IDomainSource {
       if (!seen.add(domain.id)) {
         throw const ApiException('Duplicate domain ID in the catalog.');
       }
-      if (matchesMetaXDomain(domain, DomainSelectorMode.framework, null)) {
+      if (matchesDomain(domain, DomainSelectorMode.framework, null)) {
         channels.add(domain.id);
       }
       (ids[domain.parent] ??= {}).add(domain.id);
     }
+    _domainsById = {
+      for (final entry in entries)
+        if (matchesDomain(entry, DomainSelectorMode.templateAndSolution, null))
+          entry.id: entry,
+    };
     _channels = channels;
     _domainIds = ids;
     return entries;
@@ -326,7 +392,9 @@ final class JuxSessionData implements IDomainSource {
 }
 
 final class JuxWindow implements IWorkspaceData {
-  JuxWindow._(this.channelId, this.workspace, this._session);
+  JuxWindow._(this.channelId, this.domain, this.workspace, this._session);
+  final DomainXEntry? domain;
+  int get _scopeId => domain?.id ?? channelId;
   final int channelId;
   final WorkspaceController workspace;
   final JuxSessionData _session;
@@ -345,7 +413,9 @@ final class JuxWindow implements IWorkspaceData {
       domains.where(
         (entry) =>
             entry.parent == channelId &&
-            _session._allowsDomain(channelId, entry.id),
+            (domain == null
+                ? _session._allowsDomain(channelId, entry.id)
+                : entry.id == domain!.id),
       ),
     );
   }
