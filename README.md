@@ -5,7 +5,7 @@
 JCore is a multi-language foundation for data types, exact numeric values,
 jsonc, UI bindings, catalogs, and synchronization. It serves as the **source of truth** for AIX MetaX taxonomy and type definitions.
 
-**Current jcore version:** `v4.6.1`
+**Current JCore version** `4.9.2`
 
 ## What's New in 4.6.1
 

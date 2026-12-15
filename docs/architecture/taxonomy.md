@@ -19,7 +19,7 @@
 ### JCore as Source of Truth
 
 **JCore Repository:** https://github.com/codexpilot/jcore  
-**Version:** 4.6.1
+**Version** 4.9.2
 
 **Authority Level:** ABSOLUTE
 
