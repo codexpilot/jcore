@@ -84,7 +84,9 @@ final class WorkspaceDef extends IUxDef {
     if (primaryDestinations != null) {
       for (final primaryId in primaryDestinations!) {
         if (!destIds.contains(primaryId)) {
-          errors.add('$key.primaryDestinations: "$primaryId" not found in destinations');
+          errors.add(
+            '$key.primaryDestinations: "$primaryId" not found in destinations',
+          );
         }
       }
     }
@@ -94,14 +96,20 @@ final class WorkspaceDef extends IUxDef {
       for (final dest in destinations) {
         final view = registry[dest.viewKey];
         if (view == null) {
-          errors.add('$key.destinations["${dest.id}"]: viewKey "${dest.viewKey}" not found in registry');
+          errors.add(
+            '$key.destinations["${dest.id}"]: viewKey "${dest.viewKey}" not found in registry',
+          );
         } else if (view is! SurfaceDef) {
-          errors.add('$key.destinations["${dest.id}"]: viewKey "${dest.viewKey}" must reference a surface, found ${view.runtimeType}');
+          errors.add(
+            '$key.destinations["${dest.id}"]: viewKey "${dest.viewKey}" must reference a surface, found ${view.runtimeType}',
+          );
         } else {
           // Check if this workspace type is supported by the surface
           final surface = view;
           if (!surface.supportedWorkspaces.contains(uix.i)) {
-            errors.add('$key.destinations["${dest.id}"]: view "${dest.viewKey}" does not support workspace type ${uix.code} (UIX ${uix.i})');
+            errors.add(
+              '$key.destinations["${dest.id}"]: view "${dest.viewKey}" does not support workspace type ${uix.code} (UIX ${uix.i})',
+            );
           }
         }
       }
@@ -217,9 +225,13 @@ final class SurfaceDef extends IUxDef {
       for (final panelKey in panelKeys.toSet()) {
         final panel = registry[panelKey];
         if (panel == null) {
-          errors.add('$key.panels: Panel reference "$panelKey" not found in registry');
+          errors.add(
+            '$key.panels: Panel reference "$panelKey" not found in registry',
+          );
         } else if (panel is! PanelDef) {
-          errors.add('$key.panels: "$panelKey" must reference a panel, found ${panel.runtimeType}');
+          errors.add(
+            '$key.panels: "$panelKey" must reference a panel, found ${panel.runtimeType}',
+          );
         }
       }
     }
@@ -262,10 +274,7 @@ typedef FullViewDef = SurfaceDef;
 
 /// Panel composition for desktop and mobile layouts.
 final class PanelComposition {
-  const PanelComposition({
-    required this.desktop,
-    required this.mobile,
-  });
+  const PanelComposition({required this.desktop, required this.mobile});
 
   final DesktopPanels desktop;
   final MobilePanels mobile;
@@ -277,7 +286,10 @@ final class PanelComposition {
       throw FormatException('$parent.panels: desktop and mobile are required');
     }
     return PanelComposition(
-      desktop: DesktopPanels.fromJson(desktopJson as Map<String, dynamic>, parent),
+      desktop: DesktopPanels.fromJson(
+        desktopJson as Map<String, dynamic>,
+        parent,
+      ),
       mobile: MobilePanels.fromJson(mobileJson as Map<String, dynamic>, parent),
     );
   }
@@ -285,27 +297,136 @@ final class PanelComposition {
 
 /// Desktop panel slots (left, center, right).
 final class DesktopPanels {
-  const DesktopPanels({this.left, this.center, this.right});
+  const DesktopPanels({
+    this.left,
+    this.center,
+    this.right,
+    this.collectionRole = 'minor',
+    this.relatedQueryId,
+    this.relatedModelId,
+    this.relatedParentField,
+    this.relatedTableQueryId,
+    this.relatedMapModelId,
+    this.relatedMapQueryId,
+    this.relatedMapOwnerKind,
+    this.relatedItemsQueryId,
+    this.relatedItemsKind,
+  });
 
   final String? left;
   final String? center;
   final String? right;
 
+  /// Presentation of a Collection in this Surface: list or table.
+  final String collectionRole;
+  final int? relatedQueryId;
+  final int? relatedModelId;
+  final String? relatedParentField;
+  final int? relatedTableQueryId;
+  final int? relatedMapModelId;
+  final int? relatedMapQueryId;
+  final String? relatedMapOwnerKind;
+  final int? relatedItemsQueryId;
+  final String? relatedItemsKind;
+
   factory DesktopPanels.fromJson(Map<String, dynamic> json, String parent) {
+    final role = json['collectionRole'] ?? 'minor';
+    if (role != 'major' && role != 'minor') {
+      throw FormatException(
+        '$parent.panels.desktop.collectionRole: Expected major or minor',
+      );
+    }
+    final query = json['relatedQueryId'];
+    final model = json['relatedModelId'];
+    final parentField = json['relatedParentField'];
+    final tableQuery = json['relatedTableQueryId'];
+    final mapModel = json['relatedMapModelId'];
+    final mapQuery = json['relatedMapQueryId'];
+    final mapOwnerKind = json['relatedMapOwnerKind'] ?? 'model';
+    final itemsQuery = json['relatedItemsQueryId'];
+    final itemsKind = json['relatedItemsKind'];
+    if ((itemsQuery != null || itemsKind != null) &&
+        (itemsQuery is! int ||
+            itemsQuery <= 0 ||
+            !{
+              'table_columns',
+              'field_columns',
+              'column_fields',
+            }.contains(itemsKind) ||
+            mapQuery == null)) {
+      throw FormatException(
+        '$parent.panels.desktop: Invalid related items binding',
+      );
+    }
+    if (json.containsKey('relatedMapOwnerKind') &&
+        (mapModel == null || mapQuery == null)) {
+      throw FormatException(
+        '$parent.panels.desktop.relatedMapOwnerKind: Requires a MapX model and query',
+      );
+    }
+    if ((query != null || model != null) &&
+        (query is! int ||
+            query <= 0 ||
+            model is! int ||
+            model <= 0 ||
+            json['right'] is! String)) {
+      throw FormatException(
+        '$parent.panels.desktop: Related Panel requires a slot and positive query and model IDs',
+      );
+    }
+    if (parentField != null &&
+        (query == null ||
+            parentField is! String ||
+            parentField.trim().isEmpty)) {
+      throw FormatException(
+        '$parent.panels.desktop.relatedParentField: Expected a field code and a Related Panel',
+      );
+    }
+    if (tableQuery != null &&
+        (query == null || tableQuery is! int || tableQuery <= 0)) {
+      throw FormatException(
+        '$parent.panels.desktop.relatedTableQueryId: Expected a positive query ID and a Related Panel',
+      );
+    }
+    if ((mapModel != null || mapQuery != null) &&
+        (mapModel is! int ||
+            mapModel <= 0 ||
+            mapQuery is! int ||
+            mapQuery <= 0 ||
+            mapOwnerKind is! String ||
+            !{
+              'model',
+              'table',
+              'query',
+              'field',
+              'column',
+            }.contains(mapOwnerKind) ||
+            json['right'] is! String)) {
+      throw FormatException(
+        '$parent.panels.desktop: MapX Related requires a slot and positive model and query IDs',
+      );
+    }
     return DesktopPanels(
       left: json['left'] as String?,
       center: json['center'] as String?,
       right: json['right'] as String?,
+      collectionRole: role as String,
+      relatedQueryId: query as int?,
+      relatedModelId: model as int?,
+      relatedParentField: parentField as String?,
+      relatedTableQueryId: tableQuery as int?,
+      relatedMapModelId: mapModel as int?,
+      relatedMapQueryId: mapQuery as int?,
+      relatedMapOwnerKind: mapOwnerKind as String?,
+      relatedItemsQueryId: itemsQuery as int?,
+      relatedItemsKind: itemsKind as String?,
     );
   }
 }
 
 /// Mobile panel flow with starting panel and transitions.
 final class MobilePanels {
-  const MobilePanels({
-    required this.startingPanel,
-    required this.transitions,
-  });
+  const MobilePanels({required this.startingPanel, required this.transitions});
 
   final String startingPanel;
   final Map<String, String> transitions;
@@ -322,10 +443,7 @@ final class MobilePanels {
         transitions[entry.key] = entry.value as String;
       }
     }
-    return MobilePanels(
-      startingPanel: startingPanel,
-      transitions: transitions,
-    );
+    return MobilePanels(startingPanel: startingPanel, transitions: transitions);
   }
 }
 
@@ -377,7 +495,9 @@ final class PanelDef extends IUxDef {
       errors.add('$key.auxiliarySources: Requires schemaVersion 2');
     }
     if (auxiliarySources.isNotEmpty && uix.i != UIX.inspectionPanel.i) {
-      errors.add('$key.auxiliarySources: Only Inspection Panels support related sources');
+      errors.add(
+        '$key.auxiliarySources: Only Inspection Panels support related sources',
+      );
     }
     final sourceKeys = auxiliarySources.map((source) => source.key).toSet();
     if (sourceKeys.length != auxiliarySources.length) {
@@ -701,7 +821,11 @@ int _requireInt(Map<String, dynamic> json, String key, [String? parent]) {
   return value;
 }
 
-List<dynamic> _requireList(Map<String, dynamic> json, String key, [String? parent]) {
+List<dynamic> _requireList(
+  Map<String, dynamic> json,
+  String key, [
+  String? parent,
+]) {
   final path = parent == null ? key : '$parent.$key';
   final value = json[key];
   if (value is! List) {
@@ -710,7 +834,11 @@ List<dynamic> _requireList(Map<String, dynamic> json, String key, [String? paren
   return value;
 }
 
-List<int> _requireIntList(Map<String, dynamic> json, String key, [String? parent]) {
+List<int> _requireIntList(
+  Map<String, dynamic> json,
+  String key, [
+  String? parent,
+]) {
   final list = _requireList(json, key, parent);
   final result = <int>[];
   for (final item in list) {

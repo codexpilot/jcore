@@ -391,7 +391,7 @@ final class JuxSessionData implements IDomainSource {
   }
 }
 
-final class JuxWindow implements IWorkspaceData {
+final class JuxWindow implements IWorkspaceData, IAuthoringLookups {
   JuxWindow._(this.channelId, this.domain, this.workspace, this._session);
   final DomainXEntry? domain;
   int get _scopeId => domain?.id ?? channelId;
@@ -429,6 +429,63 @@ final class JuxWindow implements IWorkspaceData {
     final types = await _session._getTypes(group, refresh);
     _check();
     return types;
+  }
+
+  @override
+  Future<List<int>> getDataTypeIds() async {
+    _check();
+    final ids = await _session._client.getDataTypeIds();
+    _check();
+    return ids;
+  }
+
+  @override
+  Future<List<({Object id, String name})>> getParentChoices(
+    String kind, {
+    Object? excludeId,
+  }) async {
+    _check();
+    final query = switch (kind) {
+      'model' => 207,
+      'table' => 203,
+      'query' => 211,
+      _ => throw ArgumentError.value(kind, 'kind'),
+    };
+    final result = await workspace.dbContext.executeQuery(
+      queryId: query,
+      op: {'active_only': true, 'limit': 2147483647},
+      cache: false,
+    );
+    _check();
+    if (!result.isSuccess) {
+      throw const FormatException('Parent lookup is unavailable.');
+    }
+    final records = result.rowsByCode;
+    final byId = {for (final row in records) '${row['i']}': row};
+    bool reachesOwner(Map<String, dynamic> row, Set<String> visited) {
+      final id = '${row['i']}';
+      if (id == '$excludeId') return true;
+      if (!visited.add(id)) return false;
+      final parents = row['ps'];
+      if (parents is! Iterable) return false;
+      for (final parent in parents) {
+        final ancestor = byId['$parent'];
+        if (ancestor != null && reachesOwner(ancestor, visited)) return true;
+      }
+      return false;
+    }
+
+    return List.unmodifiable([
+      for (final row in records)
+        if (row['i'] != null &&
+            row['n'] is String &&
+            (row['a'] == true || row['a'] == 1 || row['a'] == BigInt.one) &&
+            (domain == null || '${row['dxi']}' == '${domain!.id}') &&
+            (excludeId == null ||
+                kind != 'model' ||
+                !reachesOwner(row, <String>{})))
+          (id: row['i'] as Object, name: row['n'] as String),
+    ]);
   }
 
   Future<void> changePassword({

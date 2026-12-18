@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../data/db_context.dart';
+import 'catalog.dart';
 import 'state_router.dart';
 import 'surface_controller.dart';
 import 'uidef.dart';
@@ -65,7 +66,10 @@ final class WorkspaceController {
   }
 
   bool get isSaving => _open.values.any((s) => s.isSaving);
-  bool get canGoBack => _history.length > 1 || (active?.canGoBack ?? false);
+  bool get canGoBack =>
+      _history.length > 1 ||
+      (active?.canGoBack ?? false) ||
+      (active?.canReturnFromRelated ?? false);
 
   PanelComposition _composition(String id) {
     final destination = workspace.destinations.firstWhere((d) => d.id == id);
@@ -85,6 +89,15 @@ final class WorkspaceController {
         modelId: source.modelId,
         writeQueryId: source.writeQueryId,
         initialPanel: mobile.startingPanel,
+        relatedQueryId: _composition(id).desktop.relatedQueryId,
+        relatedModelId: _composition(id).desktop.relatedModelId,
+        relatedParentField: _composition(id).desktop.relatedParentField,
+        relatedTableQueryId: _composition(id).desktop.relatedTableQueryId,
+        relatedMapModelId: _composition(id).desktop.relatedMapModelId,
+        relatedMapQueryId: _composition(id).desktop.relatedMapQueryId,
+        relatedMapOwnerKind: _composition(id).desktop.relatedMapOwnerKind,
+        relatedItemsQueryId: _composition(id).desktop.relatedItemsQueryId,
+        relatedItemsKind: _composition(id).desktop.relatedItemsKind,
       );
       _open[id] = surface;
       unawaited(_load(surface, code));
@@ -150,6 +163,58 @@ final class WorkspaceController {
     );
   }
 
+  /// Dispatch an action from the visible collection while another Panel is
+  /// active. Switching records or creating a record observes the same discard
+  /// guard as Back and Close.
+  Future<void> dispatchFromCollection(
+    SurfaceController target,
+    String command, {
+    required Future<bool> Function() confirmDiscard,
+    Object? recordId,
+  }) async {
+    if (_disposed || !identical(target, active)) return;
+    final destination = activeDestination!;
+    final mobile = _composition(destination).mobile;
+    final collection = panels[mobile.startingPanel];
+    if (collection == null || collection.uix != UIX.collectionPanel) return;
+    if (command != 'select_row' &&
+        !collection.commands.any((c) => c.command == command)) {
+      return;
+    }
+    if (command == 'refresh') {
+      await target.load(force: true);
+      return;
+    }
+    if (command != 'select_row' && command != 'create') return;
+    if (command == 'select_row' &&
+        (recordId == null ||
+            !target.records.any((row) => row['i'] == recordId))) {
+      return;
+    }
+    if (command == 'select_row' && target.selectedRecord?['i'] == recordId) {
+      return;
+    }
+    final previousPanel = target.activePanel;
+    final previousId = target.selectedRecord?['i'];
+    if (!await _mayLeave(target, confirmDiscard) ||
+        activeDestination != destination ||
+        target.activePanel != previousPanel ||
+        target.selectedRecord?['i'] != previousId ||
+        (command == 'select_row' &&
+            !target.records.any((row) => row['i'] == recordId))) {
+      return;
+    }
+    if (target.currentVisit != null) target.cancelEdit();
+    target.returnFromRelated();
+    target.returnToInitialPanel();
+    await dispatch(
+      target,
+      command,
+      confirmDiscard: confirmDiscard,
+      recordId: recordId,
+    );
+  }
+
   /// Resolve the transition from the current definition, never the screen width.
   Future<void> dispatch(
     SurfaceController target,
@@ -160,6 +225,10 @@ final class WorkspaceController {
     if (_disposed || !identical(target, active)) {
       return;
     }
+    if (command == 'back' && target.canReturnFromRelated) {
+      target.returnFromRelated();
+      return;
+    }
     final panel = panels[target.activePanel]!;
     final transition = _composition(activeDestination!)
         .mobile
@@ -168,6 +237,13 @@ final class WorkspaceController {
         command != 'back' &&
         !panel.commands.any((c) => c.command == command)) {
       return;
+    }
+    if (command == 'related') {
+      target.openRelated();
+      return;
+    }
+    if (command != 'back' && command != 'select_row') {
+      target.returnFromRelated();
     }
     switch (command) {
       case 'refresh':

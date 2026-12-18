@@ -25,3 +25,12 @@ abstract interface class IWorkspaceData implements IDomainSource, ITypeSource {
     required int channelId,
   });
 }
+
+/// Domain-scoped choices for metadata authoring controls.
+abstract interface class IAuthoringLookups {
+  Future<List<int>> getDataTypeIds();
+  Future<List<({Object id, String name})>> getParentChoices(
+    String kind, {
+    Object? excludeId,
+  });
+}

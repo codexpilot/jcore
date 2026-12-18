@@ -1,5 +1,10 @@
 import '../model/data_model.dart';
 
+/// Exposes permission failures to renderers without depending on a transport.
+abstract interface class QueryFailure implements Exception {
+  bool get accessDenied;
+}
+
 /// Executes data operations for JCore applications.
 abstract interface class IQueryService {
   /// Returns the result for a normal query as a single DataModel.

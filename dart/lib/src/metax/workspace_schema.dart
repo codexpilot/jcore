@@ -70,7 +70,7 @@ class WorkspaceSchema {
         throw FormatException('Surface ${destination.viewKey} not found.');
       }
       final composition = surface.panels;
-      final collectionKey = composition?.desktop.left;
+      final collectionKey = composition?.mobile.startingPanel;
       if (composition == null ||
           collectionKey == null ||
           registry[collectionKey]?.uix != jux.UIX.collectionPanel ||
@@ -137,10 +137,11 @@ class WorkspaceSchema {
   final Map<String, jux.SurfaceDef> surfaces;
   final Map<String, jux.PanelDef> panels;
 
-  String get modelCode => panels[surface.panels!.desktop.left]!.dataSchemaRef;
+  String get modelCode =>
+      panels[surface.panels!.mobile.startingPanel]!.dataSchemaRef;
 
   String modelCodeForSurface(jux.SurfaceDef surface) =>
-      panels[surface.panels!.desktop.left]!.dataSchemaRef;
+      panels[surface.panels!.mobile.startingPanel]!.dataSchemaRef;
 
   void validateBindings({
     required Set<String> readFields,
@@ -168,10 +169,29 @@ class WorkspaceSchema {
           'number' ||
           'int64' ||
           'numeric' ||
+          'json_array' ||
+          'json_object' ||
           'toggle' => true,
           'domain_selector' => field.key == 'dxi',
-          'typex_selector' => field.key == 'mtx' || field.key == 'ttx',
+          'typex_selector' => const {
+            'mtx',
+            'ttx',
+            'ctx',
+            'ftx',
+            'qtx',
+          }.contains(field.key),
           'dimensional_typex_selector' => field.key == 'ttx',
+          'target_kind' => code == 'queryx' && field.key == 'target_kind',
+          'datatypex' =>
+            field.key == 'dt' && (code == 'fieldx' || code == 'columnx'),
+          'parent_model' =>
+            (code == 'fieldx' && field.key == 'mxi') ||
+                (code == 'queryx' && field.key == 'model_id'),
+          'parent_models' => code == 'modelx' && field.key == 'ps',
+          'parent_table' =>
+            (code == 'columnx' && field.key == 'txi') ||
+                (code == 'queryx' && field.key == 'table_id'),
+          'parent_query' => code == 'queryx' && field.key == 'p',
           _ => false,
         };
         if (!supported) {

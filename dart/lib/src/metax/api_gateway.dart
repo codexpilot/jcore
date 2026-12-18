@@ -25,7 +25,8 @@ class ApiGateway {
     required this._baseUri,
     required this._transport,
     this.destinationId,
-  });
+    bool? validateProjections,
+  }) : _validateProjections = validateProjections ?? destinationId != null;
 
   static const _versionKeys = {
     'jcore': 'X-AIX-JCore',
@@ -37,6 +38,8 @@ class ApiGateway {
   };
 
   final String? destinationId;
+  // Full-catalog hosts can require the same checks as single-editor hosts.
+  final bool _validateProjections;
   Uri _baseUri;
   Uri get baseUri => _baseUri;
 
@@ -60,8 +63,12 @@ class ApiGateway {
   final ApiTransport _transport;
   _ApiSession? _session;
   int? get userId => _session?.userId;
-  Iterable<ApiModel> get relatedModels =>
-      _session?.relatedSources.values.map((b) => b.relationship) ?? const [];
+  Iterable<ApiModel> get relatedModels sync* {
+    final session = _session;
+    if (session == null) return;
+    yield* session.relatedSources.values.map((b) => b.relationship);
+    yield* session.relatedReads.values;
+  }
 
   Future<List<ApiModel>> signIn(String username, String password) async {
     await authenticate(username, password);
@@ -132,7 +139,7 @@ class ApiGateway {
         _fields(session, model.readQueryId),
         _fields(session, model.writeQueryId),
       ]);
-      if (destinationId != null &&
+      if (_validateProjections &&
           (session.schemaModels[model.readQueryId] != model.id ||
               session.schemaModels[model.writeQueryId] != model.id)) {
         throw ApiException('Unexpected model for the $code query pair.');
@@ -150,6 +157,116 @@ class ApiGateway {
         writeQueryId: model.writeQueryId,
       );
       workspaceModels[code] = model;
+    }
+    // A single-destination workspace can read linked tables without
+    // activating the table editor or registering its write operation.
+    for (final surface in ux.surfaces.values) {
+      final desktop = surface.panels!.desktop;
+      final parent = desktop.relatedParentField;
+      if (parent != null) {
+        final primary = workspaceModels[ux.modelCodeForSurface(surface)]!;
+        final panel = ux.panels[desktop.right]!;
+        final fields =
+            session.catalogFields[desktop.relatedModelId] ?? const [];
+        final fieldModel = models
+            .where((m) => m.id == desktop.relatedModelId && m.code == 'fieldx')
+            .singleOrNull;
+        if (!primary.composedQueryIds.contains(desktop.relatedQueryId) ||
+            panel.uix != jux.UIX.collectionPanel ||
+            fieldModel == null ||
+            !fields.any((field) => field['c'] == parent)) {
+          throw ApiException('${surface.key} has an invalid related binding.');
+        }
+      }
+      final mapQueryId = desktop.relatedMapQueryId;
+      if (mapQueryId != null) {
+        final mapPanel = ux.panels[desktop.right]!;
+        final ownerCode = ux.modelCodeForSurface(surface);
+        final expectedOwnerKind = switch (ownerCode) {
+          'modelx' => 'model',
+          'tablex' => 'table',
+          'queryx' => 'query',
+          'fieldx' => 'field',
+          'columnx' => 'column',
+          _ => null,
+        };
+        final mapModel = models
+            .where(
+              (m) =>
+                  m.id == desktop.relatedMapModelId &&
+                  m.code == 'mapx' &&
+                  m.readQueryId == mapQueryId,
+            )
+            .singleOrNull;
+        if (expectedOwnerKind == null ||
+            desktop.relatedMapOwnerKind != expectedOwnerKind ||
+            mapPanel.uix != jux.UIX.collectionPanel ||
+            mapPanel.dataSchemaRef != 'mapx' ||
+            mapModel == null) {
+          throw ApiException('${surface.key} has an invalid MapX read.');
+        }
+        final fields = await _fields(session, mapQueryId);
+        if (session.schemaModels[mapQueryId] != mapModel.id ||
+            !{
+              'i',
+              'a',
+              'dxi',
+              'n',
+              'c',
+              'mpx',
+              'x1',
+              'x2',
+              'options',
+            }.every((code) => fields.any((field) => field.code == code))) {
+          throw ApiException('${surface.key} has an invalid MapX projection.');
+        }
+        session.relatedReads[mapQueryId] = mapModel;
+      }
+      final itemsQuery = desktop.relatedItemsQueryId;
+      if (itemsQuery != null) {
+        final owner = ux.modelCodeForSurface(surface);
+        final (
+          expectedOwner,
+          childCode,
+          parentCode,
+        ) = switch (desktop.relatedItemsKind) {
+          'table_columns' => ('tablex', 'columnx', 'txi'),
+          'field_columns' => ('fieldx', 'columnx', 'txi'),
+          'column_fields' => ('columnx', 'fieldx', 'mxi'),
+          _ => throw ApiException('${surface.key} has invalid related items.'),
+        };
+        final child = models
+            .where((m) => m.code == childCode && m.readQueryId == itemsQuery)
+            .singleOrNull;
+        if (owner != expectedOwner || child == null) {
+          throw ApiException('${surface.key} has invalid related items.');
+        }
+        final fields = await _fields(session, itemsQuery);
+        if (session.schemaModels[itemsQuery] != child.id ||
+            !{
+              'i',
+              'n',
+              'a',
+              'dxi',
+              parentCode,
+            }.every((code) => fields.any((f) => f.code == code))) {
+          throw ApiException(
+            '${surface.key} has invalid related items projection.',
+          );
+        }
+        if (!workspaceModels.containsKey(childCode)) {
+          session.relatedReads[itemsQuery] = child;
+        }
+      }
+      final queryId = desktop.relatedTableQueryId;
+      if (queryId == null) continue;
+      final table = models.where((m) => m.code == 'tablex').singleOrNull;
+      if (table == null || table.readQueryId != queryId) {
+        throw ApiException('${surface.key} has an invalid TableX read.');
+      }
+      if (!workspaceModels.containsKey('tablex')) {
+        session.relatedReads[queryId] = table;
+      }
     }
     for (final panel in ux.panels.values) {
       if (panel.auxiliarySources.isEmpty) continue;
@@ -326,7 +443,20 @@ class ApiGateway {
   Future<DataModel> list(
     ApiModel model, {
     Map<String, dynamic> filters = const {},
-  }) => _query(model.readQueryId, filters);
+  }) async {
+    final session = _requireSession();
+    final query = model.readQueryId;
+    if (session.relatedReads.containsKey(query)) {
+      final fields = await _fields(session, query);
+      final codes = fields.map((field) => field.code).toSet();
+      if (!identical(session, _session) ||
+          session.schemaModels[query] != model.id ||
+          !codes.containsAll({'i', 'dxi', 'a', 'n'})) {
+        throw const ApiException('Invalid related read projection.');
+      }
+    }
+    return _query(query, filters);
+  }
 
   /// Executes a registered composed read for this model.
   Future<List<DataModel>> composed(
@@ -663,6 +793,32 @@ class ApiGateway {
     }
   }
 
+  Future<List<int>> getDataTypeIds() async {
+    final session = _requireSession();
+    final response = await _request(
+      'POST',
+      '/api/core/getdatatypex',
+      headers: session.authHeaders,
+      values: const {},
+    );
+    if (!identical(_session, session)) {
+      throw const ApiException('The session changed during catalog loading.');
+    }
+    try {
+      final ids = _mainGroup(
+        response,
+        'DataTypeX catalog',
+      ).map((row) => row['i'] as int).toList();
+      if (ids.toSet().length != ids.length ||
+          ids.any((id) => id < 0 || id >= 30000)) {
+        throw const FormatException('Invalid DataTypeX IDs.');
+      }
+      return List.unmodifiable(ids);
+    } on TypeError {
+      throw const ApiException('AIXHub returned an invalid DataTypeX catalog.');
+    }
+  }
+
   _ApiSession _requireSession() =>
       _session ??
       (throw const ApiException('Sign in to AIXHub first.', statusCode: 401));
@@ -819,7 +975,7 @@ class ApiGateway {
 
       final result = DataModel.decodeResponse(body: responseBody);
       final fields = session.schemas[queryId];
-      if (destinationId != null &&
+      if (_validateProjections &&
           fields != null &&
           (result.modelId != session.schemaModels[queryId] ||
               result.meta.length != fields.length + 1 ||
@@ -953,6 +1109,7 @@ class _ApiSession {
   final composedSchemas = <int, List<int>>{};
   final catalogFields = <int, List<Map<String, dynamic>>>{};
   final relatedSources = <jux.RelatedSourceDef, _RelatedSourceBinding>{};
+  final relatedReads = <int, ApiModel>{};
 
   Map<String, String> get authHeaders => {
     'Authorization': 'Bearer $credential',

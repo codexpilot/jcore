@@ -1,4 +1,4 @@
-import 'package:jcore/data.dart' show parseRegisteredDataTypeId;
+import 'package:jcore/data.dart' show QueryFailure, parseRegisteredDataTypeId;
 
 class ApiModel {
   const ApiModel({
@@ -134,11 +134,14 @@ class TypeXEntry {
   bool get isActive => active == 1;
 }
 
-class ApiException implements Exception {
+class ApiException implements QueryFailure {
   const ApiException(this.message, {this.statusCode});
 
   final String message;
   final int? statusCode;
+
+  @override
+  bool get accessDenied => statusCode == 403;
 
   @override
   String toString() => message;

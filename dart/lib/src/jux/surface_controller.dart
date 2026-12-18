@@ -1,11 +1,16 @@
 /// Record Surface state shared by native and other Dart hosts.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import '../data/db_context.dart';
 import '../data/edited_values.dart';
+import '../data/query_service.dart';
 import '../data/record_x.dart';
 import '../model/data_model.dart';
 import 'state_router.dart';
+import 'mapx_owner_matcher.dart';
 import 'visit_token.dart';
 
 /// Owns one destination's selection, navigation and edit visit. The collection
@@ -18,7 +23,16 @@ class SurfaceController {
     required this._dbContext,
     required this._modelId,
     this._writeQueryId = 5001,
-  }) : _path = null;
+  }) : _path = null,
+       _relatedQueryId = null,
+       _relatedModelId = null,
+       _relatedParentField = null,
+       _relatedTableQueryId = null,
+       _relatedMapModelId = null,
+       _relatedMapQueryId = null,
+       _relatedMapOwnerKind = null,
+       _relatedItemsQueryId = null,
+       _relatedItemsKind = null;
 
   /// Registers this controller as the typed owner. Both initial enrollment
   /// and subsequent notifications expose this same live controller.
@@ -29,7 +43,34 @@ class SurfaceController {
     required this._modelId,
     required this._writeQueryId,
     required String initialPanel,
-  }) : _path = path {
+    int? relatedQueryId,
+    int? relatedModelId,
+    String? relatedParentField,
+    int? relatedTableQueryId,
+    int? relatedMapModelId,
+    int? relatedMapQueryId,
+    String? relatedMapOwnerKind,
+    int? relatedItemsQueryId,
+    String? relatedItemsKind,
+  }) : _path = path,
+       // ignore: prefer_initializing_formals
+       _relatedQueryId = relatedQueryId,
+       // ignore: prefer_initializing_formals
+       _relatedModelId = relatedModelId,
+       // ignore: prefer_initializing_formals
+       _relatedParentField = relatedParentField,
+       // ignore: prefer_initializing_formals
+       _relatedTableQueryId = relatedTableQueryId,
+       // ignore: prefer_initializing_formals
+       _relatedMapModelId = relatedMapModelId,
+       // ignore: prefer_initializing_formals
+       _relatedMapQueryId = relatedMapQueryId,
+       // ignore: prefer_initializing_formals
+       _relatedMapOwnerKind = relatedMapOwnerKind,
+       // ignore: prefer_initializing_formals
+       _relatedItemsQueryId = relatedItemsQueryId,
+       // ignore: prefer_initializing_formals
+       _relatedItemsKind = relatedItemsKind {
     _panelHistory.add(initialPanel);
     _handle = _router.register(path, this);
   }
@@ -40,6 +81,15 @@ class SurfaceController {
   final DbContext _dbContext;
   final int _modelId;
   final int _writeQueryId;
+  final int? _relatedQueryId;
+  final int? _relatedModelId;
+  final String? _relatedParentField;
+  final int? _relatedTableQueryId;
+  final int? _relatedMapModelId;
+  final int? _relatedMapQueryId;
+  final String? _relatedMapOwnerKind;
+  final int? _relatedItemsQueryId;
+  final String? _relatedItemsKind;
   final List<String> _panelHistory = [];
   ModelCacheSubscription? _cacheSubscription;
   ModelCacheSnapshot? _snapshot;
@@ -56,6 +106,34 @@ class SurfaceController {
   String? _loadError;
   String? _saveError;
   String? _refreshWarning;
+  int _relatedGeneration = 0;
+  bool _relatedLoading = false;
+  String? _relatedError;
+  List<Map<String, dynamic>> _relatedRecords = const [];
+  Object? _selectedRelatedId;
+  List<Map<String, dynamic>> _relatedTables = const [];
+  String? _relatedTableError;
+  String? _relatedMapError;
+  Object? _selectedRelatedTableId;
+  List<Map<String, dynamic>> _relatedMaps = const [];
+  Object? _selectedRelatedMapId;
+  String _activePlacement = 'item';
+  String _relatedGroup = 'mapx';
+  bool _showRelatedTables = false;
+  bool get showRelatedTables => _showRelatedTables;
+  bool get showRelatedMaps => _relatedGroup == 'mapx';
+  String get relatedGroup => _relatedGroup;
+  bool get canOpenRelated {
+    final row = selectedRecord;
+    if ((_relatedQueryId == null &&
+            _relatedMapQueryId == null &&
+            _relatedTableQueryId == null) ||
+        row == null) {
+      return false;
+    }
+    final active = row['a'];
+    return active != false && active != 0 && active != BigInt.zero;
+  }
 
   StateHandle get handle => _handle;
   String? get activePanel => _panelHistory.lastOrNull;
@@ -66,6 +144,23 @@ class SurfaceController {
   String? get loadError => _loadError;
   String? get saveError => _saveError;
   String? get refreshWarning => _refreshWarning;
+  bool get relatedLoading => _relatedLoading;
+  String? get relatedError => _relatedError;
+  String? get activeRelatedError => switch (_relatedGroup) {
+    'mapx' => _relatedMapError,
+    'tables' => _relatedTableError ?? _relatedError,
+    _ => _relatedError,
+  };
+  List<Map<String, dynamic>> get relatedRecords => _relatedRecords;
+  Object? get selectedRelatedId => _selectedRelatedId;
+  List<Map<String, dynamic>> get relatedTables => _relatedTables;
+  String? get relatedTableError => _relatedTableError;
+  String? get relatedMapError => _relatedMapError;
+  Object? get selectedRelatedTableId => _selectedRelatedTableId;
+  List<Map<String, dynamic>> get relatedMaps => _relatedMaps;
+  Object? get selectedRelatedMapId => _selectedRelatedMapId;
+  String get activePlacement => _activePlacement;
+  bool get canReturnFromRelated => _activePlacement != 'item';
   VisitToken? get currentVisit => _currentVisit;
   int get draftRevision => _draftRevision;
   bool get isSaving => _editsDuringSave != null;
@@ -107,6 +202,7 @@ class SurfaceController {
       _readGeneration++;
       _isLoading = false;
       if (snapshot == null) {
+        _clearRelated();
         _selection = null;
         _selectedRecordId = null;
         _clearDraft();
@@ -143,6 +239,14 @@ class SurfaceController {
     _notifyChange({'isLoading': true, 'loadError': null});
     try {
       await _dbContext.refreshModel(_modelId);
+      if (force &&
+          !afterSave &&
+          _live &&
+          generation == _readGeneration &&
+          _selectedRecordId != null &&
+          _panelHistory.length > 1) {
+        await loadRelated();
+      }
     } catch (error) {
       if (_live && generation == _readGeneration) {
         _loadError = 'Load failed: $error';
@@ -182,10 +286,467 @@ class SurfaceController {
       throw StateError('Record $recordId is unavailable in this collection.');
     }
     _clearDraft();
+    if (_selectedRecordId != recordId) _clearRelated();
     _selection = row;
     _selectedRecordId = row?.fieldByCode('i', 0) ?? recordId;
     _refreshWarning = null;
     _notifyChange({'selectedRecordId': _selectedRecordId});
+    unawaited(loadRelated());
+  }
+
+  void _clearRelated() {
+    _relatedGeneration++;
+    _relatedLoading = false;
+    _relatedError = null;
+    _relatedRecords = const [];
+    _selectedRelatedId = null;
+    _relatedTables = const [];
+    _relatedTableError = null;
+    _relatedMapError = null;
+    _selectedRelatedTableId = null;
+    _relatedMaps = const [];
+    _selectedRelatedMapId = null;
+    _activePlacement = 'item';
+    _relatedGroup = _relatedMapModelId == null ? 'fields' : 'mapx';
+    _showRelatedTables = false;
+    _notifyChange({
+      'relatedRecords': null,
+      'relatedMaps': null,
+      'relatedLoading': false,
+      'relatedError': null,
+      'relatedMapError': null,
+      'relatedGroup': _relatedGroup,
+    });
+  }
+
+  /// Keep related reads out of the primary collection cache and draft.
+  Future<void> loadRelated() async {
+    final query = _relatedQueryId;
+    final group = _relatedModelId;
+    final selected = _selectedRecordId;
+    if (!_live ||
+        selected == null ||
+        (query == null &&
+            _relatedMapQueryId == null &&
+            _relatedTableQueryId == null)) {
+      return;
+    }
+    if (!canOpenRelated) {
+      _clearRelated();
+      return;
+    }
+    final generation = ++_relatedGeneration;
+    bool current() =>
+        _live &&
+        generation == _relatedGeneration &&
+        _selectedRecordId == selected;
+    final domain = selectedRecord?['dxi'];
+    bool visible(Map<String, dynamic> row) {
+      final active = row['a'];
+      return (domain == null || '${row['dxi']}' == '$domain') &&
+          (!row.containsKey('a') ||
+              active == true ||
+              active == 1 ||
+              active == BigInt.one);
+    }
+
+    _relatedRecords = const [];
+    _relatedTables = const [];
+    _relatedMaps = const [];
+    _relatedTableError = null;
+    _relatedMapError = null;
+    _relatedLoading = true;
+    _relatedError = null;
+    _notifyChange({
+      'relatedRecords': null,
+      'relatedMaps': null,
+      'relatedMapError': null,
+      'relatedLoading': true,
+      'relatedError': null,
+    });
+    try {
+      var root = Map<String, dynamic>.from(selectedRecord ?? const {});
+      if (!visible(root)) throw const FormatException('Invalid owner record.');
+      // A denied or malformed secondary group must not suppress primary MapX.
+      await _loadMapRules(selected, domain, current);
+      if (!current()) return;
+      if (_relatedItemsQueryId != null) {
+        await _loadRelatedItems(selected, domain, current);
+        if (!current()) return;
+      }
+      if (query != null && group != null) {
+        _notifyChange({
+          'relatedMaps': _relatedMaps,
+          'relatedMapError': _relatedMapError,
+        });
+        final groups = await _dbContext.executeComposedQuery(
+          queryId: query,
+          op: {'i': selected},
+          cache: false,
+        );
+        if (!current()) return;
+        final fields = groups.where((item) => item.modelId == group).single;
+        final model = groups.where((item) => item.modelId == _modelId).single;
+        root = model.rowsByCode.single;
+        final parent = _relatedParentField;
+        if (!fields.isSuccess ||
+            !model.isSuccess ||
+            '${root['i']}' != '$selected' ||
+            !visible(root) ||
+            (parent != null && fields.columnIndexByCode(parent) < 0)) {
+          throw const FormatException('Invalid related record group.');
+        }
+        _relatedRecords = List.unmodifiable(
+          fields.rowsByCode.where(
+            (row) =>
+                visible(row) &&
+                (parent == null || '${row[parent]}' == '$selected'),
+          ),
+        );
+      }
+      final tableQuery = _relatedTableQueryId;
+      if (tableQuery != null) {
+        _notifyChange({
+          'relatedMaps': _relatedMaps,
+          'relatedRecords': _relatedRecords,
+        });
+        try {
+          var rawIds = root['txis'];
+          if (rawIds is String) rawIds = jsonDecode(rawIds);
+          if (rawIds is! List || rawIds.length > 1000) {
+            throw const FormatException('Invalid related table IDs.');
+          }
+          final tables = <Map<String, dynamic>>[];
+          for (final value in rawIds.toSet()) {
+            final id = value is String ? BigInt.tryParse(value) : value;
+            if (!(id is int && id > 0 || id is BigInt && id > BigInt.zero)) {
+              throw const FormatException('Invalid table ID.');
+            }
+            final result = await _dbContext.executeQuery(
+              queryId: tableQuery,
+              op: {'i': id},
+              cache: false,
+            );
+            if (!current()) return;
+            if (!result.isSuccess ||
+                result.modelId != _dbContext.modelQuery(tableQuery)?.modelId) {
+              throw const FormatException('Invalid table result.');
+            }
+            tables.addAll(
+              result.rowsByCode.where(
+                (row) => '${row['i']}' == '$id' && visible(row),
+              ),
+            );
+          }
+          _relatedTables = List.unmodifiable(tables);
+        } catch (error) {
+          if (!current()) return;
+          _relatedTableError = error is QueryFailure && error.accessDenied
+              ? 'Access to related tables was denied.'
+              : 'Could not load related tables.';
+        }
+      }
+    } catch (error) {
+      if (!current()) return;
+      _relatedError = error is QueryFailure && error.accessDenied
+          ? 'Access to related records was denied.'
+          : 'Could not load related records.';
+    } finally {
+      if (current()) {
+        if (!_relatedRecords.any((row) => row['i'] == _selectedRelatedId)) {
+          _selectedRelatedId = null;
+        }
+        if (!_relatedTables.any((row) => row['i'] == _selectedRelatedTableId)) {
+          _selectedRelatedTableId = null;
+        }
+        if (!_relatedMaps.any((row) => row['i'] == _selectedRelatedMapId)) {
+          _selectedRelatedMapId = null;
+        }
+        _relatedLoading = false;
+        _notifyChange({
+          'relatedRecords': _relatedRecords,
+          'relatedMaps': _relatedMaps,
+          'relatedMapError': _relatedMapError,
+          'relatedLoading': false,
+          'relatedError': _relatedError,
+        });
+      }
+    }
+  }
+
+  Future<void> _loadRelatedItems(
+    Object selected,
+    Object? domain,
+    bool Function() current,
+  ) async {
+    final query = _relatedItemsQueryId!;
+    final kind = _relatedItemsKind!;
+    bool visible(Map<String, dynamic> row) =>
+        (domain == null || '${row['dxi']}' == '$domain') &&
+        (row['a'] == true || row['a'] == 1 || row['a'] == BigInt.one);
+    try {
+      final rows = <String, Map<String, dynamic>>{};
+      Future<void> read(
+        Map<String, dynamic> op,
+        bool Function(Map<String, dynamic>) matches,
+      ) async {
+        final result = await _dbContext.executeQuery(
+          queryId: query,
+          op: op,
+          cache: false,
+        );
+        if (!current()) return;
+        if (!result.isSuccess ||
+            result.modelId != _dbContext.modelQuery(query)?.modelId) {
+          throw const FormatException('Invalid related items result.');
+        }
+        for (final row in result.rowsByCode) {
+          if (visible(row) && matches(row)) rows['${row['i']}'] = row;
+        }
+      }
+
+      if (kind == 'table_columns') {
+        await read({
+          'txi': selected,
+          'limit': 2147483647,
+        }, (row) => '${row['txi']}' == '$selected');
+      } else {
+        final ids = <String, Set<String>>{};
+        if (kind == 'field_columns') {
+          var raw = selectedRecord?['cxis'];
+          if (raw is String) raw = jsonDecode(raw);
+          if (raw is! Iterable) {
+            throw const FormatException('Invalid mapped column IDs.');
+          }
+          for (final id in raw) {
+            if (BigInt.tryParse('$id') == null ||
+                BigInt.parse('$id') <= BigInt.zero) {
+              throw const FormatException('Invalid mapped column ID.');
+            }
+            ids['$id'] = {};
+          }
+        } else {
+          if (_relatedMapError != null) {
+            throw const FormatException('MapX rules unavailable.');
+          }
+          for (final map in _relatedMaps.where(
+            (row) => '${row['mpx']}' == '973000',
+          )) {
+            var options = map['options'];
+            if (options is String) options = jsonDecode(options);
+            if (options is! Map || options['pairs'] is! List) continue;
+            for (final pair in options['pairs'] as List) {
+              if (pair is Map && '${pair['column']}' == '$selected') {
+                final id = BigInt.tryParse('${pair['field']}');
+                if (id != null && id > BigInt.zero) {
+                  ids.putIfAbsent('$id', () => {}).add('${map['x2']}');
+                }
+              }
+            }
+          }
+        }
+        for (final entry in ids.entries) {
+          final id = BigInt.parse(entry.key);
+          await read(
+            {'i': id},
+            (row) =>
+                '${row['i']}' == entry.key &&
+                (kind != 'column_fields' ||
+                    entry.value.contains('${row['mxi']}')),
+          );
+          if (!current()) return;
+        }
+      }
+      if (!current()) return;
+      _relatedRecords = List.unmodifiable(rows.values);
+      _relatedError = null;
+    } catch (error) {
+      if (!current()) return;
+      _relatedRecords = const [];
+      _relatedError = error is QueryFailure && error.accessDenied
+          ? 'Access to related records was denied.'
+          : 'Could not load related records.';
+    }
+  }
+
+  Future<void> _loadMapRules(
+    Object selected,
+    Object? domain,
+    bool Function() current,
+  ) async {
+    final query = _relatedMapQueryId;
+    final model = _relatedMapModelId;
+    final ownerKind = _relatedMapOwnerKind ?? 'model';
+    if (query == null || model == null) return;
+    try {
+      final sharedFilter = {'limit': 1000, 'active_only': true, 'dxi': ?domain};
+      final parentId = switch (ownerKind) {
+        'field' => selectedRecord?['mxi'],
+        'column' => selectedRecord?['txi'],
+        _ => null,
+      };
+      if ((ownerKind == 'field' || ownerKind == 'column') && parentId == null) {
+        throw const FormatException('Missing parent for MapX lookup.');
+      }
+      final explicitQueryMapIds = ownerKind == 'query'
+          ? _selectedQueryMapXIds().toSet()
+          : const <Object>{};
+      // Query 215 combines filters with AND. Read each possible reference
+      // independently, then validate its scope and merge by exact MapX ID.
+      Map<String, dynamic> contains(String key, Object value) => {
+        ...sharedFilter,
+        'options_contains': {key: value},
+      };
+      Map<String, dynamic> pair(String array, String key) => contains(array, [
+        {key: selected},
+      ]);
+      final operations = switch (ownerKind) {
+        'field' => [
+          contains('fields', [selected]),
+          for (final key in ['x1_field', 'x2_field']) pair('field_pairs', key),
+          pair('pairs', 'field'),
+        ],
+        'column' => [
+          contains('columns', [selected]),
+          for (final key in ['x1_column', 'x2_column'])
+            pair('column_pairs', key),
+          for (final key in [
+            'x1_column',
+            'bridge_x1_column',
+            'x2_column',
+            'bridge_x2_column',
+          ])
+            pair('bridge_pairs', key),
+          contains('column', selected),
+          pair('pairs', 'column'),
+        ],
+        _ => [
+          {'x1': selected, ...sharedFilter},
+          {'x2': selected, ...sharedFilter},
+          if (ownerKind == 'table') contains('bridge_table', selected),
+          for (final id in explicitQueryMapIds) {'i': id, ...sharedFilter},
+        ],
+      };
+      final results = await Future.wait([
+        for (final op in operations)
+          _dbContext.executeQuery(queryId: query, op: op, cache: false),
+      ]);
+      if (!current()) return;
+      final unique = <String, Map<String, dynamic>>{};
+      for (final result in results) {
+        if (!result.isSuccess || result.modelId != model) {
+          throw const FormatException('Invalid MapX query result.');
+        }
+        for (final row in result.rowsByCode) {
+          if (!MapXOwnerMatcher.references(
+                row,
+                selected,
+                ownerKind,
+                parentId: parentId,
+                explicitMapIds: explicitQueryMapIds,
+              ) ||
+              !_visibleMapXRow(row, domain)) {
+            continue;
+          }
+          final id = BigInt.tryParse('${row['i']}');
+          if (id == null || id <= BigInt.zero) {
+            throw const FormatException('Invalid MapX rule ID.');
+          }
+          unique[id.toString()] = row;
+        }
+      }
+      if (results.any((result) => result.rowsByCode.length >= 1000)) {
+        throw const FormatException('MapX results exceed the 1000 row limit.');
+      }
+      final rows = unique.values.toList()
+        ..sort(
+          (left, right) =>
+              BigInt.parse('${left['i']}')
+                  .compareTo(BigInt.parse('${right['i']}')),
+        );
+      _relatedMaps = List.unmodifiable(rows);
+      _relatedMapError = null;
+    } catch (error) {
+      if (!current()) return;
+      _relatedMaps = const [];
+      _relatedMapError = error is QueryFailure && error.accessDenied
+          ? 'Access to MapX rules was denied.'
+          : error is FormatException && error.message.contains('1000 row limit')
+          ? 'MapX reached the 1000 row read limit; the list may be incomplete.'
+          : 'Could not load MapX rules.';
+    }
+  }
+
+  Iterable<Object> _selectedQueryMapXIds() {
+    Object? ids = selectedRecord?['mapx_ids'];
+    if (ids is String) {
+      try {
+        ids = jsonDecode(ids);
+      } on FormatException {
+        return const [];
+      }
+    }
+    if (ids is! Iterable) return const [];
+    return [
+      for (final value in ids)
+        if (value is int && value > 0 || value is BigInt && value > BigInt.zero)
+          value,
+    ];
+  }
+
+  bool _visibleMapXRow(Map<String, dynamic> row, Object? domain) {
+    final active = row['a'];
+    return (domain == null || '${row['dxi']}' == '$domain') &&
+        (active == true || active == 1 || active == BigInt.one);
+  }
+
+  /// Opening an empty group is valid and never changes the edit visit.
+  void openRelated({String? group}) {
+    if (!_live ||
+        !canOpenRelated ||
+        (group != null &&
+            !{'mapx', 'fields', 'tables', 'columns'}.contains(group)) ||
+        (group == 'fields' &&
+            _relatedQueryId == null &&
+            _relatedItemsKind != 'column_fields') ||
+        (group == 'columns' &&
+            !{'table_columns', 'field_columns'}.contains(_relatedItemsKind)) ||
+        (group == 'tables' && _relatedTableQueryId == null) ||
+        (group == 'mapx' &&
+            (_relatedMapModelId == null || _relatedMapQueryId == null))) {
+      return;
+    }
+    _relatedGroup = group ?? (_relatedMapQueryId == null ? 'fields' : 'mapx');
+    _showRelatedTables = _relatedGroup == 'tables';
+    _activePlacement = 'related.$_relatedGroup';
+    _notifyChange({
+      'relatedGroup': _relatedGroup,
+      'activePlacement': _activePlacement,
+    });
+  }
+
+  void selectRelatedRecord(Object? id, {String? group}) {
+    final selectedGroup = group ?? _relatedGroup;
+    final rows = switch (selectedGroup) {
+      'mapx' => _relatedMaps,
+      'tables' => _relatedTables,
+      _ => _relatedRecords,
+    };
+    if (!_live || id == null || !rows.any((row) => row['i'] == id)) return;
+    if (selectedGroup == 'tables') {
+      _selectedRelatedTableId = id;
+    } else if (selectedGroup == 'mapx') {
+      _selectedRelatedMapId = id;
+    } else {
+      _selectedRelatedId = id;
+    }
+    openRelated(group: selectedGroup);
+  }
+
+  void returnFromRelated() {
+    if (!_live || !canReturnFromRelated) return;
+    _activePlacement = 'item';
+    _notifyChange({'activePlacement': _activePlacement});
   }
 
   /// Use the selected positional row directly. No point query is needed for
@@ -205,6 +766,7 @@ class SurfaceController {
 
   void startCreate() {
     if (!_live) return;
+    _clearRelated();
     _selection = null;
     _selectedRecordId = null;
     _beginVisit(_dbContext.openForCreate(modelId: _modelId));
@@ -271,6 +833,7 @@ class SurfaceController {
 
     _selection = saved;
     _selectedRecordId = saved.fieldByCode('i', 0);
+    unawaited(loadRelated());
     _editsDuringSave = null;
     if (_draftRevision == capturedRevision) {
       _clearDraft();
@@ -326,6 +889,14 @@ class SurfaceController {
     _notifyChange({'activePanel': panelKey});
   }
 
+  /// Return to the collection before starting a new selection or creation.
+  void returnToInitialPanel() {
+    if (_panelHistory.length <= 1) return;
+    _panelHistory.removeRange(1, _panelHistory.length);
+    _refreshWarning = null;
+    _notifyChange({'activePanel': activePanel});
+  }
+
   bool goBack() {
     if (!canGoBack) return false;
     _panelHistory.removeLast();
@@ -337,6 +908,7 @@ class SurfaceController {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _relatedGeneration++;
     _cacheSubscription?.close();
     _cacheSubscription = null;
     _snapshot = null;
