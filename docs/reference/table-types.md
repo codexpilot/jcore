@@ -23,12 +23,23 @@ Table types define storage settings for generated database tables using the SXB 
 
 ### S - Sync Policy (0-3)
 
-| Value | Policy | Meaning |
-| ---: | --- | --- |
-| `0` | Private | Local-only data, no synchronization |
-| `1` | Protected | Protected from external sync |
-| `2` | Synced | Participates in synchronization |
-| `3` | Main | Main sync node (requires logging) |
+Use the active group 4 TypeX row whose `i` matches the table's `ttx`.
+The first component of its `n` field is the full sync scope label in the
+current catalog format, `Scope · Algorithm · Data type · Structure, logging`.
+The selector and decoder share the [same parser](../../dart/lib/src/model/table_type_dimensions.dart).
+Renaming a scope changes its display text while the SXB value stays the same.
+
+In Dart, pass the current registry row or the corresponding API entry.
+
+```dart
+final decoded = table.tableTypeFrom(context.types.byId(table.ttx));
+final label = decoded.syncName;
+```
+
+Calling `table.tableType` without metadata returns the numeric components
+and a scope code such as `S3` for the label. Missing, inactive, malformed
+or mismatched entries use the same fallback. Resolve the table again
+after refreshing the catalog.
 
 ### X - Algorithm and Format Packed (0-8)
 
@@ -73,10 +84,10 @@ Table types define storage settings for generated database tables using the SXB 
 | ---: | ---: | ---: | ---: | --- |
 | `100040` | 0 | 4 | 0 | Private · Auto-increment BIGINT · Flat, log off (default) |
 | `100042` | 0 | 4 | 2 | Private · Auto-increment BIGINT · Flat, log on |
-| `100340` | 3 | 4 | 0 | Main · Auto-increment BIGINT · Flat, log off (invalid: Main requires logging) |
-| `100342` | 3 | 4 | 2 | Main · Auto-increment BIGINT · Flat, log on |
+| `100340` | 3 | 4 | 0 | Invalid because S3 requires logging |
+| `100342` | 3 | 4 | 2 | Synced-Native-Main · Auto-inc · BIGINT · Flat, log on |
 | `100010` | 0 | 1 | 0 | Private · Custom BIGINT · Flat, log off (inherited ID) |
-| `100248` | 2 | 4 | 8 | Synced · Auto-increment BIGINT · Invalid (B=8 out of range) |
+| `100248` | 2 | 4 | 8 | Invalid because B=8 is out of range |
 
 **Default:** `100040` (Private, auto-increment BIGINT, flat with logging off)
 
@@ -84,8 +95,8 @@ Table types define storage settings for generated database tables using the SXB 
 
 ## Validation Rules
 
-1. **Main requires logging:** If `S=3`, then `logging=1` (B must be 2 or 3)
-2. **Synced/Main require BIGINT or UUID:** If `S≥2`, then `format≠3`
+1. S3 requires logging (`B=2` or `B=3`).
+2. S2 and S3 require BIGINT or UUID (`format≠3`).
 3. **Auto-increment requires INTEGER or BIGINT:** If `algorithm=1`, then `format≠5`
 4. **Epoch Server Serial requires BIGINT or UUID:** If `algorithm=2`, then `format≠3`
 
@@ -118,9 +129,9 @@ B = 2×0 + 0 = 0
 ttx = 100000 + 100×0 + 10×4 + 0 = 100040
 ```
 
-### Example 2: Main Auto-increment BIGINT with Logging
+### Example 2. S3 with auto-increment BIGINT and logging
 ```
-S = 3 (Main)
+S = 3
 algorithm = 1 (Auto-increment)
 format = 4 (BIGINT)
 logging = 1, recursion = 0
@@ -157,4 +168,4 @@ The old SDALF format was `S×1000 + ((D-1)×3 + A)×100 + L×10 + F` which inclu
 **Related Documentation:**
 - [Model Types](model-types.md)
 - [Data Types](data-types.md)
-- [TypeX Catalog](typex-catalog.md)
+- [TypeX Catalog](type-catalogs.md)

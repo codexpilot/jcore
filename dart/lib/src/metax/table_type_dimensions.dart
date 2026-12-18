@@ -1,63 +1,7 @@
-import 'api_models.dart';
+import '../model/table_type_dimensions.dart';
+import '../model/typex.dart';
 
-/// Parsed dimensions from a TypeX table type name.
-///
-/// Name format: "Scope · Algorithm · DataType · Structure, logging"
-/// Example: "Private · Auto-inc · BIGINT · Flat, log on"
-class TableTypeDimensions {
-  const TableTypeDimensions({
-    required this.scope,
-    required this.algorithm,
-    required this.dataType,
-    required this.structure,
-  });
-
-  final String scope; // Private, Main
-  final String algorithm; // Custom, Auto-inc, Epoch-SS
-  final String dataType; // INTEGER, BIGINT, UUID
-  final String structure; // Flat, log off; Flat, log on; etc.
-
-  /// Parse dimensions from TypeX name field.
-  ///
-  /// Returns null if name doesn't match expected format.
-  static TableTypeDimensions? parse(String name) {
-    final parts = name.split(' · ');
-    if (parts.length < 4) return null;
-
-    final scope = parts[0].trim();
-    final algorithm = parts[1].trim();
-    final dataType = parts[2].trim();
-    // parts[3] is "Structure, logging" - keep as-is
-    final structure = parts[3].trim();
-
-    return TableTypeDimensions(
-      scope: scope,
-      algorithm: algorithm,
-      dataType: dataType,
-      structure: structure,
-    );
-  }
-
-  @override
-  String toString() => '$scope · $algorithm · $dataType · $structure';
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is TableTypeDimensions &&
-          runtimeType == other.runtimeType &&
-          scope == other.scope &&
-          algorithm == other.algorithm &&
-          dataType == other.dataType &&
-          structure == other.structure;
-
-  @override
-  int get hashCode =>
-      scope.hashCode ^
-      algorithm.hashCode ^
-      dataType.hashCode ^
-      structure.hashCode;
-}
+export '../model/table_type_dimensions.dart';
 
 /// A single option within a dimension.
 class DimensionOption {
@@ -87,16 +31,14 @@ class DimensionCatalog {
   final List<DimensionOption> structures;
 
   /// Extract unique dimension options from TypeX catalog.
-  static DimensionCatalog fromTypeXEntries(List<TypeXEntry> entries) {
+  static DimensionCatalog fromTypeXEntries(Iterable<TypeXMetadata> entries) {
     final scopes = <String>{};
     final algorithms = <String>{};
     final dataTypes = <String>{};
     final structures = <String>{};
 
     for (final entry in entries) {
-      if (!entry.isActive) continue;
-
-      final dims = TableTypeDimensions.parse(entry.name);
+      final dims = TableTypeDimensions.fromTypeX(entry);
       if (dims == null) continue;
 
       scopes.add(dims.scope);
@@ -106,17 +48,8 @@ class DimensionCatalog {
     }
 
     return DimensionCatalog(
-      scopes:
-          scopes
-              .map(
-                (s) => DimensionOption(
-                  value: s,
-                  label: s,
-                  description: _syncDescription(s),
-                ),
-              )
-              .toList()
-            ..sort((a, b) => a.value.compareTo(b.value)),
+      scopes: scopes.map((s) => DimensionOption(value: s, label: s)).toList()
+        ..sort((a, b) => a.value.compareTo(b.value)),
       algorithms:
           algorithms
               .map(
@@ -154,16 +87,6 @@ class DimensionCatalog {
               .toList()
             ..sort((a, b) => a.value.compareTo(b.value)),
     );
-  }
-
-  static String? _syncDescription(String sync) {
-    return switch (sync) {
-      'Private' => 'Local only, no synchronization',
-      'Protected' => 'Synced, editable only on root server',
-      'Synced-Native' => 'Synced, editable only on native server',
-      'Synced-Native-Main' => 'Synced, editable on native and root servers',
-      _ => null,
-    };
   }
 
   static String? _algorithmDescription(String algorithm) {

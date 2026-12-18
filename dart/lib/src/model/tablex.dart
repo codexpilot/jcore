@@ -1,3 +1,6 @@
+import 'table_type_dimensions.dart';
+import 'typex.dart';
+
 /// Physical table metadata (mx.tablex table)
 class TableX {
   /// Table metadata ID
@@ -24,7 +27,7 @@ class TableX {
   /// Table type (TypeX Group 4 catalog ID)
   /// SXB format: 100000 + 100×S + 10×X + B
   /// S = Sync policy (0-3), X = 3×algorithm+(format-3), B = 2×logging+recursion
-  /// Default: 100040 (Private · Auto-increment BIGINT · Flat with log off)
+  /// Default: 100040
   final int ttx;
 
   /// Code (unique within domain)
@@ -50,8 +53,12 @@ class TableX {
     this.fp = 0,
   });
 
-  /// Decode table type into components
-  TableTypeDecoded get tableType => TableTypeDecoded.decode(ttx);
+  /// Decode the numeric components without a catalog.
+  TableTypeDecoded get tableType => tableTypeFrom(null);
+
+  /// Use the matching TypeX row from the caller's current session.
+  TableTypeDecoded tableTypeFrom(TypeXMetadata? metadata) =>
+      TableTypeDecoded.decode(ttx, metadata: metadata);
 
   factory TableX.fromJson(Map<String, dynamic> json) {
     return TableX(
@@ -97,8 +104,9 @@ class TableX {
 
 /// Decoded table type components (SXB format)
 class TableTypeDecoded {
-  final int sync; // 0=Private, 1=Protected, 2=Synced, 3=Main
-  final int algorithm; // 0=Custom/supplied, 1=Auto-increment, 2=Epoch Server Serial
+  final int sync;
+  final TypeXMetadata? _metadata;
+  final int algorithm; // 0=Custom, 1=Auto-increment, 2=Epoch Server Serial
   final int format; // 3=INTEGER, 4=BIGINT, 5=UUID
   final int recursion; // 0=flat, 1=recursive
   final int logging; // 0=off, 1=on
@@ -109,11 +117,12 @@ class TableTypeDecoded {
     required this.format,
     required this.recursion,
     required this.logging,
+    this._metadata,
   });
 
   /// Decode from SXB format: 100000 + 100×S + 10×X + B
   /// where X = 3×algorithm + (format-3), B = 2×logging + recursion
-  factory TableTypeDecoded.decode(int tt) {
+  factory TableTypeDecoded.decode(int tt, {TypeXMetadata? metadata}) {
     final key = tt - 100000;
     final s = (key ~/ 100) % 10;
     final x = (key ~/ 10) % 10;
@@ -129,6 +138,7 @@ class TableTypeDecoded {
 
     return TableTypeDecoded(
       sync: s,
+      metadata: metadata?.id == tt ? metadata : null,
       algorithm: algorithm,
       format: format,
       recursion: recursion,
@@ -143,19 +153,11 @@ class TableTypeDecoded {
     return 100000 + (sync * 100) + (x * 10) + b;
   }
 
+  /// The catalog's full scope label, or its SXB code when unavailable.
   String get syncName {
-    switch (sync) {
-      case 0:
-        return 'Private';
-      case 1:
-        return 'Protected';
-      case 2:
-        return 'Synced';
-      case 3:
-        return 'Main';
-      default:
-        return 'Unknown';
-    }
+    final entry = _metadata;
+    if (entry == null || entry.id != encode()) return 'S$sync';
+    return TableTypeDimensions.fromTypeX(entry)?.scope ?? 'S$sync';
   }
 
   String get algorithmName {

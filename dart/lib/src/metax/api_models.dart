@@ -1,5 +1,7 @@
 import 'package:jcore/data.dart' show QueryFailure, parseRegisteredDataTypeId;
 
+import '../model/typex.dart' show TypeXMetadata;
+
 class ApiModel {
   const ApiModel({
     required this.id,
@@ -95,7 +97,7 @@ class DomainXEntry {
   final int parent;
 }
 
-class TypeXEntry {
+class TypeXEntry implements TypeXMetadata {
   const TypeXEntry({
     required this.id,
     required this.key,
@@ -120,11 +122,15 @@ class TypeXEntry {
     dataType: json['dt'] as int?,
   );
 
+  @override
   final int id;
   final int key;
+  @override
   final String name;
+  @override
   final int group;
   final String code;
+  @override
   final int active;
   final int? dateLastEdit;
   final int? lastEditor;

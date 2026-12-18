@@ -10,3 +10,4 @@ export 'src/metax/query_service.dart';
 export 'src/metax/workspace_schema.dart';
 export 'src/metax/table_type_dimensions.dart';
 export 'src/metax/workspace_data.dart';
+export 'src/model/typex.dart' show TypeXMetadata;

@@ -135,7 +135,11 @@ Examples:
 
 Table types define table structure, ID generation strategy, sync behavior, and logging requirements.
 
-### Encoding Formula (SDALF)
+The current [SXB table type reference](table-types.md) describes encoding
+and scope lookup. Use the active group 4 TypeX metadata for display labels.
+The following SDALF section records the earlier encoding for migration.
+
+### Historical encoding formula (SDALF)
 
 ```
 k = S × 1000 + DA × 100 + L × 10 + F
@@ -152,12 +156,8 @@ Where:
 
 #### 1. Sync Policy (S, Multiplier: 1000)
 
-| Value | Policy | Description |
-|---:|---|---|
-| 0 | Private | Local to single database instance |
-| 1 | Protected | Reserved for future use |
-| 2 | Synced-Origin | Synchronized across instances |
-| 3 | Synced-Origin-Main | Main sync node (requires logging) |
+The sync digit identifies the policy. Its display name comes from the
+catalog for the corresponding release.
 
 **Validation:**
 - Sync values 2 and 3 require BIGINT or UUID format
@@ -527,7 +527,7 @@ Validation is implemented in `db/aix/functions/validation.sql` and includes:
 1. **Table Type Validation:**
    - Sync policy vs ID format compatibility
    - Algorithm vs ID format compatibility
-   - Logging requirements for Synced-Origin-Main
+   - Logging requirements for S3
    - Recursiveness vs parent column presence
 
 2. **Column Type Validation:**

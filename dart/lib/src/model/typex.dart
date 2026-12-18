@@ -1,5 +1,13 @@
+/// Catalog fields shared by registry models and API entries.
+abstract interface class TypeXMetadata {
+  int get id;
+  int get group;
+  int get active;
+  String get name;
+}
+
 /// Type catalog metadata (cox.typex table)
-class TypeX {
+class TypeX implements TypeXMetadata {
   /// Type ID (primary key)
   final int i;
 
@@ -37,6 +45,15 @@ class TypeX {
 
   /// Is this type active?
   bool get isActive => a >= 1;
+
+  @override
+  int get id => i;
+  @override
+  int get group => tgi;
+  @override
+  int get active => a;
+  @override
+  String get name => n;
 
   factory TypeX.fromJson(Map<String, dynamic> json) {
     return TypeX(
