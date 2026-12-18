@@ -267,6 +267,9 @@ extension _DbContextCache on DbContext {
   void _markQueryWritten(int queryId) {
     final affected = modelQuery(queryId)?.invalidatesModelIds ?? const <int>{};
     if (affected.isEmpty) return;
+    // A post-write Related read must never join a pre-write request. Those
+    // requests may include composed groups outside the root model binding.
+    _inflightRequests.clear();
     final entries = Map.of(_modelCache);
     for (final MapEntry(key: modelId, value: entry) in entries.entries) {
       if (!identical(_modelCache[modelId], entry)) continue;

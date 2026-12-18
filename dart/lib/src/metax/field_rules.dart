@@ -26,6 +26,7 @@ class FieldRules {
       ('queryx' || 'paramx', 'c') => true,
       ('modelx', 'c') => false,
       ('tablex' || 'columnx' || 'fieldx', 'c') => isUpdate,
+      ('fieldx', 'mxi') || ('columnx', 'txi') => !isUpdate,
       ('modelx', 'txis' || 'mxis') || ('fieldx', 'cxis') => false,
       (_, 'f') => false,
       _ => !immutableFields.contains(fieldKey),

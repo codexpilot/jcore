@@ -24,6 +24,7 @@ class SurfaceController {
     required this._modelId,
     this._writeQueryId = 5001,
   }) : _path = null,
+       _isActive = null,
        _relatedQueryId = null,
        _relatedModelId = null,
        _relatedParentField = null,
@@ -43,6 +44,7 @@ class SurfaceController {
     required this._modelId,
     required this._writeQueryId,
     required String initialPanel,
+    this._isActive,
     int? relatedQueryId,
     int? relatedModelId,
     String? relatedParentField,
@@ -81,6 +83,7 @@ class SurfaceController {
   final DbContext _dbContext;
   final int _modelId;
   final int _writeQueryId;
+  final bool Function()? _isActive;
   final int? _relatedQueryId;
   final int? _relatedModelId;
   final String? _relatedParentField;
@@ -107,6 +110,7 @@ class SurfaceController {
   String? _saveError;
   String? _refreshWarning;
   int _relatedGeneration = 0;
+  bool _relatedStale = false;
   bool _relatedLoading = false;
   String? _relatedError;
   List<Map<String, dynamic>> _relatedRecords = const [];
@@ -201,6 +205,15 @@ class SurfaceController {
       // DbContext invalidates in-flight reads before publishing this event.
       _readGeneration++;
       _isLoading = false;
+      if (snapshot != null && !isSaving) {
+        // Retain the tab, selected IDs and draft. Discard old results and
+        // outstanding requests until the owner projection has been refreshed.
+        _relatedStale = _selectedRecordId != null;
+        _relatedGeneration++;
+        _relatedLoading = false;
+        _relatedRecords = _relatedTables = _relatedMaps = const [];
+        if (_isActive?.call() == true) scheduleMicrotask(resume);
+      }
       if (snapshot == null) {
         _clearRelated();
         _selection = null;
@@ -227,6 +240,17 @@ class SurfaceController {
   /// Reuse a valid publication. DbContext coalesces simultaneous refreshes.
   Future<void> load({bool force = false}) => _load(force: force);
 
+  /// Refresh retained destinations after writes, including a second Surface
+  /// whose root snapshot has already been refreshed by the first.
+  void resume() {
+    if (!_live || _isLoading || isSaving || _isActive?.call() == false) return;
+    if (_snapshot == null || _snapshot!.isStale) {
+      unawaited(load(force: true));
+    } else if (_relatedStale) {
+      unawaited(loadRelated());
+    }
+  }
+
   Future<void> _load({required bool force, bool afterSave = false}) async {
     if (!_live) return;
     if (_cacheSubscription == null) {
@@ -244,7 +268,7 @@ class SurfaceController {
           _live &&
           generation == _readGeneration &&
           _selectedRecordId != null &&
-          _panelHistory.length > 1) {
+          (_panelHistory.length > 1 || _relatedStale)) {
         await loadRelated();
       }
     } catch (error) {
@@ -295,6 +319,7 @@ class SurfaceController {
   }
 
   void _clearRelated() {
+    _relatedStale = false;
     _relatedGeneration++;
     _relatedLoading = false;
     _relatedError = null;
@@ -335,6 +360,7 @@ class SurfaceController {
       _clearRelated();
       return;
     }
+    _relatedStale = false;
     final generation = ++_relatedGeneration;
     bool current() =>
         _live &&
@@ -474,6 +500,25 @@ class SurfaceController {
     }
   }
 
+  // Only usable MapX rules contribute to the persisted FieldX preview.
+  // Apply that same eligibility in both directions.
+  Set<String> _mappedColumns(Map<String, dynamic>? field) {
+    var raw = field?['cxis'];
+    if (raw is String) raw = jsonDecode(raw);
+    if (raw is! Iterable) {
+      throw const FormatException('Invalid mapped column IDs.');
+    }
+    final ids = <String>{};
+    for (final value in raw) {
+      final id = BigInt.tryParse('$value');
+      if (id == null || id <= BigInt.zero) {
+        throw const FormatException('Invalid mapped column ID.');
+      }
+      ids.add('$id');
+    }
+    return ids;
+  }
+
   Future<void> _loadRelatedItems(
     Object selected,
     Object? domain,
@@ -506,24 +551,12 @@ class SurfaceController {
       }
 
       if (kind == 'table_columns') {
-        await read({
-          'txi': selected,
-          'limit': 2147483647,
-        }, (row) => '${row['txi']}' == '$selected');
+        await read({'txi': selected}, (row) => '${row['txi']}' == '$selected');
       } else {
         final ids = <String, Set<String>>{};
         if (kind == 'field_columns') {
-          var raw = selectedRecord?['cxis'];
-          if (raw is String) raw = jsonDecode(raw);
-          if (raw is! Iterable) {
-            throw const FormatException('Invalid mapped column IDs.');
-          }
-          for (final id in raw) {
-            if (BigInt.tryParse('$id') == null ||
-                BigInt.parse('$id') <= BigInt.zero) {
-              throw const FormatException('Invalid mapped column ID.');
-            }
-            ids['$id'] = {};
+          for (final id in _mappedColumns(selectedRecord)) {
+            ids[id] = {};
           }
         } else {
           if (_relatedMapError != null) {
@@ -552,7 +585,8 @@ class SurfaceController {
             (row) =>
                 '${row['i']}' == entry.key &&
                 (kind != 'column_fields' ||
-                    entry.value.contains('${row['mxi']}')),
+                    (entry.value.contains('${row['mxi']}') &&
+                        _mappedColumns(row).contains('$selected'))),
           );
           if (!current()) return;
         }

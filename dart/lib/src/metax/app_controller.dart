@@ -453,7 +453,10 @@ final class JuxWindow implements IWorkspaceData, IAuthoringLookups {
     };
     final result = await workspace.dbContext.executeQuery(
       queryId: query,
-      op: {'active_only': true, 'limit': 2147483647},
+      op: {
+        'active_only': true,
+        if (kind == 'query' || domain == null) 'limit': 2147483647,
+      },
       cache: false,
     );
     _check();

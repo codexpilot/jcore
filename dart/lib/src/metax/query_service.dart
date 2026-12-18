@@ -51,13 +51,22 @@ class SessionQueryService implements jdata.IQueryService {
 
   // AIXHub enforces account permissions. Limit the projected rows further to
   // the active channel when the result includes a domain reference.
-  jdata.DataModel _project(jdata.DataModel model) {
+  jdata.DataModel _project(jdata.DataModel model, {bool activeOnly = false}) {
     final index = model.columnIndexByCode('dxi');
     if (index < 0 && _domainId != null) {
       throw const ApiException('Missing domain in query result.');
     }
     if (_allowsDomain == null || index < 0) return model;
-    final rows = model.data.where((row) => _inScope(row[index])).toList();
+    final status = model.columnIndexByCode('a');
+    final rows = model.data
+        .where(
+          (row) =>
+              _inScope(row[index]) &&
+              (!activeOnly ||
+                  (status >= 0 &&
+                      (row[status] == true || '${row[status]}' == '1'))),
+        )
+        .toList();
     if (rows.length == model.data.length) return model;
     return jdata.DataModel(
       data: rows,
@@ -69,6 +78,18 @@ class SessionQueryService implements jdata.IQueryService {
 
   final _services = <int, QueryService>{};
 
+  // Secondary lists and persisted MapX previews can change on endpoint writes.
+  // Resolve dependencies only from projections available in this session.
+  static const _editors = {'modelx', 'fieldx', 'tablex', 'columnx'};
+
+  Set<int> _affected(ApiModel model) => {
+    model.id,
+    if (_domainId != null &&
+        (_editors.contains(model.code) || model.code == 'mapx'))
+      for (final service in _services.values)
+        if (_editors.contains(service.model.code)) service.model.id,
+  };
+
   /// Create a fresh cache and query registry for one authorized scope.
   jdata.DbContext createDbContext() =>
       jdata.DbContext(queryService: this)..registerModelQueries([
@@ -77,9 +98,9 @@ class SessionQueryService implements jdata.IQueryService {
             queryId: id,
             modelId: service.model.id,
             refreshesCache: id == service.model.readQueryId,
-            invalidatesModelIds: {
-              if (id == service.model.writeQueryId) service.model.id,
-            },
+            invalidatesModelIds: id == service.model.writeQueryId
+                ? _affected(service.model)
+                : const {},
           ),
       ]);
 
@@ -113,17 +134,79 @@ class SessionQueryService implements jdata.IQueryService {
             params.containsKey('dxi'))) {
       throw const ApiException('Record outside the selected domain.');
     }
-    final result = await service.executeQuery(queryId, {
+    final request = <String, dynamic>{
       ...params,
       if (read || insert) 'dxi': domain,
       if (read) 'a': 1,
-    });
+    };
+    if (read &&
+        _editors.contains(service.model.code) &&
+        !params.keys.any(
+          const {'i', 'c', 'limit', 'after_i', '_capability'}.contains,
+        )) {
+      return _collection(service, request);
+    }
+    final result = await service.executeQuery(queryId, request);
     _checkDomain();
     final projected = _project(result);
     if (!read && projected.data.length != result.data.length) {
       throw const ApiException('Saved record outside the selected domain.');
     }
     return projected;
+  }
+
+  /// Fetch bounded, ID-ordered pages. DbContext receives one complete snapshot
+  /// so the editable scope includes records beyond the first page.
+  Future<jdata.DataModel> _collection(
+    QueryService service,
+    Map<String, dynamic> request,
+  ) async {
+    const size = 100;
+    final rows = <List<dynamic>>[];
+    jdata.DataModel? first;
+    BigInt? after;
+    while (true) {
+      final page = await service.executeQuery(service.model.readQueryId, {
+        ...request,
+        'limit': size,
+        'after_i': ?after,
+      });
+      _checkDomain();
+      first ??= page;
+      if (!page.isSuccess ||
+          page.modelId != service.model.id ||
+          page.data.length > size ||
+          page.meta.length != first.meta.length) {
+        throw const ApiException('Invalid collection page.');
+      }
+      for (var i = 0; i < page.meta.length; i++) {
+        final a = first.meta[i];
+        final b = page.meta[i];
+        if ((a.i, a.c, a.t, a.p, a.dt) != (b.i, b.c, b.t, b.p, b.dt)) {
+          throw const ApiException(
+            'Collection projection changed during refresh.',
+          );
+        }
+      }
+      if (after == null && page.data.length < size) {
+        return _project(page, activeOnly: true);
+      }
+      final index = page.columnIndexByCode('i');
+      if (index < 0) throw const ApiException('Missing collection ID.');
+      for (final row in page.data) {
+        final id = BigInt.tryParse('${row[index]}');
+        if (id == null || id <= (after ?? BigInt.zero)) {
+          throw const ApiException(
+            'Collection IDs must advance between pages.',
+          );
+        }
+        after = id;
+      }
+      rows.addAll(_project(page, activeOnly: true).data);
+      if (page.data.length < size) {
+        return jdata.DataModel(data: rows, meta: first.meta);
+      }
+    }
   }
 
   @override

@@ -737,6 +737,7 @@ final class FieldBinding {
     required this.label,
     required this.control,
     required this.readOnly,
+    this.createOnly = false,
     this.bar,
   });
 
@@ -744,7 +745,17 @@ final class FieldBinding {
   final String label;
   final String control;
   final bool readOnly;
+  final bool createOnly;
   final IBar? bar;
+
+  /// Freeze creation-only fields when Save captures the insert. Other fields
+  /// can still be edited while the request is in flight.
+  bool canEdit({required Object? recordId, bool saving = false}) {
+    if (readOnly || control == 'display') return false;
+    if (!createOnly) return true;
+    return !saving &&
+        (recordId == null || recordId == 0 || recordId == BigInt.zero);
+  }
 
   factory FieldBinding.fromJson(Map<String, dynamic> json, String parent) {
     final key = _requireString(json, 'key', parent);
@@ -753,6 +764,7 @@ final class FieldBinding {
       label: _requireString(json, 'label', parent),
       control: _requireString(json, 'control', parent),
       readOnly: json['readOnly'] as bool? ?? false,
+      createOnly: json['createOnly'] as bool? ?? false,
       bar: _readBar(json, '$parent.fields[$key]', Bar.fromJson),
     );
   }

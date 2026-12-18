@@ -79,7 +79,8 @@ final class WorkspaceController {
   void activate(String id) {
     if (_disposed || activeDestination == id) return;
     final mobile = _composition(id).mobile;
-    if (!_open.containsKey(id)) {
+    final retained = _open[id];
+    if (retained == null) {
       final code = panels[mobile.startingPanel]!.dataSchemaRef;
       final source = sources[code]!;
       final surface = SurfaceController.attached(
@@ -89,6 +90,7 @@ final class WorkspaceController {
         modelId: source.modelId,
         writeQueryId: source.writeQueryId,
         initialPanel: mobile.startingPanel,
+        isActive: () => activeDestination == id,
         relatedQueryId: _composition(id).desktop.relatedQueryId,
         relatedModelId: _composition(id).desktop.relatedModelId,
         relatedParentField: _composition(id).desktop.relatedParentField,
@@ -104,6 +106,7 @@ final class WorkspaceController {
     }
     _history.remove(id);
     _history.add(id);
+    retained?.resume();
     router.notify(handle, this);
   }
 
@@ -123,6 +126,7 @@ final class WorkspaceController {
     }
     _open.remove(_history.removeLast())!.dispose();
     if (_history.isEmpty && _open.isNotEmpty) _history.add(_open.keys.last);
+    active?.resume();
     router.notify(handle, this);
   }
 
@@ -154,7 +158,11 @@ final class WorkspaceController {
     final binding = panels[target.activePanel]?.fields
         .where((f) => f.key == field)
         .singleOrNull;
-    if (binding == null || binding.readOnly || binding.control == 'display') {
+    if (binding == null ||
+        !binding.canEdit(
+          recordId: target.draftRecord?['i'],
+          saving: target.isSaving,
+        )) {
       return;
     }
     router.dispatch<SurfaceController>(
@@ -287,6 +295,7 @@ final class WorkspaceController {
         if (target.currentVisit != null) target.cancelEdit();
         if (!target.goBack() && _history.length > 1) {
           _history.removeLast();
+          active?.resume();
           router.notify(handle, this);
         }
     }
