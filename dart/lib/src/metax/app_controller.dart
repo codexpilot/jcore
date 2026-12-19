@@ -105,13 +105,17 @@ final class JuxAppController {
     if (scope == WorkspaceScope.channel) _select(id);
   }
 
-  void selectDomain(int id) {
-    if (scope == WorkspaceScope.domain) _select(id);
+  Future<void> selectDomain(int id) async {
+    if (scope == WorkspaceScope.domain) await _select(id);
   }
 
-  void _select(int id) {
+  Future<void> _select(int id) async {
     if (_disposed || stage != JuxAppStage.selectingScope) return;
     try {
+      // Phase 5: Call backend to set working domain in session (domain scope only)
+      if (scope == WorkspaceScope.domain) {
+        await client.selectDomain(id);
+      }
       _attach('main', id);
       _publish(JuxAppStage.active);
     } catch (error) {

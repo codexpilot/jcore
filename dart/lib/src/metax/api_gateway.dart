@@ -103,6 +103,25 @@ class ApiGateway {
     );
   }
 
+  /// Selects the working domain for the current session.
+  /// Must be called after authentication and before workspace operations.
+  /// 
+  /// Throws [ApiException] if the domain is not accessible or the request fails.
+  Future<void> selectDomain(int domainId) async {
+    _requireSession();
+    
+    final response = await _request(
+      'POST',
+      '/api/workspace/select-domain',
+      values: {'domainId': domainId},
+    );
+    
+    final result = _object(response, 'domain selection response');
+    if (result['success'] != true) {
+      throw const ApiException('Failed to select working domain');
+    }
+  }
+
   Future<({ApiModel model, Map<String, ApiModel> models, WorkspaceSchema ux})>
   syncWorkspace() async {
     final activeSession = _requireSession();
