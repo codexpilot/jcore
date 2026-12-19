@@ -108,11 +108,12 @@ class ApiGateway {
   /// 
   /// Throws [ApiException] if the domain is not accessible or the request fails.
   Future<void> selectDomain(int domainId) async {
-    _requireSession();
+    final session = _requireSession();
     
     final response = await _request(
       'POST',
       '/api/workspace/select-domain',
+      headers: session.authHeaders,
       values: {'domainId': domainId},
     );
     

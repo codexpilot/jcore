@@ -132,6 +132,14 @@ final class WorkspaceController {
         relatedItemsKind: _composition(id).desktop.relatedItemsKind,
       );
       _open[id] = surface;
+      // Initialize collection view preference from Panel definition.
+      final panel = panels[mobile.startingPanel];
+      if (panel?.collectionView != null) {
+        surface.initializeCollectionViewPreference(
+          mobile.startingPanel,
+          panel!.collectionView!.defaultMode,
+        );
+      }
       unawaited(_load(surface, code));
     }
     _history.remove(id);

@@ -196,6 +196,18 @@ class SurfaceController {
     return _collectionViewPreferences[panelKey];
   }
 
+  /// Initialize collection view preference from Panel definition without
+  /// notifying. Called once when creating the Surface.
+  void initializeCollectionViewPreference(String panelKey, Object defaultMode) {
+    if (!_live) return;
+    assert(
+      defaultMode == 'auto' ||
+          (defaultMode is int && defaultMode >= 1 && defaultMode <= 3),
+      'Default mode must be "auto" or a valid mode code (1, 2, or 3)',
+    );
+    _collectionViewPreferences[panelKey] = defaultMode;
+  }
+
   /// Set collection view preference for a panel and notify subscribers.
   void setCollectionViewPreference(String panelKey, Object preference) {
     if (!_live ||
