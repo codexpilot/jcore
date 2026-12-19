@@ -60,6 +60,7 @@ export 'src/jux/uidef.dart';
 export 'src/jux/dimension_set.dart';
 export 'src/jux/collection_view.dart';
 export 'src/jux/dimension_resolver.dart';
+export 'src/jux/collection_layout_resolver.dart';
 
 // Base ViewModel with reactive state management
 export 'src/jux/view_model.dart';
