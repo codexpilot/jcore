@@ -6,6 +6,7 @@ library;
 
 import 'bar.dart';
 import 'catalog.dart';
+import 'collection_view.dart';
 import 'workspace_bar.dart';
 
 /// Base interface for all UI definitions.
@@ -459,6 +460,7 @@ final class PanelDef extends IUxDef {
     required this.fields,
     required this.commands,
     this.auxiliarySources = const [],
+    this.collectionView,
   });
 
   static final _defaultBar = Bar(minCol: IBar.panelMinimum);
@@ -475,6 +477,9 @@ final class PanelDef extends IUxDef {
   /// Optional configured sources resolved by the host for this panel.
   final List<RelatedSourceDef> auxiliarySources;
 
+  /// Optional collection view configuration (schema version 3+).
+  final CollectionView? collectionView;
+
   @override
   List<String> validate([Map<String, IUxDef>? registry]) {
     final errors = <String>[];
@@ -488,11 +493,14 @@ final class PanelDef extends IUxDef {
     if (fieldKeys.length != fields.length) {
       errors.add('$key.fields: Duplicate field keys');
     }
-    if (schemaVersion != 1 && schemaVersion != 2) {
-      errors.add('$key: Only schemaVersion 1 or 2 is supported');
+    if (schemaVersion != 1 && schemaVersion != 2 && schemaVersion != 3) {
+      errors.add('$key: Only schemaVersion 1, 2, or 3 is supported');
     }
     if (schemaVersion == 1 && auxiliarySources.isNotEmpty) {
       errors.add('$key.auxiliarySources: Requires schemaVersion 2');
+    }
+    if (schemaVersion < 3 && collectionView != null) {
+      errors.add('$key.collectionView: Requires schemaVersion 3');
     }
     if (auxiliarySources.isNotEmpty && uix.i != UIX.inspectionPanel.i) {
       errors.add(
@@ -510,17 +518,25 @@ final class PanelDef extends IUxDef {
     if (commandNames.length != commands.length) {
       errors.add('$key.commands: Duplicate command names');
     }
+    if (collectionView != null) {
+      errors.addAll(
+        collectionView!.validate('$key.collectionView', fieldKeys.toList()),
+      );
+    }
     return errors;
   }
 
   factory PanelDef.fromJson(Map<String, dynamic> json) {
     final key = _requireString(json, 'key');
     final schemaVersion = _requireInt(json, 'schemaVersion');
-    if (schemaVersion != 1 && schemaVersion != 2) {
-      throw FormatException('$key: Only schemaVersion 1 or 2 is supported');
+    if (schemaVersion != 1 && schemaVersion != 2 && schemaVersion != 3) {
+      throw FormatException('$key: Only schemaVersion 1, 2, or 3 is supported');
     }
     if (schemaVersion == 1 && json.containsKey('auxiliarySources')) {
       throw FormatException('$key.auxiliarySources: Requires schemaVersion 2');
+    }
+    if (schemaVersion < 3 && json.containsKey('collectionView')) {
+      throw FormatException('$key.collectionView: Requires schemaVersion 3');
     }
     final uixId = _requireInt(json, 'uix');
     final uix = UIX.byId(uixId);
@@ -560,6 +576,14 @@ final class PanelDef extends IUxDef {
         '$key.auxiliarySources: Only Inspection Panels support related sources',
       );
     }
+    CollectionView? collectionView;
+    if (json.containsKey('collectionView')) {
+      final cvValue = json['collectionView'];
+      if (cvValue is! Map<String, dynamic>) {
+        throw FormatException('$key.collectionView: Expected object');
+      }
+      collectionView = CollectionView.fromJson(cvValue, '$key.collectionView');
+    }
     return PanelDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -570,6 +594,7 @@ final class PanelDef extends IUxDef {
       fields: fields,
       commands: commands,
       auxiliarySources: List.unmodifiable(sources),
+      collectionView: collectionView,
     );
   }
 }
@@ -739,6 +764,9 @@ final class FieldBinding {
     required this.readOnly,
     this.createOnly = false,
     this.bar,
+    this.dimensionSet,
+    this.dimensionStyle,
+    this.dimensionPins,
   });
 
   final String key;
@@ -747,6 +775,15 @@ final class FieldBinding {
   final bool readOnly;
   final bool createOnly;
   final IBar? bar;
+
+  /// Optional dimension set name for dimensional_typex_selector control.
+  final String? dimensionSet;
+
+  /// Optional presentation style hint for dimensional selector.
+  final String? dimensionStyle;
+
+  /// Optional pin map from axis key to field key for dimensional selector.
+  final Map<String, String>? dimensionPins;
 
   /// Freeze creation-only fields when Save captures the insert. Other fields
   /// can still be edited while the request is in flight.
@@ -759,6 +796,34 @@ final class FieldBinding {
 
   factory FieldBinding.fromJson(Map<String, dynamic> json, String parent) {
     final key = _requireString(json, 'key', parent);
+
+    final dimensionSet = json['dimensionSet'];
+    if (dimensionSet != null && dimensionSet is! String) {
+      throw FormatException('$parent.fields[$key].dimensionSet: Expected string');
+    }
+
+    final dimensionStyle = json['dimensionStyle'];
+    if (dimensionStyle != null && dimensionStyle is! String) {
+      throw FormatException('$parent.fields[$key].dimensionStyle: Expected string');
+    }
+
+    Map<String, String>? dimensionPins;
+    if (json.containsKey('dimensionPins')) {
+      final pinsValue = json['dimensionPins'];
+      if (pinsValue is! Map<String, dynamic>) {
+        throw FormatException('$parent.fields[$key].dimensionPins: Expected object');
+      }
+      dimensionPins = {};
+      for (final entry in pinsValue.entries) {
+        if (entry.value is! String) {
+          throw FormatException(
+            '$parent.fields[$key].dimensionPins.${entry.key}: Expected string value',
+          );
+        }
+        dimensionPins[entry.key] = entry.value as String;
+      }
+    }
+
     return FieldBinding(
       key: key,
       label: _requireString(json, 'label', parent),
@@ -766,6 +831,9 @@ final class FieldBinding {
       readOnly: json['readOnly'] as bool? ?? false,
       createOnly: json['createOnly'] as bool? ?? false,
       bar: _readBar(json, '$parent.fields[$key]', Bar.fromJson),
+      dimensionSet: dimensionSet as String?,
+      dimensionStyle: dimensionStyle as String?,
+      dimensionPins: dimensionPins,
     );
   }
 }

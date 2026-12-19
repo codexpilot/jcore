@@ -7,12 +7,36 @@ class WorkspaceSchema {
     this.surface,
     this.surfaces,
     this.panels,
+    this.dimensionSets,
   );
 
   factory WorkspaceSchema.fromJson(
     Map<String, dynamic> json, {
     String? destinationId,
   }) {
+    // Parse dimension sets first (before panels)
+    final dimensionSets = <String, jux.DimensionSet>{};
+    if (json.containsKey('dimensionSets')) {
+      final setsJson = json['dimensionSets'];
+      if (setsJson is! Map<String, dynamic>) {
+        throw const FormatException('dimensionSets: Expected object');
+      }
+      for (final entry in setsJson.entries) {
+        final setName = entry.key;
+        if (entry.value is! Map<String, dynamic>) {
+          throw FormatException('dimensionSets.$setName: Expected object');
+        }
+        try {
+          dimensionSets[setName] = jux.DimensionSet.fromJson(
+            entry.value as Map<String, dynamic>,
+            'dimensionSets.$setName',
+          );
+        } on FormatException catch (e) {
+          throw FormatException('dimensionSets.$setName: ${e.message}');
+        }
+      }
+    }
+
     var workspace = jux.WorkspaceDef.fromJson(
       json['workspace'] as Map<String, dynamic>,
     );
@@ -34,6 +58,59 @@ class WorkspaceSchema {
         ...definition.validate(registry),
     ];
     if (errors.isNotEmpty) throw FormatException(errors.join(' '));
+
+    // Validate dimension sets and field bindings
+    for (final panel in registry.values.whereType<jux.PanelDef>()) {
+      for (final field in panel.fields) {
+        if (field.dimensionSet != null) {
+          if (!dimensionSets.containsKey(field.dimensionSet)) {
+            throw FormatException(
+              '${panel.key}.fields.${field.key}: Unknown dimensionSet "${field.dimensionSet}"',
+            );
+          }
+          // Validate pins reference other fields in the same panel
+          if (field.dimensionPins != null) {
+            final fieldKeys = panel.fields.map((f) => f.key).toSet();
+            for (final entry in field.dimensionPins!.entries) {
+              final targetField = entry.value;
+              if (!fieldKeys.contains(targetField)) {
+                throw FormatException(
+                  '${panel.key}.fields.${field.key}.dimensionPins.${entry.key}: '
+                  'Target field "$targetField" not found in panel',
+                );
+              }
+              if (targetField == field.key) {
+                throw FormatException(
+                  '${panel.key}.fields.${field.key}.dimensionPins.${entry.key}: '
+                  'Cannot pin to self',
+                );
+              }
+            }
+          }
+        }
+      }
+      // Validate collectionView
+      if (panel.collectionView != null) {
+        // Find if this is the primary mobile.startingPanel
+        bool isPrimaryStarting = false;
+        for (final surface in registry.values.whereType<jux.SurfaceDef>()) {
+          if (surface.panels?.mobile.startingPanel == panel.key) {
+            isPrimaryStarting = true;
+            break;
+          }
+        }
+        if (!isPrimaryStarting) {
+          throw FormatException(
+            '${panel.key}.collectionView: Only allowed on mobile.startingPanel',
+          );
+        }
+        if (panel.uix.i != 10000) {
+          throw FormatException(
+            '${panel.key}.collectionView: Only allowed on UIX 10000 (Collection Panel)',
+          );
+        }
+      }
+    }
 
     // A single-purpose host activates only the requested destination and
     // its declared sources. Never fall back to a different start page.
@@ -129,6 +206,7 @@ class WorkspaceSchema {
       Map.unmodifiable({
         for (final key in allPanelKeys) key: registry[key] as jux.PanelDef,
       }),
+      Map.unmodifiable(dimensionSets),
     );
   }
 
@@ -136,6 +214,7 @@ class WorkspaceSchema {
   final jux.SurfaceDef surface;
   final Map<String, jux.SurfaceDef> surfaces;
   final Map<String, jux.PanelDef> panels;
+  final Map<String, jux.DimensionSet> dimensionSets;
 
   String get modelCode =>
       panels[surface.panels!.mobile.startingPanel]!.dataSchemaRef;
@@ -163,6 +242,43 @@ class WorkspaceSchema {
           );
         }
         if (panel.uix != jux.UIX.formPanel) continue;
+
+        // For version 3 panels with dimensional_typex_selector, validate dimension set bindings
+        if (panel.schemaVersion >= 3 &&
+            field.control == 'dimensional_typex_selector' &&
+            field.dimensionSet != null) {
+          final dimSet = dimensionSets[field.dimensionSet];
+          if (dimSet == null) {
+            throw FormatException(
+              '${panel.key}.${field.key}: Unknown dimensionSet "${field.dimensionSet}"',
+            );
+          }
+          // Validate approved field/group pairs
+          final validBinding = switch ((code, field.key, dimSet.typexGroup)) {
+            ('tablex', 'ttx', 4) => true,
+            ('columnx', 'ctx', 5) => true,
+            ('fieldx', 'ctx', 5) => true,
+            ('fieldx', 'ftx', 7) => true,
+            ('queryx', 'qtx', 8) => true,
+            _ => false,
+          };
+          if (!validBinding) {
+            throw FormatException(
+              '${panel.key}.${field.key}: Invalid dimensional binding for $code (group ${dimSet.typexGroup})',
+            );
+          }
+          // Validate pins reference readable fields
+          if (field.dimensionPins != null) {
+            for (final targetField in field.dimensionPins!.values) {
+              if (!readFields.contains(targetField)) {
+                throw FormatException(
+                  '${panel.key}.${field.key}: Pin target "$targetField" not in readable projections',
+                );
+              }
+            }
+          }
+        }
+
         final supported = switch (field.control) {
           'display' ||
           'text' ||
@@ -180,7 +296,16 @@ class WorkspaceSchema {
             'ftx',
             'qtx',
           }.contains(field.key),
-          'dimensional_typex_selector' => field.key == 'ttx',
+          'dimensional_typex_selector' => panel.schemaVersion >= 3
+              ? field.dimensionSet != null &&
+                  const {
+                    ('tablex', 'ttx'),
+                    ('columnx', 'ctx'),
+                    ('fieldx', 'ctx'),
+                    ('fieldx', 'ftx'),
+                    ('queryx', 'qtx'),
+                  }.contains((code, field.key))
+              : field.key == 'ttx', // Legacy version 1/2 support
           'target_kind' => code == 'queryx' && field.key == 'target_kind',
           'datatypex' =>
             field.key == 'dt' && (code == 'fieldx' || code == 'columnx'),
