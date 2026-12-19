@@ -200,5 +200,179 @@ void main() {
       // minimumBodyWidth should still be calculated correctly
       expect(resolution.minimumBodyWidth, 500);
     });
+
+    group('Guide specification cases (Step 6)', () {
+      // Test all 11 cases from the guide at lines 122-132
+      // Format: (W, B, C, preference, expected mode, expected minWidth)
+      
+      test('Case 1: W=120, B=160, Auto → List with scroll', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 120,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+        );
+        expect(resolution.mode, CollectionViewMode.list);
+        expect(resolution.minimumBodyWidth, 160);
+      });
+
+      test('Case 2: W=319, B=160, Auto → List', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 319,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+        );
+        expect(resolution.mode, CollectionViewMode.list);
+        expect(resolution.minimumBodyWidth, 319);
+      });
+
+      test('Case 3: W=320, B=160, Auto → Grid 2 columns', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 320,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+        );
+        expect(resolution.mode, CollectionViewMode.grid);
+        expect(resolution.gridColumns, 2);
+        expect(resolution.minimumBodyWidth, 320);
+      });
+
+      test('Case 4: W=479, B=160, Auto → Grid 2 columns', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 479,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+        );
+        expect(resolution.mode, CollectionViewMode.grid);
+        expect(resolution.gridColumns, 2);
+        expect(resolution.minimumBodyWidth, 479);
+      });
+
+      test('Case 5: W=480, B=160, Auto → Table', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 480,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+        );
+        expect(resolution.mode, CollectionViewMode.table);
+        expect(resolution.minimumBodyWidth, 480);
+      });
+
+      test('Case 6: W=480, B=180, Auto → Grid 2 columns', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 480,
+          barSpan: 180,
+          allowedModes: [1, 2, 3],
+        );
+        expect(resolution.mode, CollectionViewMode.grid);
+        expect(resolution.gridColumns, 2);
+        expect(resolution.minimumBodyWidth, 480);
+      });
+
+      test('Case 7: W=520, B=160, C=2, Auto → Grid 2 columns', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 520,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+          inheritedCapacity: 2,
+        );
+        expect(resolution.mode, CollectionViewMode.grid);
+        expect(resolution.gridColumns, 2);
+        expect(resolution.minimumBodyWidth, 520);
+      });
+
+      test('Case 8: W=520, B=160, C=2, Table → Table with scroll', () {
+        final resolution = resolver.resolveForced(
+          visibleWidth: 520,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+          forcedMode: CollectionViewMode.table,
+          inheritedCapacity: 2,
+        );
+        expect(resolution.mode, CollectionViewMode.table);
+        // width = max(520, 520 * 3 / 2) = 780
+        expect(resolution.minimumBodyWidth, 780);
+      });
+
+      test('Case 9: W=240, B=160, Grid → Grid 2 columns with scroll', () {
+        final resolution = resolver.resolveForced(
+          visibleWidth: 240,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+          forcedMode: CollectionViewMode.grid,
+        );
+        expect(resolution.mode, CollectionViewMode.grid);
+        expect(resolution.gridColumns, 2);
+        // width = max(240, 2 * 160) = 320
+        expect(resolution.minimumBodyWidth, 320);
+      });
+
+      test('Case 10: W=320, B=160, Table → Table with scroll', () {
+        final resolution = resolver.resolveForced(
+          visibleWidth: 320,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+          forcedMode: CollectionViewMode.table,
+        );
+        expect(resolution.mode, CollectionViewMode.table);
+        // width = max(320, 3 * 160) = 480
+        expect(resolution.minimumBodyWidth, 480);
+      });
+
+      test('Case 11: W=640, B=160, List → List', () {
+        final resolution = resolver.resolveForced(
+          visibleWidth: 640,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+          forcedMode: CollectionViewMode.list,
+        );
+        expect(resolution.mode, CollectionViewMode.list);
+        expect(resolution.minimumBodyWidth, 640);
+      });
+
+      // Additional cases from line 134
+      test('Fractional widths: W=319.5, B=160, Auto → List', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 319.5,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+        );
+        // floor(319.5 / 160) = 1 bar → List
+        expect(resolution.mode, CollectionViewMode.list);
+        expect(resolution.minimumBodyWidth, 319.5);
+      });
+
+      test('Zero capacity: W=480, B=160, C=0, Auto → List', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 480,
+          barSpan: 160,
+          allowedModes: [1, 2, 3],
+          inheritedCapacity: 0,
+        );
+        // min(3, 0) = 0 bars → select minimum mode (List)
+        expect(resolution.mode, CollectionViewMode.list);
+      });
+
+      test('Restricted modes [3,1] at 2 bars → List', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 320,
+          barSpan: 160,
+          allowedModes: [3, 1], // Table and List only
+        );
+        // 2 bars available, but Table needs 3, so List
+        expect(resolution.mode, CollectionViewMode.list);
+      });
+
+      test('Single mode [3] at 2 bars → Table with overflow', () {
+        final resolution = resolver.resolveAuto(
+          visibleWidth: 320,
+          barSpan: 160,
+          allowedModes: [3], // Table only
+        );
+        // Only Table allowed, even with 2 bars
+        expect(resolution.mode, CollectionViewMode.table);
+        // width = max(320, 3 * 160) = 480
+        expect(resolution.minimumBodyWidth, 480);
+      });
+    });
   });
 }

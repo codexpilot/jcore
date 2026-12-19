@@ -208,5 +208,179 @@ void main() {
 
       expect(resolution.resolvedId, 100040);
     });
+
+    group('ID round trips', () {
+      test('encodes dimension values to ID', () {
+        // Resolution should find the correct ID for given dimension values
+        final resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040, 100342},
+          draftId: null,
+          preferences: {'sync': 'S3', 'format': 'bigint', 'logging': 'on'},
+          pinValues: null,
+        );
+
+        expect(resolution.resolvedId, 100342);
+        expect(resolution.isComplete, true);
+      });
+
+      test('decodes ID back to dimension values', () {
+        // Resolution from draft ID should extract the correct dimension values
+        final resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040, 100342},
+          draftId: 100342,
+          preferences: null,
+          pinValues: null,
+        );
+
+        expect(resolution.axes[0].selectedOption, 'S3');
+        expect(resolution.axes[1].selectedOption, 'bigint');
+        expect(resolution.axes[2].selectedOption, 'on');
+        expect(resolution.resolvedId, 100342);
+      });
+
+      test('round trip preserves ID through preference cycle', () {
+        // Encode: draft ID → dimension values
+        var resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040, 100342},
+          draftId: 100030,
+          preferences: null,
+          pinValues: null,
+        );
+
+        final originalId = resolution.resolvedId;
+        expect(originalId, 100030);
+
+        // Extract preferences
+        final extractedPreferences = <String, String>{};
+        for (final axis in resolution.axes) {
+          if (axis.selectedOption != null) {
+            extractedPreferences[axis.axisKey] = axis.selectedOption!;
+          }
+        }
+
+        // Decode: dimension values → ID
+        resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040, 100342},
+          draftId: null,
+          preferences: extractedPreferences,
+          pinValues: null,
+        );
+
+        expect(resolution.resolvedId, originalId);
+      });
+    });
+
+    group('Malformed bindings', () {
+      test('handles missing axis in preferences', () {
+        final resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040, 100342},
+          draftId: null,
+          preferences: {'sync': 'S0', 'nonexistent_axis': 'value'},
+          pinValues: null,
+        );
+
+        // Should ignore nonexistent axis and continue with valid ones
+        expect(resolution.axes[0].selectedOption, 'S0');
+        expect(resolution.axes[1].isWaiting, true);
+      });
+
+      test('handles invalid option key in preferences', () {
+        final resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040, 100342},
+          draftId: null,
+          preferences: {'sync': 'S0', 'format': 'invalid_format'},
+          pinValues: null,
+        );
+
+        // Should use valid preference and ignore invalid one
+        expect(resolution.axes[0].selectedOption, 'S0');
+        // Invalid format preference should be ignored, leaving format waiting
+        expect(resolution.axes[1].isWaiting, true);
+      });
+
+      test('handles invalid option key in pin values', () {
+        final resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040, 100342},
+          draftId: null,
+          preferences: null,
+          pinValues: {'sync': 'invalid_sync'},
+        );
+
+        // Invalid pin should be ignored, leaving axis unpinned
+        expect(resolution.axes[0].isPinned, false);
+        expect(resolution.axes[0].isWaiting, true);
+      });
+
+      test('handles empty dimension set', () {
+        final emptySet = DimensionSet(
+          typexGroup: 4,
+          axes: [],
+          rows: [],
+        );
+
+        final resolution = resolver.resolve(
+          dimensionSet: emptySet,
+          activeIds: {},
+          draftId: null,
+          preferences: null,
+          pinValues: null,
+        );
+
+        expect(resolution.axes, isEmpty);
+        expect(resolution.isComplete, false);
+      });
+
+      test('handles dimension set with no rows', () {
+        final noRowsSet = DimensionSet(
+          typexGroup: 4,
+          axes: tableTypeDimensionSet.axes,
+          rows: [],
+        );
+
+        final resolution = resolver.resolve(
+          dimensionSet: noRowsSet,
+          activeIds: {},
+          draftId: null,
+          preferences: null,
+          pinValues: null,
+        );
+
+        expect(resolution.candidateCount, 0);
+        expect(resolution.isComplete, false);
+      });
+
+      test('handles draft ID not in active set', () {
+        final resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040}, // 100342 not active
+          draftId: 100342, // But draft references it
+          preferences: null,
+          pinValues: null,
+        );
+
+        expect(resolution.catalogMismatch, true);
+      });
+
+      test('handles conflicting preferences and pins', () {
+        final resolution = resolver.resolve(
+          dimensionSet: tableTypeDimensionSet,
+          activeIds: {100030, 100040, 100342},
+          draftId: null,
+          preferences: {'sync': 'S0'}, // User prefers S0
+          pinValues: {'sync': 'S3'}, // But pinned to S3
+        );
+
+        // Pin should override preference
+        expect(resolution.axes[0].selectedOption, 'S3');
+        expect(resolution.axes[0].isPinned, true);
+      });
+    });
   });
 }
