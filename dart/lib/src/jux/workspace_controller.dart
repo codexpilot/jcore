@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../data/db_context.dart';
 import 'catalog.dart';
+import 'dimension_set.dart';
 import 'state_router.dart';
 import 'surface_controller.dart';
 import 'uidef.dart';
@@ -23,6 +24,7 @@ final class WorkspaceController {
     required this.surfaces,
     required this.panels,
     required this.sources,
+    this.dimensionSets = const {},
   }) {
     for (final destination in workspace.destinations) {
       final composition = surfaces[destination.viewKey]?.panels;
@@ -42,6 +44,7 @@ final class WorkspaceController {
   final Map<String, SurfaceDef> surfaces;
   final Map<String, PanelDef> panels;
   final Map<String, RecordSource> sources;
+  final Map<String, DimensionSet> dimensionSets;
   late final StateHandle handle;
   final _open = <String, SurfaceController>{};
   final _history = <String>[];
@@ -70,6 +73,18 @@ final class WorkspaceController {
       _history.length > 1 ||
       (active?.canGoBack ?? false) ||
       (active?.canReturnFromRelated ?? false);
+
+  /// Get collection view preference for a panel from the active Surface.
+  /// Returns null if no active Surface or no preference set.
+  Object? getCollectionViewPreference(String panelKey) {
+    return active?.getCollectionViewPreference(panelKey);
+  }
+
+  /// Set collection view preference for a panel on the active Surface.
+  /// Does nothing if no active Surface.
+  void setCollectionViewPreference(String panelKey, Object preference) {
+    active?.setCollectionViewPreference(panelKey, preference);
+  }
 
   PanelComposition _composition(String id) {
     final destination = workspace.destinations.firstWhere((d) => d.id == id);

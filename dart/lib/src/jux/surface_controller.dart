@@ -122,6 +122,7 @@ class SurfaceController {
   List<Map<String, dynamic>> _relatedMaps = const [];
   Object? _selectedRelatedMapId;
   String _activePlacement = 'item';
+  final Map<String, Object> _collectionViewPreferences = {}; // panel key -> preference ('auto' or mode code 1/2/3)
   String _relatedGroup = 'mapx';
   bool _showRelatedTables = false;
   bool get showRelatedTables => _showRelatedTables;
@@ -182,6 +183,22 @@ class SurfaceController {
       for (final entry in draft.toJson().entries)
         entry.key: freezeEditedValue(entry.value),
     });
+  }
+
+  /// Get collection view preference for a panel ('auto' or mode code 1/2/3).
+  /// Returns null if no preference has been set.
+  Object? getCollectionViewPreference(String panelKey) {
+    return _collectionViewPreferences[panelKey];
+  }
+
+  /// Set collection view preference for a panel and notify subscribers.
+  void setCollectionViewPreference(String panelKey, Object preference) {
+    assert(
+      preference == 'auto' || (preference is int && preference >= 1 && preference <= 3),
+      'Preference must be "auto" or a valid mode code (1, 2, or 3)',
+    );
+    _collectionViewPreferences[panelKey] = preference;
+    _router.notify(); // Notify subscribers of preference change
   }
 
   /// Bind the logical destination once, independently of renderer lifetime.

@@ -165,6 +165,7 @@ final class JuxAppController {
             writeQueryId: entry.value.writeQueryId,
           ),
       },
+      dimensionSets: schema.dimensionSets,
     );
     _release(name);
     _scopes[scopeId] = owner;

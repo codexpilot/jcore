@@ -68,20 +68,32 @@ class WorkspaceSchema {
               '${panel.key}.fields.${field.key}: Unknown dimensionSet "${field.dimensionSet}"',
             );
           }
-          // Validate pins reference other fields in the same panel
+          final dimensionSet = dimensionSets[field.dimensionSet]!;
+          // Validate pins reference valid axes and fields
           if (field.dimensionPins != null) {
             final fieldKeys = panel.fields.map((f) => f.key).toSet();
+            final axisKeys = dimensionSet.axes.map((a) => a.key).toSet();
             for (final entry in field.dimensionPins!.entries) {
+              final axisKey = entry.key;
               final targetField = entry.value;
+              // Check that the axis key exists in the dimension set
+              if (!axisKeys.contains(axisKey)) {
+                throw FormatException(
+                  '${panel.key}.fields.${field.key}.dimensionPins.$axisKey: '
+                  'Axis "$axisKey" not found in dimensionSet "${field.dimensionSet}"',
+                );
+              }
+              // Check that the target field exists in the panel
               if (!fieldKeys.contains(targetField)) {
                 throw FormatException(
-                  '${panel.key}.fields.${field.key}.dimensionPins.${entry.key}: '
+                  '${panel.key}.fields.${field.key}.dimensionPins.$axisKey: '
                   'Target field "$targetField" not found in panel',
                 );
               }
+              // Check that the field doesn't pin to itself
               if (targetField == field.key) {
                 throw FormatException(
-                  '${panel.key}.fields.${field.key}.dimensionPins.${entry.key}: '
+                  '${panel.key}.fields.${field.key}.dimensionPins.$axisKey: '
                   'Cannot pin to self',
                 );
               }
