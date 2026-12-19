@@ -7,6 +7,7 @@ library;
 import 'bar.dart';
 import 'catalog.dart';
 import 'collection_view.dart';
+import 'dimension_set.dart';
 import 'workspace_bar.dart';
 
 /// Base interface for all UI definitions.
@@ -480,6 +481,9 @@ final class PanelDef extends IUxDef {
   /// Optional collection view configuration (schema version 3+).
   final CollectionView? collectionView;
 
+  bool matchesDimensionPins(Map<String, dynamic> record) =>
+      fields.every((field) => field.matchesPins(record));
+
   @override
   List<String> validate([Map<String, IUxDef>? registry]) {
     final errors = <String>[];
@@ -526,7 +530,10 @@ final class PanelDef extends IUxDef {
     return errors;
   }
 
-  factory PanelDef.fromJson(Map<String, dynamic> json) {
+  factory PanelDef.fromJson(
+    Map<String, dynamic> json, {
+    Map<String, DimensionSet>? dimensionSets,
+  }) {
     final key = _requireString(json, 'key');
     final schemaVersion = _requireInt(json, 'schemaVersion');
     if (schemaVersion != 1 && schemaVersion != 2 && schemaVersion != 3) {
@@ -551,7 +558,23 @@ final class PanelDef extends IUxDef {
       if (item is! Map<String, dynamic>) {
         throw FormatException('$key.fields: Expected object');
       }
-      fields.add(FieldBinding.fromJson(item, key));
+      final field = FieldBinding.fromJson(
+        item,
+        key,
+        dimensionSets: dimensionSets,
+      );
+      if (field.dimensionSet != null ||
+          field.dimensionStyle != null ||
+          field.dimensionPins != null) {
+        if (schemaVersion != 3 ||
+            field.control != 'dimensional_typex_selector' ||
+            field.dimensionSet == null) {
+          throw FormatException(
+            '$key.fields.${field.key}: Expected a version 3 dimensional selector with a dimensionSet',
+          );
+        }
+      }
+      fields.add(field);
     }
     final commandsList = _requireList(json, 'commands');
     final commands = <CommandDef>[];
@@ -765,6 +788,7 @@ final class FieldBinding {
     this.createOnly = false,
     this.bar,
     this.dimensionSet,
+    this.resolvedDimensionSet,
     this.dimensionStyle,
     this.dimensionPins,
   });
@@ -778,6 +802,17 @@ final class FieldBinding {
 
   /// Optional dimension set name for dimensional_typex_selector control.
   final String? dimensionSet;
+  final DimensionSet? resolvedDimensionSet;
+
+  bool matchesPins(Map<String, dynamic> record) {
+    final pins = dimensionPins;
+    if (pins == null || pins.isEmpty) return true;
+    final row = resolvedDimensionSet?.rows
+        .where((r) => r.i == record[key])
+        .singleOrNull;
+    return row != null &&
+        pins.entries.every((pin) => row.values[pin.key] == record[pin.value]);
+  }
 
   /// Optional presentation style hint for dimensional selector.
   final String? dimensionStyle;
@@ -794,24 +829,35 @@ final class FieldBinding {
         (recordId == null || recordId == 0 || recordId == BigInt.zero);
   }
 
-  factory FieldBinding.fromJson(Map<String, dynamic> json, String parent) {
+  factory FieldBinding.fromJson(
+    Map<String, dynamic> json,
+    String parent, {
+    Map<String, DimensionSet>? dimensionSets,
+  }) {
     final key = _requireString(json, 'key', parent);
 
     final dimensionSet = json['dimensionSet'];
     if (dimensionSet != null && dimensionSet is! String) {
-      throw FormatException('$parent.fields[$key].dimensionSet: Expected string');
+      throw FormatException(
+        '$parent.fields[$key].dimensionSet: Expected string',
+      );
     }
 
     final dimensionStyle = json['dimensionStyle'];
-    if (dimensionStyle != null && dimensionStyle is! String) {
-      throw FormatException('$parent.fields[$key].dimensionStyle: Expected string');
+    if (dimensionStyle != null &&
+        !const {'dropdown', 'combo', 'buttons'}.contains(dimensionStyle)) {
+      throw FormatException(
+        '$parent.fields[$key].dimensionStyle: Expected dropdown, combo or buttons',
+      );
     }
 
     Map<String, String>? dimensionPins;
     if (json.containsKey('dimensionPins')) {
       final pinsValue = json['dimensionPins'];
       if (pinsValue is! Map<String, dynamic>) {
-        throw FormatException('$parent.fields[$key].dimensionPins: Expected object');
+        throw FormatException(
+          '$parent.fields[$key].dimensionPins: Expected object',
+        );
       }
       dimensionPins = {};
       for (final entry in pinsValue.entries) {
@@ -832,6 +878,7 @@ final class FieldBinding {
       createOnly: json['createOnly'] as bool? ?? false,
       bar: _readBar(json, '$parent.fields[$key]', Bar.fromJson),
       dimensionSet: dimensionSet as String?,
+      resolvedDimensionSet: dimensionSets?[dimensionSet],
       dimensionStyle: dimensionStyle as String?,
       dimensionPins: dimensionPins,
     );

@@ -60,6 +60,13 @@ final class DimensionSet {
         throw FormatException('$key.rows[$i]: Expected object');
       }
       final row = DimensionRow.fromJson(item, '$key.rows[$i]', axisKeys);
+      for (final axis in axes) {
+        if (!axis.options.any((item) => item.key == row.values[axis.key])) {
+          throw FormatException(
+            '$key.rows[$i].values.${axis.key}: Unknown option',
+          );
+        }
+      }
       if (!rowIds.add(row.i)) {
         throw FormatException('$key.rows: Duplicate ID ${row.i}');
       }
@@ -178,8 +185,9 @@ final class DimensionAxis {
     }
 
     final style = json['style'];
-    if (style != null && style is! String) {
-      throw FormatException('$path.style: Expected string');
+    if (style != null &&
+        !const {'dropdown', 'combo', 'buttons'}.contains(style)) {
+      throw FormatException('$path.style: Expected dropdown, combo or buttons');
     }
 
     return DimensionAxis(
@@ -229,10 +237,7 @@ final class DimensionAxis {
 
 /// A single option within a dimension axis.
 final class DimensionOption {
-  const DimensionOption({
-    required this.key,
-    required this.label,
-  });
+  const DimensionOption({required this.key, required this.label});
 
   /// Unique option identifier within the axis.
   final String key;
@@ -272,10 +277,7 @@ final class DimensionOption {
 
 /// A single row defining a valid coordinate combination and its TypeX ID.
 final class DimensionRow {
-  const DimensionRow({
-    required this.i,
-    required this.values,
-  });
+  const DimensionRow({required this.i, required this.values});
 
   /// TypeX ID for this coordinate combination.
   final int i;
@@ -311,25 +313,18 @@ final class DimensionRow {
     // Check that all axis keys are present
     for (final axisKey in axisKeys) {
       if (!valueMap.containsKey(axisKey)) {
-        throw FormatException(
-          '$path.values: Missing axis "$axisKey"',
-        );
+        throw FormatException('$path.values: Missing axis "$axisKey"');
       }
     }
 
     // Check for extra keys
     for (final key in valueMap.keys) {
       if (!axisKeys.contains(key)) {
-        throw FormatException(
-          '$path.values: Unknown axis "$key"',
-        );
+        throw FormatException('$path.values: Unknown axis "$key"');
       }
     }
 
-    return DimensionRow(
-      i: i,
-      values: Map.unmodifiable(valueMap),
-    );
+    return DimensionRow(i: i, values: Map.unmodifiable(valueMap));
   }
 
   /// Validate this row against the given axis keys.

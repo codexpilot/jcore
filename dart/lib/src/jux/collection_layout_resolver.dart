@@ -1,6 +1,7 @@
 /// Pure collection layout resolver for adaptive view mode selection.
 library;
 
+import '../data/numeric.dart';
 import 'collection_view.dart';
 
 /// Result of collection layout resolution.
@@ -60,7 +61,8 @@ class CollectionLayoutResolver {
       'All modes must be valid (1, 2, or 3)',
     );
     assert(
-      preference == 'auto' || (preference is int && allowedModes.contains(preference)),
+      preference == 'auto' ||
+          (preference is int && allowedModes.contains(preference)),
       'Preference must be "auto" or an allowed mode',
     );
 
@@ -73,7 +75,13 @@ class CollectionLayoutResolver {
     }
 
     // Calculate available bars
-    var bars = (visibleWidth / barSpan).floor();
+    final width = Numeric.from(visibleWidth);
+    final span = Numeric.from(barSpan);
+    final ten = BigInt.from(10);
+    var bars =
+        ((width.scaledValue * ten.pow(span.scale)) ~/
+                (span.scaledValue * ten.pow(width.scale)))
+            .toInt();
     if (inheritedCapacity != null) {
       bars = bars < inheritedCapacity ? bars : inheritedCapacity;
     }

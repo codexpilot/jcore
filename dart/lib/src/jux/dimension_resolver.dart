@@ -53,11 +53,11 @@ class DimensionResolution {
   /// Exact TypeX ID if resolution is complete and unique, else null.
   final int? resolvedId;
 
-  /// True if the draft ID is active but missing from the dimension set.
+  /// The authorized catalog and the published coordinates disagree.
   final bool catalogMismatch;
 
   /// Whether resolution is complete (all axes resolved).
-  bool get isComplete => axes.every((a) => a.isResolved);
+  bool get isComplete => axes.isNotEmpty && axes.every((a) => a.isResolved);
 
   /// Whether resolution yields a unique match.
   bool get isUnique => candidateCount == 1 && resolvedId != null;
@@ -89,117 +89,62 @@ class DimensionResolver {
     Map<String, String>? preferences,
     Map<String, String>? pinValues,
   }) {
-    // 1. Filter rows to only those with active IDs
-    final activeRows = dimensionSet.rows
-        .where((row) => activeIds.contains(row.i))
+    final byId = {for (final row in dimensionSet.rows) row.i: row};
+    final mismatch = activeIds.any((id) => !byId.containsKey(id));
+    final draft = activeIds.contains(draftId) ? byId[draftId] : null;
+    final pins = pinValues ?? const <String, String>{};
+    final choices = <String, String>{...?draft?.values, ...?preferences};
+
+    // Apply every pin before projecting any editable axis, even a later one.
+    var remaining = dimensionSet.rows
+        .where(
+          (row) =>
+              activeIds.contains(row.i) &&
+              pins.entries.every((pin) => row.values[pin.key] == pin.value),
+        )
         .toList();
-
-    // Check for catalog mismatch: draft ID is active but not in dimension set
-    final catalogMismatch = draftId != null &&
-        activeIds.contains(draftId) &&
-        !dimensionSet.rows.any((r) => r.i == draftId);
-
-    // 2. Initialize preferences from draft row if present and not mismatched
-    final effectivePreferences = <String, String>{...?preferences};
-    if (draftId != null && !catalogMismatch) {
-      final draftRow = dimensionSet.rows.where((r) => r.i == draftId).singleOrNull;
-      if (draftRow != null) {
-        // Initialize preferences from draft, but don't override explicit preferences
-        for (final axis in dimensionSet.axes) {
-          effectivePreferences.putIfAbsent(
-            axis.key,
-            () => draftRow.values[axis.key]!,
-          );
-        }
-      }
-    }
-
-    // 3. Apply pins and build resolution state
-    var remainingRows = activeRows;
-    final resolutions = <AxisResolution>[];
-    final appliedSelections = <String, String>{};
-
+    final results = <AxisResolution>[];
+    var waiting = false;
     for (final axis in dimensionSet.axes) {
-      // Check if this axis is pinned
-      final pinValue = pinValues?[axis.key];
-      final isPinned = pinValue != null;
-
-      if (isPinned) {
-        // Pinned: use pin value and filter rows
-        appliedSelections[axis.key] = pinValue;
-        remainingRows = remainingRows
-            .where((row) => row.values[axis.key] == pinValue)
-            .toList();
-
-        // Available options are just the pinned value (if valid)
-        final availableOptions = remainingRows.isNotEmpty ? [pinValue] : <String>[];
-
-        resolutions.add(AxisResolution(
-          axisKey: axis.key,
-          availableOptions: availableOptions,
-          selectedOption: pinValue,
-          isForced: false,
-          isPinned: true,
-        ));
-      } else {
-        // Not pinned: derive available options from remaining rows
-        final availableOptions = remainingRows
-            .map((row) => row.values[axis.key]!)
-            .toSet()
-            .toList();
-
-        // Determine selection
-        String? selectedOption;
-        bool isForced = false;
-
-        if (availableOptions.isEmpty) {
-          // No options available (previous constraints eliminated all rows)
-          selectedOption = null;
-        } else if (availableOptions.length == 1) {
-          // Only one option: forced
-          selectedOption = availableOptions.first;
-          isForced = true;
-        } else {
-          // Multiple options: use preference if valid
-          final pref = effectivePreferences[axis.key];
-          if (pref != null && availableOptions.contains(pref)) {
-            selectedOption = pref;
-          }
-          // else: waiting for choice (selectedOption remains null)
-        }
-
-        resolutions.add(AxisResolution(
-          axisKey: axis.key,
-          availableOptions: availableOptions,
-          selectedOption: selectedOption,
-          isForced: isForced,
-          isPinned: false,
-        ));
-
-        // If we have a selection, apply it and filter rows
-        if (selectedOption != null) {
-          appliedSelections[axis.key] = selectedOption;
-          remainingRows = remainingRows
-              .where((row) => row.values[axis.key] == selectedOption)
-              .toList();
-        } else {
-          // Waiting for choice: remaining rows include all possibilities
-          // Don't filter further
+      final pinned = pins.containsKey(axis.key);
+      final available = <String>[];
+      if (!waiting || pinned) {
+        final present = remaining.map((row) => row.values[axis.key]).toSet();
+        for (final option in axis.options) {
+          if (present.contains(option.key)) available.add(option.key);
         }
       }
+      final forced = !pinned && available.length == 1;
+      final preferred = pinned ? pins[axis.key] : choices[axis.key];
+      final selected = forced
+          ? available.single
+          : available.contains(preferred)
+          ? preferred
+          : null;
+      results.add(
+        AxisResolution(
+          axisKey: axis.key,
+          availableOptions: available,
+          selectedOption: selected,
+          isForced: forced,
+          isPinned: pinned,
+        ),
+      );
+      if (selected == null) {
+        waiting = true;
+      } else if (!pinned) {
+        remaining = remaining
+            .where((row) => row.values[axis.key] == selected)
+            .toList();
+      }
     }
-
-    // 4. Determine final ID if resolution is complete and unique
-    int? resolvedId;
-    if (resolutions.every((a) => a.isResolved) && remainingRows.length == 1) {
-      resolvedId = remainingRows.first.i;
-    }
-
     return DimensionResolution(
-      axes: resolutions,
-      candidateCount: remainingRows.length,
-      resolvedId: resolvedId,
-      catalogMismatch: catalogMismatch,
+      axes: results,
+      candidateCount: remaining.length,
+      resolvedId: !mismatch && !waiting && results.isNotEmpty
+          ? remaining.singleOrNull?.i
+          : null,
+      catalogMismatch: mismatch,
     );
   }
 

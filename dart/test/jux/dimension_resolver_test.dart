@@ -132,7 +132,12 @@ void main() {
     test('detects catalog mismatch', () {
       final resolution = resolver.resolve(
         dimensionSet: tableTypeDimensionSet,
-        activeIds: {100030, 100040, 100342, 999999}, // 999999 is active but not in dimension set
+        activeIds: {
+          100030,
+          100040,
+          100342,
+          999999,
+        }, // 999999 is active but not in dimension set
         draftId: 999999,
         preferences: null,
         pinValues: null,
@@ -158,15 +163,12 @@ void main() {
         dimensionSet: tableTypeDimensionSet,
         activeIds: {100030, 100040, 100342},
         draftId: 100030,
-        preferences: resolution.axes.fold<Map<String, String>>(
-          {},
-          (map, axis) {
-            if (axis.selectedOption != null) {
-              map[axis.axisKey] = axis.selectedOption!;
-            }
-            return map;
-          },
-        ),
+        preferences: resolution.axes.fold<Map<String, String>>({}, (map, axis) {
+          if (axis.selectedOption != null) {
+            map[axis.axisKey] = axis.selectedOption!;
+          }
+          return map;
+        }),
         pinValues: null,
         axisKey: 'sync',
         optionKey: 'S3',
@@ -313,17 +315,15 @@ void main() {
           pinValues: {'sync': 'invalid_sync'},
         );
 
-        // Invalid pin should be ignored, leaving axis unpinned
-        expect(resolution.axes[0].isPinned, false);
-        expect(resolution.axes[0].isWaiting, true);
+        // A broken pin must never become an editable axis.
+        expect(resolution.axes[0].isPinned, true);
+        expect(resolution.axes[0].selectedOption, isNull);
+        expect(resolution.candidateCount, 0);
+        expect(resolution.resolvedId, isNull);
       });
 
       test('handles empty dimension set', () {
-        final emptySet = DimensionSet(
-          typexGroup: 4,
-          axes: [],
-          rows: [],
-        );
+        final emptySet = DimensionSet(typexGroup: 4, axes: [], rows: []);
 
         final resolution = resolver.resolve(
           dimensionSet: emptySet,
@@ -365,7 +365,9 @@ void main() {
           pinValues: null,
         );
 
-        expect(resolution.catalogMismatch, true);
+        // A saved inactive ID is unavailable, not a missing active coordinate.
+        expect(resolution.catalogMismatch, false);
+        expect(resolution.resolvedId, isNull);
       });
 
       test('handles conflicting preferences and pins', () {

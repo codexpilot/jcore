@@ -80,10 +80,25 @@ final class WorkspaceController {
     return active?.getCollectionViewPreference(panelKey);
   }
 
-  /// Set collection view preference for a panel on the active Surface.
-  /// Does nothing if no active Surface.
-  void setCollectionViewPreference(String panelKey, Object preference) {
-    active?.setCollectionViewPreference(panelKey, preference);
+  /// A toolbar callback belongs to the Surface that built it.
+  void setCollectionViewPreference(
+    SurfaceController target,
+    String panelKey,
+    Object preference,
+  ) {
+    final id = activeDestination;
+    if (_disposed ||
+        target != active ||
+        id == null ||
+        _composition(id).mobile.startingPanel != panelKey) {
+      return;
+    }
+    final config = panels[panelKey]?.collectionView;
+    if (config == null ||
+        (preference != 'auto' && !config.modes.contains(preference))) {
+      return;
+    }
+    target.setCollectionViewPreference(panelKey, preference);
   }
 
   PanelComposition _composition(String id) {
@@ -298,6 +313,13 @@ final class WorkspaceController {
         if (target.currentVisit != null &&
             target.hasChanges &&
             !target.isSaving) {
+          final panel = panels[target.activePanel];
+          final record = target.draftRecord;
+          if (panel != null &&
+              record != null &&
+              !panel.matchesDimensionPins(record)) {
+            return;
+          }
           await target.save(target.draftRevision);
         }
       case 'cancel':

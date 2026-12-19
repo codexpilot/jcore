@@ -122,7 +122,12 @@ class SurfaceController {
   List<Map<String, dynamic>> _relatedMaps = const [];
   Object? _selectedRelatedMapId;
   String _activePlacement = 'item';
-  final Map<String, Object> _collectionViewPreferences = {}; // panel key -> preference ('auto' or mode code 1/2/3)
+  final _collectionViewPreferences = <String, Object>{};
+  final _typeChoices = <String, Map<String, String>>{};
+
+  /// Local choices survive layout changes and never mark the record dirty.
+  Map<String, String> typeChoices(VisitToken visit, String field) =>
+      visit == currentVisit ? _typeChoices.putIfAbsent(field, () => {}) : {};
   String _relatedGroup = 'mapx';
   bool _showRelatedTables = false;
   bool get showRelatedTables => _showRelatedTables;
@@ -193,12 +198,18 @@ class SurfaceController {
 
   /// Set collection view preference for a panel and notify subscribers.
   void setCollectionViewPreference(String panelKey, Object preference) {
+    if (!_live ||
+        _isActive?.call() == false ||
+        _collectionViewPreferences[panelKey] == preference) {
+      return;
+    }
     assert(
-      preference == 'auto' || (preference is int && preference >= 1 && preference <= 3),
+      preference == 'auto' ||
+          (preference is int && preference >= 1 && preference <= 3),
       'Preference must be "auto" or a valid mode code (1, 2, or 3)',
     );
     _collectionViewPreferences[panelKey] = preference;
-    _router.notify(); // Notify subscribers of preference change
+    _notifyChange({'collectionView': preference});
   }
 
   /// Bind the logical destination once, independently of renderer lifetime.
@@ -838,6 +849,7 @@ class SurfaceController {
   void updateField(String fieldCode, dynamic value, VisitToken visitToken) {
     final draft = _draft;
     if (!_live || draft == null || _currentVisit != visitToken) return;
+    _typeChoices.remove(fieldCode);
     draft.setField(fieldCode, value);
     _projection = null;
     _editsDuringSave?.add(fieldCode);
@@ -916,6 +928,7 @@ class SurfaceController {
   }
 
   void _clearDraft() {
+    _typeChoices.clear();
     _currentVisit = null;
     _draft = null;
     _projection = null;

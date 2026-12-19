@@ -12,11 +12,11 @@ void main() {
     test('resolves List mode for narrow width with Auto', () {
       final resolution = resolver.resolveAuto(
         visibleWidth: 300,
-        barSpan: 100,
+        barSpan: 160,
         allowedModes: [1, 2, 3],
       );
 
-      // 300 / 100 = 3 bars, List (1) is max that fits
+      // 300 / 160 fits one whole bar
       expect(resolution.mode, CollectionViewMode.list);
       expect(resolution.minimumBodyWidth, 300);
       expect(resolution.isList, true);
@@ -25,15 +25,22 @@ void main() {
     test('resolves Grid mode for medium width with Auto', () {
       final resolution = resolver.resolveAuto(
         visibleWidth: 500,
-        barSpan: 100,
+        barSpan: 200,
         allowedModes: [1, 2, 3],
       );
 
-      // 500 / 100 = 5 bars, Grid (2) is max that fits
+      // 500 / 200 fits two whole bars
       expect(resolution.mode, CollectionViewMode.grid);
       expect(resolution.minimumBodyWidth, 500);
       expect(resolution.isGrid, true);
-      expect(resolution.gridColumns, 5);
+      expect(resolution.gridColumns, 2);
+      final wide = resolver.resolveForced(
+        visibleWidth: 500,
+        barSpan: 100,
+        allowedModes: [1, 2, 3],
+        forcedMode: CollectionViewMode.grid,
+      );
+      expect(wide.gridColumns, 5);
     });
 
     test('resolves Table mode for wide width with Auto', () {
@@ -65,7 +72,7 @@ void main() {
     test('respects allowed modes constraint', () {
       final resolution = resolver.resolveAuto(
         visibleWidth: 500,
-        barSpan: 100,
+        barSpan: 200,
         allowedModes: [1, 3], // Grid not allowed
       );
 
@@ -78,11 +85,10 @@ void main() {
         visibleWidth: 800,
         barSpan: 100,
         allowedModes: [1, 2, 3],
-        inheritedCapacity: 4,
+        inheritedCapacity: 2,
       );
 
-      // 800 / 100 = 8 bars, but capacity limits to 4
-      // Grid (2) is max that fits with capacity 4
+      // The inherited two-bar cap takes precedence over the physical width.
       expect(resolution.mode, CollectionViewMode.grid);
     });
 
@@ -161,6 +167,7 @@ void main() {
       final testCases = [
         (width: 100.0, expectedMode: 1), // 1 bar -> List
         (width: 250.0, expectedMode: 2), // 2 bars -> Grid
+        (width: 300.0, expectedMode: 3),
         (width: 350.0, expectedMode: 3), // 3 bars -> Table
         (width: 500.0, expectedMode: 3), // 5 bars -> Table
       ];
@@ -175,7 +182,8 @@ void main() {
         expect(
           resolution.mode,
           testCase.expectedMode,
-          reason: 'Width ${testCase.width} should select mode ${testCase.expectedMode}',
+          reason:
+              'Width ${testCase.width} should select mode ${testCase.expectedMode}',
         );
       }
     });
@@ -184,7 +192,7 @@ void main() {
       // Resolve with Auto, should get Grid
       var resolution = resolver.resolveAuto(
         visibleWidth: 500,
-        barSpan: 100,
+        barSpan: 200,
         allowedModes: [1, 2, 3],
       );
       expect(resolution.mode, CollectionViewMode.grid);
@@ -192,7 +200,7 @@ void main() {
       // Force to same mode
       resolution = resolver.resolveForced(
         visibleWidth: 500,
-        barSpan: 100,
+        barSpan: 200,
         allowedModes: [1, 2, 3],
         forcedMode: CollectionViewMode.grid,
       );
@@ -201,10 +209,29 @@ void main() {
       expect(resolution.minimumBodyWidth, 500);
     });
 
+    test(
+      'three and four available bars still select Table when Grid is excluded',
+      () {
+        for (final capacity in [3, 4, 5]) {
+          expect(
+            resolver
+                .resolveAuto(
+                  visibleWidth: 500,
+                  barSpan: 100,
+                  allowedModes: [1, 3],
+                  inheritedCapacity: capacity,
+                )
+                .mode,
+            CollectionViewMode.table,
+          );
+        }
+      },
+    );
+
     group('Guide specification cases (Step 6)', () {
       // Test all 11 cases from the guide at lines 122-132
       // Format: (W, B, C, preference, expected mode, expected minWidth)
-      
+
       test('Case 1: W=120, B=160, Auto → List with scroll', () {
         final resolution = resolver.resolveAuto(
           visibleWidth: 120,

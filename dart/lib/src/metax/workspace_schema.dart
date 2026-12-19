@@ -44,7 +44,7 @@ class WorkspaceSchema {
         .cast<Map<String, dynamic>>()
         .map(jux.SurfaceDef.fromJson);
     final panels = (json['panels'] as List).cast<Map<String, dynamic>>().map(
-      jux.PanelDef.fromJson,
+      (panel) => jux.PanelDef.fromJson(panel, dimensionSets: dimensionSets),
     );
     final registry = <String, jux.IUxDef>{};
     for (final definition in [workspace, ...surfaces, ...panels]) {
@@ -100,6 +100,26 @@ class WorkspaceSchema {
             }
           }
         }
+      }
+      final visited = <String>{};
+      final pending = <String>{};
+      void checkPins(String key) {
+        if (visited.contains(key)) return;
+        if (!pending.add(key)) {
+          throw FormatException(
+            '${panel.key}.fields.$key.dimensionPins: Cyclic reference',
+          );
+        }
+        final field = panel.fields.firstWhere((f) => f.key == key);
+        for (final source in field.dimensionPins?.values ?? const <String>[]) {
+          checkPins(source);
+        }
+        pending.remove(key);
+        visited.add(key);
+      }
+
+      for (final field in panel.fields) {
+        checkPins(field.key);
       }
       // Validate collectionView
       if (panel.collectionView != null) {
@@ -308,16 +328,17 @@ class WorkspaceSchema {
             'ftx',
             'qtx',
           }.contains(field.key),
-          'dimensional_typex_selector' => panel.schemaVersion >= 3
-              ? field.dimensionSet != null &&
-                  const {
-                    ('tablex', 'ttx'),
-                    ('columnx', 'ctx'),
-                    ('fieldx', 'ctx'),
-                    ('fieldx', 'ftx'),
-                    ('queryx', 'qtx'),
-                  }.contains((code, field.key))
-              : field.key == 'ttx', // Legacy version 1/2 support
+          'dimensional_typex_selector' =>
+            panel.schemaVersion >= 3
+                ? field.dimensionSet != null &&
+                      const {
+                        ('tablex', 'ttx'),
+                        ('columnx', 'ctx'),
+                        ('fieldx', 'ctx'),
+                        ('fieldx', 'ftx'),
+                        ('queryx', 'qtx'),
+                      }.contains((code, field.key))
+                : field.key == 'ttx', // Legacy version 1/2 support
           'target_kind' => code == 'queryx' && field.key == 'target_kind',
           'datatypex' =>
             field.key == 'dt' && (code == 'fieldx' || code == 'columnx'),
