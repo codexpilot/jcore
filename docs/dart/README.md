@@ -108,6 +108,18 @@ the units that fit. The result is capacity, independent of the number of
 Panels that a Surface chooses to display. MJUX still owns dock preferences,
 Flutter measurement and rendering.
 
+#### Surface layout catalog
+
+[`SurfaceLayoutDefinition.standard`](../../dart/lib/src/jux/surface_layout.dart)
+exposes six arrangements through `SurfaceLayoutKind`. Each definition names
+the Panel slots and describes column minimums, surplus weights and vertical
+stacks. In the major/minor layout, the minor column has zero surplus weight
+so the major Panel receives all unused width.
+
+Hosts bind Panels to geometry slots and supply stable logical identities for
+routes and accessibility targets. MJUX renders the arrangement with
+`JuxSurfaceLayout`.
+
 ## Data type registry
 
 Use DataTypeX IDs directly as Dart integers. For example, `1` identifies `SMALLINT`.

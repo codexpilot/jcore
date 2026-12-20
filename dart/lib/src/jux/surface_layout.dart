@@ -1,0 +1,189 @@
+/// Generic arrangements for Panel placements inside a Surface.
+///
+/// These definitions describe slots and sizing. They do not assign business
+/// meanings to the Panels placed in those slots.
+enum SurfaceLayoutKind {
+  single,
+  dualEqual,
+  dualMajorMinor,
+  tripleEqual,
+  tripleTwoThreeTwo,
+  fourCenterSubpanel,
+}
+
+/// One Panel location in a column. Multiple slots form a vertical stack.
+///
+/// [key] identifies geometry within a layout definition. It is not a UIX ID,
+/// route segment or accessibility identifier for a bound Panel.
+final class SurfaceLayoutSlot {
+  const SurfaceLayoutSlot(this.key, {this.flex = 1});
+
+  final String key;
+
+  /// Initial share of the height available to this column's slots.
+  final int flex;
+}
+
+/// A full-height column in a Surface arrangement.
+final class SurfaceLayoutColumn {
+  const SurfaceLayoutColumn({
+    required this.key,
+    required this.minCol,
+    required this.weight,
+    required this.slots,
+  });
+
+  /// Stable geometry key used to retain split preferences.
+  ///
+  /// Hosts supply semantic splitter identities separately from this key.
+  final String key;
+
+  /// Minimum width in JUX content units.
+  final int minCol;
+
+  /// Relative share of width beyond all column minimums.
+  ///
+  /// A zero weight keeps a column at its minimum while other columns grow.
+  final int weight;
+
+  /// One Panel fills the column. Multiple Panels stack from top to bottom.
+  final List<SurfaceLayoutSlot> slots;
+}
+
+/// Immutable JCore description of a reusable Surface arrangement.
+final class SurfaceLayoutDefinition {
+  const SurfaceLayoutDefinition._(this.kind, this.columns);
+
+  final SurfaceLayoutKind kind;
+  final List<SurfaceLayoutColumn> columns;
+
+  List<String> get slotKeys => List.unmodifiable([
+    for (final column in columns)
+      for (final slot in column.slots) slot.key,
+  ]);
+
+  /// Returns the shared built-in layout for [kind].
+  static SurfaceLayoutDefinition forKind(SurfaceLayoutKind kind) =>
+      _definitions[kind]!;
+
+  /// All built-in layouts, in the order shown by TestApp.
+  static List<SurfaceLayoutDefinition> get standard =>
+      List.unmodifiable(_definitions.values);
+}
+
+const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
+  SurfaceLayoutKind.single: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.single,
+    [
+      SurfaceLayoutColumn(
+        key: 'primary',
+        minCol: 2,
+        weight: 1,
+        slots: [SurfaceLayoutSlot('primary')],
+      ),
+    ],
+  ),
+  SurfaceLayoutKind.dualEqual: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.dualEqual,
+    [
+      SurfaceLayoutColumn(
+        key: 'first',
+        minCol: 2,
+        weight: 1,
+        slots: [SurfaceLayoutSlot('first')],
+      ),
+      SurfaceLayoutColumn(
+        key: 'second',
+        minCol: 2,
+        weight: 1,
+        slots: [SurfaceLayoutSlot('second')],
+      ),
+    ],
+  ),
+  SurfaceLayoutKind.dualMajorMinor: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.dualMajorMinor,
+    [
+      SurfaceLayoutColumn(
+        key: 'major',
+        minCol: 2,
+        weight: 1,
+        slots: [SurfaceLayoutSlot('major')],
+      ),
+      SurfaceLayoutColumn(
+        key: 'minor',
+        minCol: 2,
+        weight: 0,
+        slots: [SurfaceLayoutSlot('minor')],
+      ),
+    ],
+  ),
+  SurfaceLayoutKind.tripleEqual: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleEqual,
+    [
+      SurfaceLayoutColumn(
+        key: 'first',
+        minCol: 2,
+        weight: 1,
+        slots: [SurfaceLayoutSlot('first')],
+      ),
+      SurfaceLayoutColumn(
+        key: 'center',
+        minCol: 2,
+        weight: 1,
+        slots: [SurfaceLayoutSlot('center')],
+      ),
+      SurfaceLayoutColumn(
+        key: 'last',
+        minCol: 2,
+        weight: 1,
+        slots: [SurfaceLayoutSlot('last')],
+      ),
+    ],
+  ),
+  SurfaceLayoutKind.tripleTwoThreeTwo: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleTwoThreeTwo,
+    [
+      SurfaceLayoutColumn(
+        key: 'left',
+        minCol: 2,
+        weight: 2,
+        slots: [SurfaceLayoutSlot('left')],
+      ),
+      SurfaceLayoutColumn(
+        key: 'center',
+        minCol: 3,
+        weight: 3,
+        slots: [SurfaceLayoutSlot('center')],
+      ),
+      SurfaceLayoutColumn(
+        key: 'right',
+        minCol: 2,
+        weight: 2,
+        slots: [SurfaceLayoutSlot('right')],
+      ),
+    ],
+  ),
+  SurfaceLayoutKind.fourCenterSubpanel: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.fourCenterSubpanel,
+    [
+      SurfaceLayoutColumn(
+        key: 'left',
+        minCol: 2,
+        weight: 2,
+        slots: [SurfaceLayoutSlot('left')],
+      ),
+      SurfaceLayoutColumn(
+        key: 'centerColumn',
+        minCol: 3,
+        weight: 3,
+        slots: [SurfaceLayoutSlot('center'), SurfaceLayoutSlot('subpanel')],
+      ),
+      SurfaceLayoutColumn(
+        key: 'right',
+        minCol: 2,
+        weight: 2,
+        slots: [SurfaceLayoutSlot('right')],
+      ),
+    ],
+  ),
+};

@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Renamed the JUX definition source file from `uidef.dart` to `uxdef.dart`, then updated its public export and internal imports. The definition format is unchanged.
 
 ### Added
+- Added the generic `SurfaceLayoutDefinition` catalog for single, dual, triple and four-Panel Surface arrangements.
+- Clarified that Surface column and slot keys identify geometry. Host applications own Panel route and accessibility identities.
 - Collection view preference storage in `SurfaceController`
   - Preference persists across workspace sessions
   - Initialized automatically on workspace activation

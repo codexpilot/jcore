@@ -54,6 +54,7 @@ export 'src/jux/catalog.dart';
 
 // UI definition parsing and validation
 export 'src/jux/bar.dart';
+export 'src/jux/surface_layout.dart';
 export 'src/jux/dock_bar.dart';
 export 'src/jux/workspace_bar.dart';
 export 'src/jux/uxdef.dart';
