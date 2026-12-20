@@ -1,6 +1,6 @@
 /// jux - JCore UI/UX framework for metadata-driven interfaces.
 ///
-/// Provides the UIG/UIX catalog, versioned UI definitions (uidef), and reactive
+/// Provides the UIG/UIX catalog, versioned UX definitions, and reactive
 /// ViewModels organized around workspace → surface → panel → control hierarchy.
 ///
 /// ## Catalog and Taxonomy
@@ -56,7 +56,7 @@ export 'src/jux/catalog.dart';
 export 'src/jux/bar.dart';
 export 'src/jux/dock_bar.dart';
 export 'src/jux/workspace_bar.dart';
-export 'src/jux/uidef.dart';
+export 'src/jux/uxdef.dart';
 export 'src/jux/ux_identity.dart';
 export 'src/jux/ux_messages.dart';
 export 'src/jux/dimension_set.dart';

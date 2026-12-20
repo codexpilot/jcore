@@ -5,7 +5,7 @@ import 'catalog.dart';
 import 'dimension_set.dart';
 import 'state_router.dart';
 import 'surface_controller.dart';
-import 'uidef.dart';
+import 'uxdef.dart';
 import 'visit_token.dart';
 
 /// A configured source for a record surface. Multiple destinations can use it.

@@ -15,7 +15,7 @@ Checked baselines for this handoff are JCore `d93c80f`, MJUX `075577c`, and AIX 
 | `frameworkVersion` | One opaque framework release ID. Its release manifest pins the exact JCore and MJUX Git revisions and records their package versions. The response reports the compatible release selected for the app, using explicit compatibility rules. |
 | `appVersion` | The selected ContextStudio or Dataset release and build, such as `0.1.0+1`. Scope it to the app identity in the verified client context. Keep the installed client build available independently for compatibility checks. |
 | `jv` | The selected result schema’s integer revision. Preserve the existing epoch-seconds representation. Reserve each revision atomically per result identity. If a different schema already holds the current second, fail publication and retry in a later second. |
-| `uxSchemaVersion` | The format version accepted by the `uidef` parser. The current value is `1`. Publish a separate `uxRevision` with the UX artifact and return it when serving a specific artifact, so content changes within the same format can trigger a refresh. |
+| `uxSchemaVersion` | The format version accepted by the UX definition parser. The current value is `1`. Publish a separate `uxRevision` with the UX artifact and return it when serving a specific artifact, so content changes within the same format can trigger a refresh. |
 | `jid` | Stable identity of the declared result schema across responses and request instances. Keep it a JSON integer in the JavaScript-safe range for the current Dart codec. |
 | `jnf` | The selected encoding for typed number and temporal cells. Preserve base modes `0`–`5`, with `2` as the default when omitted. Encoding changes can share the same `jid` and `jv`. |
 
@@ -23,7 +23,7 @@ The QueryX projection is selected by its own published text version in JDB. Asso
 
 In a tabular success, emit response metadata alongside the JSONC fields so the top-level shape extends the current JSONC object. Parse the common metadata at the response boundary and hand the tabular payload to `JsonC`. The operation descriptor declares tabular or composed output. A composed result carries its published object, array, or null under `data` with the same version metadata. Transform composed fields only where its published projection supplies the semantic type.
 
-Sources for this contract are the [JSONC codec](../../dart/lib/src/data/jsonc.dart), [UIDef format](../../dart/lib/src/jux/uidef.dart), [QueryX request](queryx-redesign.md#runtime-request), and [published result projection](modelx-composition.md#publish-a-result-projection).
+Sources for this contract are the [JSONC codec](../../dart/lib/src/data/jsonc.dart), [UX definition format](../../dart/lib/src/jux/uxdef.dart), [QueryX request](queryx-redesign.md#runtime-request), and [published result projection](modelx-composition.md#publish-a-result-projection).
 
 ## JNF number and date encoding
 

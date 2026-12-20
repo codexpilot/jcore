@@ -6,7 +6,7 @@ import '../data/edited_values.dart';
 import '../model/data_model.dart';
 import '../data/query_service.dart';
 import 'view_model.dart';
-import 'uidef.dart';
+import 'uxdef.dart';
 
 /// View model for workspace-level state and navigation.
 ///

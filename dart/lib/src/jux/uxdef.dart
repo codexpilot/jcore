@@ -1,6 +1,6 @@
-/// UI Definition (uidef) parsing and validation for JUX.
+/// UX definition parsing and validation for JUX.
 ///
-/// A uidef is a versioned JSON definition that references a UIX type and
+/// A UX definition is a versioned JSON definition that references a UIX type and
 /// declares its placement, supported workspaces, view-model binding, and fields.
 library;
 
