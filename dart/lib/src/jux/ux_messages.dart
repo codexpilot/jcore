@@ -12,7 +12,7 @@ final class MessagePack {
 
   const MessagePack._({required this.locale, required this.messages});
 
-  /// Normalized locale tag (e.g., 'fr', 'zh-Hant', 'fr-CA').
+  /// Normalized locale tag (e.g., 'my', 'zh-Hant', 'th-TH').
   final String locale;
 
   /// Message key to translated text map.
@@ -164,7 +164,7 @@ String interpolateMessage(String template, String Function(String) argument) =>
 /// Normalize a locale tag for consistent lookup.
 ///
 /// Converts to canonical form: language[-Script][-Region]
-/// Examples: `fr`, `zh-Hant`, `fr-CA`, `zh-Hant-TW`
+/// Examples: `my`, `zh-Hant`, `th-TH`, `zh-Hant-TW`
 String normalizeLocale(String tag) {
   final normalized = tag.trim().toLowerCase().replaceAll('_', '-');
   if (normalized.isEmpty) return 'en';
