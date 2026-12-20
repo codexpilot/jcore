@@ -1,12 +1,16 @@
 /// Message catalog lookup and localization support.
 library;
 
+import 'ux_identity.dart';
+
 /// An immutable message pack for a specific locale.
 final class MessagePack {
-  const MessagePack({
-    required this.locale,
-    required this.messages,
-  });
+  factory MessagePack({
+    required String locale,
+    required Map<String, String> messages,
+  }) => MessagePack.fromJson({'locale': locale, 'messages': messages});
+
+  const MessagePack._({required this.locale, required this.messages});
 
   /// Normalized locale tag (e.g., 'fr', 'zh-Hant', 'fr-CA').
   final String locale;
@@ -19,7 +23,10 @@ final class MessagePack {
   /// Throws [FormatException] for malformed envelopes, empty keys or non-string values.
   factory MessagePack.fromJson(Map<String, dynamic> json) {
     final locale = json['locale'];
-    if (locale is! String || locale.trim().isEmpty) {
+    if (locale is! String ||
+        !RegExp(
+          r'^[A-Za-z]{2,8}(?:[-_][A-Za-z]{4})?(?:[-_](?:[A-Za-z]{2}|\d{3}))?$',
+        ).hasMatch(locale)) {
       throw const FormatException('locale: Expected non-empty string');
     }
 
@@ -31,19 +38,19 @@ final class MessagePack {
     final validatedMessages = <String, String>{};
     for (final entry in messages.entries) {
       final key = entry.key;
-      if (key.trim().isEmpty) {
+      if (key.split('.').any((part) => part.isEmpty || part.trim() != part)) {
         throw const FormatException('messages: Empty key not allowed');
       }
 
       final value = entry.value;
-      if (value is! String) {
+      if (value is! String || value.trim().isEmpty) {
         throw FormatException('messages["$key"]: Expected string value');
       }
 
       validatedMessages[key] = value;
     }
 
-    return MessagePack(
+    return MessagePack._(
       locale: normalizeLocale(locale),
       messages: Map.unmodifiable(validatedMessages),
     );
@@ -108,84 +115,51 @@ MessageLookupResult? lookupMessage({
   required String localeTag,
   required List<MessagePack> runtimePacks,
   required List<MessagePack> bundledPacks,
-  required List<String> bases,
+  List<String>? bases,
+  UxTextReference? reference,
   String? suffix,
-  Set<String>? expectedArgs,
+  Set<String> expectedArgs = const {},
 }) {
-  final localeChain = buildLocaleChain(localeTag);
-
-  for (final locale in localeChain) {
-    for (final base in bases) {
-      // Try with suffix first, then without
-      final keysToTry = suffix != null && suffix.isNotEmpty
-          ? ['$base.$suffix', base]
-          : [base];
-
-      for (final key in keysToTry) {
-        // Try runtime packs first
-        final runtimeResult = _tryPacksForKey(
-          key,
-          locale,
-          runtimePacks,
-          'runtime',
-          expectedArgs,
-        );
-        if (runtimeResult != null) return runtimeResult;
-
-        // Then try bundled packs
-        final bundledResult = _tryPacksForKey(
-          key,
-          locale,
-          bundledPacks,
-          'bundled',
-          expectedArgs,
-        );
-        if (bundledResult != null) return bundledResult;
+  final candidates =
+      reference?.bases ??
+      bases ??
+      (throw ArgumentError('Missing message reference'));
+  for (final locale in buildLocaleChain(localeTag)) {
+    for (final base in candidates) {
+      final key = suffix == null || suffix.isEmpty ? base : '$base.$suffix';
+      for (final (source, packs) in [
+        ('runtime', runtimePacks),
+        ('bundled', bundledPacks),
+      ]) {
+        for (final pack in packs) {
+          if (pack.locale != locale) continue;
+          final message = pack.messages[key];
+          if (message == null) continue;
+          final placeholders = extractPlaceholders(message);
+          if (placeholders.length != expectedArgs.length ||
+              !placeholders.containsAll(expectedArgs) ||
+              message.replaceAll(_placeholder, '').contains(RegExp(r'[{}]'))) {
+            continue;
+          }
+          return MessageLookupResult(
+            message: message,
+            winningKey: key,
+            locale: locale,
+            source: source,
+            placeholders: Set.unmodifiable(placeholders),
+          );
+        }
       }
     }
   }
-
   return null;
 }
 
-/// Try to find a message in the given packs for the specified key and locale.
-MessageLookupResult? _tryPacksForKey(
-  String key,
-  String locale,
-  List<MessagePack> packs,
-  String source,
-  Set<String>? expectedArgs,
-) {
-  for (final pack in packs) {
-    if (pack.locale != locale) continue;
-    
-    final message = pack.messages[key];
-    if (message == null) continue;
+final _placeholder = RegExp(r'\{([a-zA-Z_][a-zA-Z0-9_]*)\}');
 
-    final placeholders = extractPlaceholders(message);
-
-    // If expectedArgs provided, validate placeholders
-    if (expectedArgs != null) {
-      final missing = expectedArgs.difference(placeholders);
-      final unexpected = placeholders.difference(expectedArgs);
-
-      // Invalid arguments - skip this candidate and continue fallback
-      if (missing.isNotEmpty || unexpected.isNotEmpty) {
-        continue;
-      }
-    }
-
-    return MessageLookupResult(
-      message: message,
-      winningKey: key,
-      locale: locale,
-      source: source,
-      placeholders: placeholders,
-    );
-  }
-
-  return null;
-}
+/// Replace tokens in the template once. Inserted content is always data.
+String interpolateMessage(String template, String Function(String) argument) =>
+    template.replaceAllMapped(_placeholder, (match) => argument(match[1]!));
 
 /// Normalize a locale tag for consistent lookup.
 ///
@@ -264,9 +238,8 @@ List<String> buildLocaleChain(String tag) {
 /// Returns set of unique placeholder names.
 Set<String> extractPlaceholders(String message) {
   final placeholders = <String>{};
-  final pattern = RegExp(r'\{([a-zA-Z_][a-zA-Z0-9_]*)\}');
 
-  for (final match in pattern.allMatches(message)) {
+  for (final match in _placeholder.allMatches(message)) {
     placeholders.add(match.group(1)!);
   }
 

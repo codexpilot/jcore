@@ -131,9 +131,23 @@ final class WorkspaceDef extends IUxDef {
   /// Uses [textKey] override if provided, otherwise derives `workspace.<key>`.
   /// Fallback is [title].
   UxTextReference textReference() {
-    final base = textKey ?? 'workspace.$key';
-    return UxTextReference.single(base, title);
+    return UxTextReference.derived(textKey, title, [
+      ['workspace', key],
+    ]);
   }
+
+  /// Reused surface definitions need a logical occurrence independent of slots.
+  UxTargetPath surfacePath(String appKey, DestinationDef destination) =>
+      UxTargetPath.build([
+        appKey,
+        key,
+        destination.viewKey,
+        if (destinations.where((d) => d.viewKey == destination.viewKey).length >
+            1) ...[
+          'destination',
+          destination.id,
+        ],
+      ]);
 
   factory WorkspaceDef.fromJson(Map<String, dynamic> json) {
     final key = _requireString(json, 'key');
@@ -160,7 +174,7 @@ final class WorkspaceDef extends IUxDef {
     final primaryDestinations = primaryList == null
         ? null
         : (primaryList as List).map((e) => e as String).toList();
-    final textKey = validateTextKey(json['textKey'], key);
+    final textKey = readTextKey(json, key);
     return WorkspaceDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -197,13 +211,14 @@ final class DestinationDef {
   /// `workspace.<workspaceKey>.destination.<id>`.
   /// Fallback is [label].
   UxTextReference textReference(String workspaceKey) {
-    final base = textKey ?? 'workspace.$workspaceKey.destination.$id';
-    return UxTextReference.single(base, label);
+    return UxTextReference.derived(textKey, label, [
+      ['workspace', workspaceKey, 'destination', id],
+    ]);
   }
 
   factory DestinationDef.fromJson(Map<String, dynamic> json, String parent) {
     final id = _requireString(json, 'id', parent);
-    final textKey = validateTextKey(json['textKey'], '$parent.destination.$id');
+    final textKey = readTextKey(json, '$parent.destination.$id');
     return DestinationDef(
       id: id,
       label: _requireString(json, 'label', parent),
@@ -284,8 +299,9 @@ final class SurfaceDef extends IUxDef {
   /// Uses [textKey] override if provided, otherwise derives `surface.<key>`.
   /// Fallback is [title].
   UxTextReference textReference() {
-    final base = textKey ?? 'surface.$key';
-    return UxTextReference.single(base, title);
+    return UxTextReference.derived(textKey, title, [
+      ['surface', key],
+    ]);
   }
 
   factory SurfaceDef.fromJson(Map<String, dynamic> json) {
@@ -306,7 +322,7 @@ final class SurfaceDef extends IUxDef {
     final panels = panelsJson == null
         ? null
         : PanelComposition.fromJson(panelsJson as Map<String, dynamic>, key);
-    final textKey = validateTextKey(json['textKey'], key);
+    final textKey = readTextKey(json, key);
     return SurfaceDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -589,8 +605,9 @@ final class PanelDef extends IUxDef {
   /// Uses [textKey] override if provided, otherwise derives `panel.<key>`.
   /// Fallback is [title].
   UxTextReference textReference() {
-    final base = textKey ?? 'panel.$key';
-    return UxTextReference.single(base, title);
+    return UxTextReference.derived(textKey, title, [
+      ['panel', key],
+    ]);
   }
 
   factory PanelDef.fromJson(
@@ -670,7 +687,7 @@ final class PanelDef extends IUxDef {
       }
       collectionView = CollectionView.fromJson(cvValue, '$key.collectionView');
     }
-    final textKey = validateTextKey(json['textKey'], key);
+    final textKey = readTextKey(json, key);
     return PanelDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -729,8 +746,9 @@ final class RelatedSourceDef {
   /// `panel.<panelKey>.source.<key>`.
   /// Fallback is [displayLabel].
   UxTextReference textReference(String panelKey) {
-    final base = textKey ?? 'panel.$panelKey.source.$key';
-    return UxTextReference.single(base, displayLabel);
+    return UxTextReference.derived(textKey, displayLabel, [
+      ['panel', panelKey, 'source', key],
+    ]);
   }
 
   List<String> validate(String parent) {
@@ -773,7 +791,7 @@ final class RelatedSourceDef {
     final label = json.containsKey('label')
         ? _requireString(json, 'label', path)
         : null;
-    final textKey = validateTextKey(json['textKey'], path);
+    final textKey = readTextKey(json, path);
     final source = RelatedSourceDef(
       key: key,
       kind: _requireString(json, 'kind', path),
@@ -835,8 +853,9 @@ final class ControlDef extends IUxDef {
   /// Uses [textKey] override if provided, otherwise derives `control.<key>`.
   /// Fallback is [name].
   UxTextReference textReference() {
-    final base = textKey ?? 'control.$key';
-    return UxTextReference.single(base, name);
+    return UxTextReference.derived(textKey, name, [
+      ['control', key],
+    ]);
   }
 
   factory ControlDef.fromJson(Map<String, dynamic> json) {
@@ -860,7 +879,7 @@ final class ControlDef extends IUxDef {
       dataTypes.add(item);
     }
     final properties = json['properties'] as Map<String, dynamic>?;
-    final textKey = validateTextKey(json['textKey'], key);
+    final textKey = readTextKey(json, key);
     return ControlDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -931,13 +950,10 @@ final class FieldBinding {
     required String panelKey,
     required String schemaRef,
   }) {
-    if (textKey != null) {
-      return UxTextReference.single(textKey!, label);
-    }
-    return UxTextReference.multiple([
-      'panel.$panelKey.field.$key',
-      'field.$schemaRef.$key',
-    ], label);
+    return UxTextReference.derived(textKey, label, [
+      ['panel', panelKey, 'field', key],
+      ['field', schemaRef, key],
+    ]);
   }
 
   /// Freeze creation-only fields when Save captures the insert. Other fields
@@ -990,7 +1006,7 @@ final class FieldBinding {
       }
     }
 
-    final textKey = validateTextKey(json['textKey'], '$parent.fields[$key]');
+    final textKey = readTextKey(json, '$parent.fields[$key]');
     return FieldBinding(
       key: key,
       label: _requireString(json, 'label', parent),
@@ -1031,18 +1047,15 @@ final class CommandDef {
   ///
   /// Fallback is [label].
   UxTextReference textReference({required String panelKey}) {
-    if (textKey != null) {
-      return UxTextReference.single(textKey!, label);
-    }
-    return UxTextReference.multiple([
-      'panel.$panelKey.command.$command',
-      'command.$command',
-    ], label);
+    return UxTextReference.derived(textKey, label, [
+      ['panel', panelKey, 'command', command],
+      ['command', command],
+    ]);
   }
 
   factory CommandDef.fromJson(Map<String, dynamic> json, String parent) {
     final command = _requireString(json, 'command', parent);
-    final textKey = validateTextKey(json['textKey'], '$parent.command.$command');
+    final textKey = readTextKey(json, '$parent.command.$command');
     return CommandDef(
       command: command,
       label: _requireString(json, 'label', parent),

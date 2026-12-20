@@ -38,11 +38,11 @@ final class UxTargetPath {
       encoded.add(periodEscaped);
     }
 
-    return UxTargetPath._(
-      List.unmodifiable(rawSegments),
-      encoded.join('.'),
-    );
+    return UxTargetPath._(List.unmodifiable(rawSegments), encoded.join('.'));
   }
+
+  UxTargetPath append(List<String> parts) =>
+      UxTargetPath.build([...segments, ...parts]);
 
   @override
   String toString() => encoded;
@@ -65,10 +65,28 @@ final class UxTargetPath {
 /// Optional suffixes like `.hint`, `.tooltip`, or `.accessibleName` are
 /// applied during lookup, not stored here.
 final class UxTextReference {
-  const UxTextReference({
-    required this.bases,
-    required this.fallback,
-  });
+  UxTextReference({required List<String> bases, required this.fallback})
+    : bases = List.unmodifiable(bases) {
+    if (bases.isEmpty) throw ArgumentError('Missing message bases');
+  }
+
+  factory UxTextReference.derived(
+    String? override,
+    String fallback,
+    List<List<String>> paths,
+  ) => UxTextReference(
+    bases: [
+      ?override,
+      for (final path in paths) UxTargetPath.build(path).encoded,
+    ],
+    fallback: fallback,
+  );
+
+  factory UxTextReference.action(String workspace, String id, String label) =>
+      UxTextReference.derived(null, label, [
+        ['workspace', workspace, 'action', id],
+        ['action', id],
+      ]);
 
   /// Ordered message keys to try during lookup (most specific first).
   ///
@@ -92,10 +110,7 @@ final class UxTextReference {
   ///
   /// Bases are tried in order during lookup (most specific first).
   factory UxTextReference.multiple(List<String> bases, String fallback) {
-    if (bases.isEmpty) {
-      throw ArgumentError.value(bases, 'bases', 'Must provide at least one base');
-    }
-    return UxTextReference(bases: List.unmodifiable(bases), fallback: fallback);
+    return UxTextReference(bases: bases, fallback: fallback);
   }
 
   @override
@@ -128,11 +143,14 @@ final class UxTextReference {
 /// - Must not be empty or whitespace-only
 /// - Must not have leading/trailing whitespace
 /// - Must not contain empty dotted segments (e.g., "a..b" or ".a" or "a.")
-String? validateTextKey(dynamic value, String path) {
-  if (value == null) return null;
+String? readTextKey(Map<String, dynamic> json, String path) =>
+    json.containsKey('textKey') ? validateTextKey(json['textKey'], path) : null;
 
+String validateTextKey(Object? value, String path) {
   if (value is! String) {
-    throw FormatException('$path.textKey must be a string, got ${value.runtimeType}');
+    throw FormatException(
+      '$path.textKey must be a string, got ${value.runtimeType}',
+    );
   }
 
   if (value.isEmpty) {
@@ -140,13 +158,17 @@ String? validateTextKey(dynamic value, String path) {
   }
 
   if (value != value.trim()) {
-    throw FormatException('$path.textKey cannot have leading/trailing whitespace');
+    throw FormatException(
+      '$path.textKey cannot have leading/trailing whitespace',
+    );
   }
 
   // Check for empty segments in dotted path
   final segments = value.split('.');
-  if (segments.any((s) => s.isEmpty)) {
-    throw FormatException('$path.textKey cannot contain empty segments: "$value"');
+  if (segments.any((s) => s.isEmpty || s.trim() != s)) {
+    throw FormatException(
+      '$path.textKey cannot contain empty or padded segments',
+    );
   }
 
   return value;

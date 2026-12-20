@@ -164,8 +164,9 @@ final class DimensionAxis {
   /// `dimension.<dimensionSet>.<key>`.
   /// Fallback is [label].
   UxTextReference textReference(String dimensionSet) {
-    final base = textKey ?? 'dimension.$dimensionSet.$key';
-    return UxTextReference.single(base, label);
+    return UxTextReference.derived(textKey, label, [
+      ['dimension', dimensionSet, key],
+    ]);
   }
 
   factory DimensionAxis.fromJson(Map<String, dynamic> json, String path) {
@@ -206,7 +207,7 @@ final class DimensionAxis {
       throw FormatException('$path.style: Expected dropdown, combo or buttons');
     }
 
-    final textKey = validateTextKey(json['textKey'], path);
+    final textKey = readTextKey(json, path);
     return DimensionAxis(
       key: key,
       label: label,
@@ -255,11 +256,7 @@ final class DimensionAxis {
 
 /// A single option within a dimension axis.
 final class DimensionOption {
-  const DimensionOption({
-    required this.key,
-    required this.label,
-    this.textKey,
-  });
+  const DimensionOption({required this.key, required this.label, this.textKey});
 
   /// Unique option identifier within the axis.
   final String key;
@@ -279,8 +276,9 @@ final class DimensionOption {
     required String dimensionSet,
     required String axisKey,
   }) {
-    final base = textKey ?? 'dimension.$dimensionSet.$axisKey.option.$key';
-    return UxTextReference.single(base, label);
+    return UxTextReference.derived(textKey, label, [
+      ['dimension', dimensionSet, axisKey, 'option', key],
+    ]);
   }
 
   factory DimensionOption.fromJson(Map<String, dynamic> json, String path) {
@@ -294,7 +292,7 @@ final class DimensionOption {
       throw FormatException('$path.label: Expected non-empty string');
     }
 
-    final textKey = validateTextKey(json['textKey'], path);
+    final textKey = readTextKey(json, path);
     return DimensionOption(key: key, label: label, textKey: textKey);
   }
 
