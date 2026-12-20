@@ -7,8 +7,12 @@ import 'api_models.dart';
 import 'workspace_schema.dart';
 import 'workspace_data.dart';
 
-/// The host returns the response bytes untouched, including for non-2xx statuses.
-typedef ApiResponse = ({int statusCode, List<int> bodyBytes});
+/// The host preserves headers and body bytes, including for non-2xx statuses.
+typedef ApiResponse = ({
+  int statusCode,
+  Map<String, String> headers,
+  List<int> bodyBytes,
+});
 
 /// The gateway supplies a fully encoded body to preserve exact numeric tokens.
 /// The host owns the network client, its credentials policy and its lifetime.
@@ -63,6 +67,7 @@ class ApiGateway {
   final ApiTransport _transport;
   _ApiSession? _session;
   int? get userId => _session?.userId;
+  int? get selectedDomainId => _session?.scope?.domainId;
   Iterable<ApiModel> get relatedModels sync* {
     final session = _session;
     if (session == null) return;
@@ -103,24 +108,46 @@ class ApiGateway {
     );
   }
 
-  /// Selects the working domain for the current session.
-  /// Must be called after authentication and before workspace operations.
-  /// 
-  /// Throws [ApiException] if the domain is not accessible or the request fails.
+  static const _scopeHeader = 'X-SCOPE-ID';
+
+  // The first signed ID is the domain. Preserve any later IDs exactly,
+  // including negative signs and integers beyond JavaScript's safe range.
+  static final _scopeFormat = RegExp(r'^-?[1-9][0-9]*(?:_-?[1-9][0-9]*)*$');
+
+  static String? _responseScope(ApiResponse response) {
+    String? value;
+    for (final entry in response.headers.entries) {
+      if (entry.key.toUpperCase() != _scopeHeader) continue;
+      if (value != null || !_scopeFormat.hasMatch(entry.value)) {
+        throw const ApiException('AIXHub returned an invalid X-SCOPE-ID.');
+      }
+      value = entry.value;
+    }
+    return value;
+  }
+
+  /// Confirm the domain before binding the server-issued scope to this session.
   Future<void> selectDomain(int domainId) async {
     final session = _requireSession();
-    
+    final attempt = ++session.selectionAttempt;
     final response = await _request(
       'POST',
       '/api/workspace/select-domain',
       headers: session.authHeaders,
       values: {'domainId': domainId},
     );
-    
-    final result = _object(response, 'domain selection response');
-    if (result['success'] != true) {
-      throw const ApiException('Failed to select working domain');
+    if (!identical(_session, session) || attempt != session.selectionAttempt) {
+      throw const ApiException('The session changed during domain selection.');
     }
+    final result = _object(response, 'domain selection response');
+    final value = _responseScope(response);
+    if (result['success'] != true ||
+        result['domainId'] != domainId ||
+        value == null ||
+        value.split('_').first != '$domainId') {
+      throw const ApiException('AIXHub did not confirm the selected scope.');
+    }
+    session.scope = (domainId: domainId, value: value);
   }
 
   Future<({ApiModel model, Map<String, ApiModel> models, WorkspaceSchema ux})>
@@ -373,6 +400,7 @@ class ApiGateway {
       throw const ApiException('The AIXHub session ended during sync.');
     }
     session.relatedSources.addAll(relatedSources);
+    session.scope = activeSession.scope;
     session.activationOwner = null;
     _session = session;
     return (
@@ -404,6 +432,12 @@ class ApiGateway {
 
     final models = _catalog(responses[1], responses[2]);
     final catalogFields = _fieldCatalog(responses[3]);
+    for (final model in models.where((m) => m.code == 'domainx')) {
+      session.domainCatalogQueries.addAll([
+        model.readQueryId,
+        model.writeQueryId,
+      ]);
+    }
     session.versions.addAll(versionHeaders);
     session.catalogFields
       ..clear()
@@ -522,15 +556,7 @@ class ApiGateway {
         for (final group in groups) (group as Map)['mxi'] as int,
       ];
     }
-    final response = await _request(
-      'POST',
-      '/api/query/$queryId',
-      headers: {...session.authHeaders, ...session.versions},
-      values: values,
-    );
-    if (!identical(_session, session)) {
-      throw const ApiException('The AIXHub session ended during the query.');
-    }
+    final response = await _queryResponse(session, queryId, values);
     try {
       final result = DataModel.decodeComposedResponse(body: _body(response));
       final modelIds = session.composedSchemas[queryId]!;
@@ -972,24 +998,40 @@ class ApiGateway {
     }
   }
 
-  Future<DataModel> _query(int queryId, Map<String, dynamic> values) async {
-    final session = _requireSession();
-
+  Future<ApiResponse> _queryResponse(
+    _ApiSession session,
+    int queryId,
+    Map<String, dynamic> values,
+  ) async {
     if (session.versions.isEmpty) {
       throw const ApiException('Load the MetaX catalog before querying.');
     }
-    final queryHeaders = {...session.authHeaders, ...session.versions};
-
+    final scope = session.scope;
+    final expected = session.domainCatalogQueries.contains(queryId)
+        ? null
+        : scope?.value;
     final response = await _request(
       'POST',
       '/api/query/$queryId',
-      headers: queryHeaders,
+      headers: {
+        ...session.authHeaders,
+        ...session.versions,
+        _scopeHeader: ?expected,
+      },
       values: values,
     );
-
     if (!identical(_session, session)) {
       throw const ApiException('The AIXHub session ended during the query.');
     }
+    if (scope != session.scope || _responseScope(response) != expected) {
+      throw const ApiException('AIXHub returned a different workspace scope.');
+    }
+    return response;
+  }
+
+  Future<DataModel> _query(int queryId, Map<String, dynamic> values) async {
+    final session = _requireSession();
+    final response = await _queryResponse(session, queryId, values);
     try {
       final responseBody = _body(response);
 
@@ -1120,6 +1162,9 @@ class _ApiSession {
   final String credential;
   final int? userId;
   final Object authIdentity;
+  ({int domainId, String value})? scope;
+  int selectionAttempt = 0;
+  final domainCatalogQueries = <int>{};
   int activationAttempts = 0;
   _ApiSession? activationOwner;
   int? activationAttempt;

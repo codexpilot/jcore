@@ -111,14 +111,16 @@ final class JuxAppController {
 
   Future<void> _select(int id) async {
     if (_disposed || stage != JuxAppStage.selectingScope) return;
+    final generation = ++_generation;
     try {
-      // Phase 5: Call backend to set working domain in session (domain scope only)
       if (scope == WorkspaceScope.domain) {
         await client.selectDomain(id);
+        if (_disposed || generation != _generation) return;
       }
       _attach('main', id);
       _publish(JuxAppStage.active);
     } catch (error) {
+      if (_disposed || generation != _generation) return;
       _detach();
       _publish(JuxAppStage.syncFailed, 'Could not open workspace. $error');
     }
@@ -149,6 +151,7 @@ final class JuxAppController {
               ? session._allowsDomain(channel, id)
               : !session._closed &&
                     id == domain.id &&
+                    client.selectedDomainId == id &&
                     session._domainsById[id]?.parent == channel,
         );
     // Encode instance names separately from the definition path.
@@ -200,8 +203,13 @@ final class JuxAppController {
       return false;
     }
     final old = _windows[name];
-    if (old?._scopeId == scopeId) return true;
-    if (old != null) {
+    final sameWindowScope = old?._scopeId == scopeId;
+    final needsSelection =
+        scopeId != null &&
+        scope == WorkspaceScope.domain &&
+        client.selectedDomainId != scopeId;
+    if (sameWindowScope && !needsSelection) return true;
+    if (old != null && !sameWindowScope) {
       final workspace = old.workspace;
       if (workspace.isSaving) return false;
       if (workspace.hasChanges &&
@@ -214,7 +222,25 @@ final class JuxAppController {
     if (scopeId == null) {
       _release(name);
     } else {
-      _attach(name, scopeId);
+      // Direct window changes must confirm the same server scope as the picker.
+      if (needsSelection) {
+        final previous = client.selectedDomainId;
+        final unchanged = old?.workspace.captureGuard();
+        final generation = _generation;
+        try {
+          await client.selectDomain(scopeId);
+          if (_disposed || generation != _generation || old != _windows[name]) {
+            return false;
+          }
+          if (unchanged != null && !unchanged()) {
+            if (previous != null) await client.selectDomain(previous);
+            return false;
+          }
+        } on ApiException {
+          return false;
+        }
+      }
+      if (!sameWindowScope) _attach(name, scopeId);
     }
     _publish(
       window() == null ? JuxAppStage.selectingScope : JuxAppStage.active,

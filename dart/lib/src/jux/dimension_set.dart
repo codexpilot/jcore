@@ -1,6 +1,8 @@
 /// Dimension set types for multi-axis TypeX selection.
 library;
 
+import 'ux_identity.dart';
+
 /// A dimension set defining a multi-axis coordinate space for TypeX selection.
 ///
 /// Each dimension set maps to a TypeX group and defines ordered axes with
@@ -138,6 +140,7 @@ final class DimensionAxis {
     required this.label,
     required this.options,
     this.style,
+    this.textKey,
   });
 
   /// Unique axis identifier within the dimension set.
@@ -151,6 +154,19 @@ final class DimensionAxis {
 
   /// Optional presentation style hint ('dropdown', 'combo', 'buttons').
   final String? style;
+
+  /// Optional text key override for localization lookup.
+  final String? textKey;
+
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives
+  /// `dimension.<dimensionSet>.<key>`.
+  /// Fallback is [label].
+  UxTextReference textReference(String dimensionSet) {
+    final base = textKey ?? 'dimension.$dimensionSet.$key';
+    return UxTextReference.single(base, label);
+  }
 
   factory DimensionAxis.fromJson(Map<String, dynamic> json, String path) {
     final key = json['key'];
@@ -190,11 +206,13 @@ final class DimensionAxis {
       throw FormatException('$path.style: Expected dropdown, combo or buttons');
     }
 
+    final textKey = validateTextKey(json['textKey'], path);
     return DimensionAxis(
       key: key,
       label: label,
       options: List.unmodifiable(options),
       style: style as String?,
+      textKey: textKey,
     );
   }
 
@@ -237,13 +255,33 @@ final class DimensionAxis {
 
 /// A single option within a dimension axis.
 final class DimensionOption {
-  const DimensionOption({required this.key, required this.label});
+  const DimensionOption({
+    required this.key,
+    required this.label,
+    this.textKey,
+  });
 
   /// Unique option identifier within the axis.
   final String key;
 
   /// Display label for this option.
   final String label;
+
+  /// Optional text key override for localization lookup.
+  final String? textKey;
+
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives
+  /// `dimension.<dimensionSet>.<axisKey>.option.<key>`.
+  /// Fallback is [label].
+  UxTextReference textReference({
+    required String dimensionSet,
+    required String axisKey,
+  }) {
+    final base = textKey ?? 'dimension.$dimensionSet.$axisKey.option.$key';
+    return UxTextReference.single(base, label);
+  }
 
   factory DimensionOption.fromJson(Map<String, dynamic> json, String path) {
     final key = json['key'];
@@ -256,7 +294,8 @@ final class DimensionOption {
       throw FormatException('$path.label: Expected non-empty string');
     }
 
-    return DimensionOption(key: key, label: label);
+    final textKey = validateTextKey(json['textKey'], path);
+    return DimensionOption(key: key, label: label, textKey: textKey);
   }
 
   /// Validate this option.

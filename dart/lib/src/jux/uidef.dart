@@ -8,6 +8,7 @@ import 'bar.dart';
 import 'catalog.dart';
 import 'collection_view.dart';
 import 'dimension_set.dart';
+import 'ux_identity.dart';
 import 'workspace_bar.dart';
 
 /// Base interface for all UI definitions.
@@ -47,6 +48,7 @@ final class WorkspaceDef extends IUxDef {
     required this.destinations,
     required this.initialDestination,
     this.primaryDestinations,
+    this.textKey,
   });
 
   static final _defaultBar = WorkspaceBar();
@@ -64,6 +66,11 @@ final class WorkspaceDef extends IUxDef {
   /// emphasized in navigation (desktop). If null, all destinations
   /// are treated equally.
   final List<String>? primaryDestinations;
+
+  /// Optional text key override for localization lookup.
+  ///
+  /// When null, derives `workspace.<key>` as the message base.
+  final String? textKey;
 
   @override
   List<String> validate([Map<String, IUxDef>? registry]) {
@@ -119,6 +126,15 @@ final class WorkspaceDef extends IUxDef {
     return errors;
   }
 
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives `workspace.<key>`.
+  /// Fallback is [title].
+  UxTextReference textReference() {
+    final base = textKey ?? 'workspace.$key';
+    return UxTextReference.single(base, title);
+  }
+
   factory WorkspaceDef.fromJson(Map<String, dynamic> json) {
     final key = _requireString(json, 'key');
     final schemaVersion = _requireInt(json, 'schemaVersion');
@@ -144,6 +160,7 @@ final class WorkspaceDef extends IUxDef {
     final primaryDestinations = primaryList == null
         ? null
         : (primaryList as List).map((e) => e as String).toList();
+    final textKey = validateTextKey(json['textKey'], key);
     return WorkspaceDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -153,6 +170,7 @@ final class WorkspaceDef extends IUxDef {
       destinations: destinations,
       initialDestination: initialDestination,
       primaryDestinations: primaryDestinations,
+      textKey: textKey,
     );
   }
 }
@@ -163,17 +181,34 @@ final class DestinationDef {
     required this.id,
     required this.label,
     required this.viewKey,
+    this.textKey,
   });
 
   final String id;
   final String label;
   final String viewKey;
 
+  /// Optional text key override for localization lookup.
+  final String? textKey;
+
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives
+  /// `workspace.<workspaceKey>.destination.<id>`.
+  /// Fallback is [label].
+  UxTextReference textReference(String workspaceKey) {
+    final base = textKey ?? 'workspace.$workspaceKey.destination.$id';
+    return UxTextReference.single(base, label);
+  }
+
   factory DestinationDef.fromJson(Map<String, dynamic> json, String parent) {
+    final id = _requireString(json, 'id', parent);
+    final textKey = validateTextKey(json['textKey'], '$parent.destination.$id');
     return DestinationDef(
-      id: _requireString(json, 'id', parent),
+      id: id,
       label: _requireString(json, 'label', parent),
       viewKey: _requireString(json, 'viewKey', parent),
+      textKey: textKey,
     );
   }
 }
@@ -189,6 +224,7 @@ final class SurfaceDef extends IUxDef {
     required this.supportedWorkspaces,
     required this.viewModelBinding,
     this.panels,
+    this.textKey,
   });
 
   final String title;
@@ -197,6 +233,9 @@ final class SurfaceDef extends IUxDef {
   final List<int> supportedWorkspaces;
   final String viewModelBinding;
   final PanelComposition? panels;
+
+  /// Optional text key override for localization lookup.
+  final String? textKey;
 
   @override
   List<String> validate([Map<String, IUxDef>? registry]) {
@@ -240,6 +279,15 @@ final class SurfaceDef extends IUxDef {
     return errors;
   }
 
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives `surface.<key>`.
+  /// Fallback is [title].
+  UxTextReference textReference() {
+    final base = textKey ?? 'surface.$key';
+    return UxTextReference.single(base, title);
+  }
+
   factory SurfaceDef.fromJson(Map<String, dynamic> json) {
     final key = _requireString(json, 'key');
     final schemaVersion = _requireInt(json, 'schemaVersion');
@@ -258,6 +306,7 @@ final class SurfaceDef extends IUxDef {
     final panels = panelsJson == null
         ? null
         : PanelComposition.fromJson(panelsJson as Map<String, dynamic>, key);
+    final textKey = validateTextKey(json['textKey'], key);
     return SurfaceDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -267,6 +316,7 @@ final class SurfaceDef extends IUxDef {
       supportedWorkspaces: supportedWorkspaces,
       viewModelBinding: viewModelBinding,
       panels: panels,
+      textKey: textKey,
     );
   }
 }
@@ -462,6 +512,7 @@ final class PanelDef extends IUxDef {
     required this.commands,
     this.auxiliarySources = const [],
     this.collectionView,
+    this.textKey,
   });
 
   static final _defaultBar = Bar(minCol: IBar.panelMinimum);
@@ -480,6 +531,9 @@ final class PanelDef extends IUxDef {
 
   /// Optional collection view configuration (schema version 3+).
   final CollectionView? collectionView;
+
+  /// Optional text key override for localization lookup.
+  final String? textKey;
 
   bool matchesDimensionPins(Map<String, dynamic> record) =>
       fields.every((field) => field.matchesPins(record));
@@ -528,6 +582,15 @@ final class PanelDef extends IUxDef {
       );
     }
     return errors;
+  }
+
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives `panel.<key>`.
+  /// Fallback is [title].
+  UxTextReference textReference() {
+    final base = textKey ?? 'panel.$key';
+    return UxTextReference.single(base, title);
   }
 
   factory PanelDef.fromJson(
@@ -607,6 +670,7 @@ final class PanelDef extends IUxDef {
       }
       collectionView = CollectionView.fromJson(cvValue, '$key.collectionView');
     }
+    final textKey = validateTextKey(json['textKey'], key);
     return PanelDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -618,6 +682,7 @@ final class PanelDef extends IUxDef {
       commands: commands,
       auxiliarySources: List.unmodifiable(sources),
       collectionView: collectionView,
+      textKey: textKey,
     );
   }
 }
@@ -638,6 +703,7 @@ final class RelatedSourceDef {
     required this.targetIdField,
     required this.targetLabelField,
     this.label,
+    this.textKey,
   });
 
   final String key;
@@ -651,8 +717,21 @@ final class RelatedSourceDef {
   final String targetLabelField;
   final String? label;
 
+  /// Optional text key override for localization lookup.
+  final String? textKey;
+
   /// Display label, defaulting to the source key when omitted.
   String get displayLabel => label ?? key;
+
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives
+  /// `panel.<panelKey>.source.<key>`.
+  /// Fallback is [displayLabel].
+  UxTextReference textReference(String panelKey) {
+    final base = textKey ?? 'panel.$panelKey.source.$key';
+    return UxTextReference.single(base, displayLabel);
+  }
 
   List<String> validate(String parent) {
     final errors = <String>[];
@@ -694,6 +773,7 @@ final class RelatedSourceDef {
     final label = json.containsKey('label')
         ? _requireString(json, 'label', path)
         : null;
+    final textKey = validateTextKey(json['textKey'], path);
     final source = RelatedSourceDef(
       key: key,
       kind: _requireString(json, 'kind', path),
@@ -705,6 +785,7 @@ final class RelatedSourceDef {
       targetIdField: _requireString(json, 'targetIdField', path),
       targetLabelField: _requireString(json, 'targetLabelField', path),
       label: label,
+      textKey: textKey,
     );
     final errors = source.validate(parent);
     if (errors.isNotEmpty) throw FormatException(errors.first);
@@ -725,6 +806,7 @@ final class ControlDef extends IUxDef {
     required this.name,
     required this.dataTypes,
     this.properties,
+    this.textKey,
   });
 
   final String name;
@@ -732,6 +814,9 @@ final class ControlDef extends IUxDef {
   final IBar? bar;
   final List<String> dataTypes;
   final Map<String, dynamic>? properties;
+
+  /// Optional text key override for localization lookup.
+  final String? textKey;
 
   @override
   List<String> validate([Map<String, IUxDef>? registry]) {
@@ -743,6 +828,15 @@ final class ControlDef extends IUxDef {
       errors.add('$key: At least one data type must be supported');
     }
     return errors;
+  }
+
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives `control.<key>`.
+  /// Fallback is [name].
+  UxTextReference textReference() {
+    final base = textKey ?? 'control.$key';
+    return UxTextReference.single(base, name);
   }
 
   factory ControlDef.fromJson(Map<String, dynamic> json) {
@@ -766,6 +860,7 @@ final class ControlDef extends IUxDef {
       dataTypes.add(item);
     }
     final properties = json['properties'] as Map<String, dynamic>?;
+    final textKey = validateTextKey(json['textKey'], key);
     return ControlDef(
       key: key,
       schemaVersion: schemaVersion,
@@ -774,6 +869,7 @@ final class ControlDef extends IUxDef {
       name: name,
       dataTypes: dataTypes,
       properties: properties,
+      textKey: textKey,
     );
   }
 }
@@ -791,6 +887,7 @@ final class FieldBinding {
     this.resolvedDimensionSet,
     this.dimensionStyle,
     this.dimensionPins,
+    this.textKey,
   });
 
   final String key;
@@ -819,6 +916,29 @@ final class FieldBinding {
 
   /// Optional pin map from axis key to field key for dimensional selector.
   final Map<String, String>? dimensionPins;
+
+  /// Optional text key override for localization lookup.
+  final String? textKey;
+
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives multiple bases:
+  /// 1. `panel.<panelKey>.field.<key>`
+  /// 2. `field.<schemaRef>.<key>`
+  ///
+  /// Fallback is [label].
+  UxTextReference textReference({
+    required String panelKey,
+    required String schemaRef,
+  }) {
+    if (textKey != null) {
+      return UxTextReference.single(textKey!, label);
+    }
+    return UxTextReference.multiple([
+      'panel.$panelKey.field.$key',
+      'field.$schemaRef.$key',
+    ], label);
+  }
 
   /// Freeze creation-only fields when Save captures the insert. Other fields
   /// can still be edited while the request is in flight.
@@ -870,6 +990,7 @@ final class FieldBinding {
       }
     }
 
+    final textKey = validateTextKey(json['textKey'], '$parent.fields[$key]');
     return FieldBinding(
       key: key,
       label: _requireString(json, 'label', parent),
@@ -881,6 +1002,7 @@ final class FieldBinding {
       resolvedDimensionSet: dimensionSets?[dimensionSet],
       dimensionStyle: dimensionStyle as String?,
       dimensionPins: dimensionPins,
+      textKey: textKey,
     );
   }
 }
@@ -891,17 +1013,41 @@ final class CommandDef {
     required this.command,
     required this.label,
     this.operation,
+    this.textKey,
   });
 
   final String command;
   final String label;
   final Object? operation;
 
+  /// Optional text key override for localization lookup.
+  final String? textKey;
+
+  /// Derive text reference for localization lookup.
+  ///
+  /// Uses [textKey] override if provided, otherwise derives multiple bases:
+  /// 1. `panel.<panelKey>.command.<command>`
+  /// 2. `command.<command>`
+  ///
+  /// Fallback is [label].
+  UxTextReference textReference({required String panelKey}) {
+    if (textKey != null) {
+      return UxTextReference.single(textKey!, label);
+    }
+    return UxTextReference.multiple([
+      'panel.$panelKey.command.$command',
+      'command.$command',
+    ], label);
+  }
+
   factory CommandDef.fromJson(Map<String, dynamic> json, String parent) {
+    final command = _requireString(json, 'command', parent);
+    final textKey = validateTextKey(json['textKey'], '$parent.command.$command');
     return CommandDef(
-      command: _requireString(json, 'command', parent),
+      command: command,
       label: _requireString(json, 'label', parent),
       operation: json['operation'],
+      textKey: textKey,
     );
   }
 }
