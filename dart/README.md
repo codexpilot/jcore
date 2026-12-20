@@ -1,0 +1,76 @@
+# JCore
+
+JCore is the core Dart/Flutter library providing state management, data access, and MetaX integration for AIX applications.
+
+## Overview
+
+JCore provides:
+- **MetaX API Gateway:** Authentication, domain selection, and metadata operations
+- **JUX Framework:** Workspace and surface controllers for UI state management
+- **Data Context:** Database interaction and query execution
+- **State Management:** Collection view preferences, workspace state, and session handling
+
+## Setup
+
+Place the JCore checkout in your workspace. From the `dart/` directory:
+
+```bash
+flutter pub get
+flutter analyze
+flutter test
+```
+
+## Recent Changes
+
+See [CHANGELOG.md](CHANGELOG.md) for detailed changes.
+
+### Latest Updates
+- ✅ Collection view preference storage with automatic initialization
+- ✅ Fixed authorization header propagation in `selectDomain()`
+- ✅ Added 7 unit tests for preference behavior
+- ✅ Performance improvements to prevent unnecessary panel rebuilds
+
+## Architecture
+
+| Component | Purpose |
+|-----------|---------|
+| `lib/src/metax/` | MetaX API client and authentication |
+| `lib/src/jux/` | Workspace and surface controllers |
+| `lib/src/db/` | Database context and query execution |
+| `test/` | Unit and integration tests |
+
+## Documentation
+
+- [DbContext Explained](docs/db_context_explained.md)
+- [DbContext Caching & Logging](docs/db_context_cache_logging.md)
+- [Class Diagrams](docs/db_context_class_diagram.md)
+
+## Dependencies
+
+JCore integrates with:
+- **AIXHub:** MetaX metadata API server (Go)
+- **MJUX:** Shared Flutter UI components
+- **PostgreSQL:** Database backend via AIXHub
+
+## Testing
+
+Run all tests:
+```bash
+flutter test
+```
+
+Run specific test suites:
+```bash
+flutter test test/jux/collection_view_preference_test.dart
+flutter test test/metax/
+```
+
+## Integration
+
+Import JCore in your Flutter application:
+
+```dart
+import 'package:jcore/jcore.dart';
+```
+
+See ContextStudio for a complete implementation example.
