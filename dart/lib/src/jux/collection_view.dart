@@ -38,6 +38,7 @@ final class CollectionView {
     required this.defaultMode,
     required this.titleField,
     required this.supportingFields,
+    this.tableHorizontalScroll = true,
   });
 
   /// Allowed view mode codes (subset of [1, 2, 3]).
@@ -51,9 +52,13 @@ final class CollectionView {
   /// Field key to use as the primary title/label in all views.
   final String titleField;
 
-  /// Additional field keys to display in Grid and Table views.
+  /// Additional field keys to display in List and Grid views.
   /// Must not include the title field.
   final List<String> supportingFields;
+
+  /// Allow Table columns to scroll horizontally when they exceed the Panel.
+  /// When false, all columns share the visible width.
+  final bool tableHorizontalScroll;
 
   /// Whether the default mode is Auto (adaptive).
   bool get isAuto => defaultMode == 'auto';
@@ -132,11 +137,19 @@ final class CollectionView {
       supportingFields.add(item);
     }
 
+    final horizontalScroll = json.containsKey('tableHorizontalScroll')
+        ? json['tableHorizontalScroll']
+        : true;
+    if (horizontalScroll is! bool) {
+      throw FormatException('$path.tableHorizontalScroll: Expected boolean');
+    }
+
     return CollectionView(
       modes: List.unmodifiable(modes),
       defaultMode: defaultMode ?? 'auto',
       titleField: titleField,
       supportingFields: List.unmodifiable(supportingFields),
+      tableHorizontalScroll: horizontalScroll,
     );
   }
 
@@ -160,9 +173,7 @@ final class CollectionView {
 
     if (defaultMode != 'auto' && defaultMode is int) {
       if (!modes.contains(defaultMode)) {
-        errors.add(
-          '$path.defaultMode: Mode $defaultMode not in allowed modes',
-        );
+        errors.add('$path.defaultMode: Mode $defaultMode not in allowed modes');
       }
     } else if (defaultMode != 'auto' && defaultMode is! int) {
       errors.add('$path.defaultMode: Must be "auto" or an integer mode');
