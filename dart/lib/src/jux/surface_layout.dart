@@ -7,7 +7,9 @@ enum SurfaceLayoutKind {
   dualEqual,
   dualMajorMinor,
   tripleEqual,
+  tripleThreeTwoTwo,
   tripleTwoThreeTwo,
+  tripleTwoTwoThree,
   fourCenterSubpanel,
 }
 
@@ -70,6 +72,45 @@ final class SurfaceLayoutDefinition {
   static List<SurfaceLayoutDefinition> get standard =>
       List.unmodifiable(_definitions.values);
 }
+
+// Match the minimum and surplus weight so each column keeps its share
+// as the Surface grows. Only the position of the major column changes.
+const _left2 = SurfaceLayoutColumn(
+  key: 'left',
+  minCol: 2,
+  weight: 2,
+  slots: [SurfaceLayoutSlot('left')],
+);
+const _left3 = SurfaceLayoutColumn(
+  key: 'left',
+  minCol: 3,
+  weight: 3,
+  slots: [SurfaceLayoutSlot('left')],
+);
+const _center2 = SurfaceLayoutColumn(
+  key: 'center',
+  minCol: 2,
+  weight: 2,
+  slots: [SurfaceLayoutSlot('center')],
+);
+const _center3 = SurfaceLayoutColumn(
+  key: 'center',
+  minCol: 3,
+  weight: 3,
+  slots: [SurfaceLayoutSlot('center')],
+);
+const _right2 = SurfaceLayoutColumn(
+  key: 'right',
+  minCol: 2,
+  weight: 2,
+  slots: [SurfaceLayoutSlot('right')],
+);
+const _right3 = SurfaceLayoutColumn(
+  key: 'right',
+  minCol: 3,
+  weight: 3,
+  slots: [SurfaceLayoutSlot('right')],
+);
 
 const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
   SurfaceLayoutKind.single: SurfaceLayoutDefinition._(
@@ -140,50 +181,29 @@ const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
       ),
     ],
   ),
+  SurfaceLayoutKind.tripleThreeTwoTwo: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleThreeTwoTwo,
+    [_left3, _center2, _right2],
+  ),
   SurfaceLayoutKind.tripleTwoThreeTwo: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.tripleTwoThreeTwo,
-    [
-      SurfaceLayoutColumn(
-        key: 'left',
-        minCol: 2,
-        weight: 2,
-        slots: [SurfaceLayoutSlot('left')],
-      ),
-      SurfaceLayoutColumn(
-        key: 'center',
-        minCol: 3,
-        weight: 3,
-        slots: [SurfaceLayoutSlot('center')],
-      ),
-      SurfaceLayoutColumn(
-        key: 'right',
-        minCol: 2,
-        weight: 2,
-        slots: [SurfaceLayoutSlot('right')],
-      ),
-    ],
+    [_left2, _center3, _right2],
+  ),
+  SurfaceLayoutKind.tripleTwoTwoThree: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleTwoTwoThree,
+    [_left2, _center2, _right3],
   ),
   SurfaceLayoutKind.fourCenterSubpanel: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.fourCenterSubpanel,
     [
-      SurfaceLayoutColumn(
-        key: 'left',
-        minCol: 2,
-        weight: 2,
-        slots: [SurfaceLayoutSlot('left')],
-      ),
+      _left2,
       SurfaceLayoutColumn(
         key: 'centerColumn',
         minCol: 3,
         weight: 3,
         slots: [SurfaceLayoutSlot('center'), SurfaceLayoutSlot('subpanel')],
       ),
-      SurfaceLayoutColumn(
-        key: 'right',
-        minCol: 2,
-        weight: 2,
-        slots: [SurfaceLayoutSlot('right')],
-      ),
+      _right2,
     ],
   ),
 };

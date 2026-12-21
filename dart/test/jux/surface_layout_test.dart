@@ -2,10 +2,19 @@ import 'package:jcore/jux.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('catalog defines six immutable, generic Panel arrangements', () {
+  test('catalog defines immutable, generic Panel arrangements', () {
     final catalog = SurfaceLayoutDefinition.standard;
     expect(catalog.map((layout) => layout.kind), SurfaceLayoutKind.values);
-    expect(catalog.map((layout) => layout.slotKeys.length), [1, 2, 2, 3, 3, 4]);
+    expect(catalog.map((layout) => layout.slotKeys.length), [
+      1,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      4,
+    ]);
     expect(
       catalog.every(
         (layout) => layout.slotKeys.toSet().length == layout.slotKeys.length,
@@ -39,17 +48,25 @@ void main() {
     }
   });
 
-  test('weighted and four-Panel layouts preserve 2:3:2 columns', () {
-    final triple = SurfaceLayoutDefinition.forKind(
-      SurfaceLayoutKind.tripleTwoThreeTwo,
-    );
+  test('weighted triples move the major column from left to right', () {
+    for (final (kind, shares) in const [
+      (SurfaceLayoutKind.tripleThreeTwoTwo, [3, 2, 2]),
+      (SurfaceLayoutKind.tripleTwoThreeTwo, [2, 3, 2]),
+      (SurfaceLayoutKind.tripleTwoTwoThree, [2, 2, 3]),
+    ]) {
+      final triple = SurfaceLayoutDefinition.forKind(kind);
+      expect(triple.slotKeys, ['left', 'center', 'right']);
+      expect(triple.columns.map((column) => column.minCol), shares);
+      expect(triple.columns.map((column) => column.weight), shares);
+    }
+  });
+
+  test('four-Panel layout keeps its 2:3:2 center stack', () {
     final four = SurfaceLayoutDefinition.forKind(
       SurfaceLayoutKind.fourCenterSubpanel,
     );
-    for (final layout in [triple, four]) {
-      expect(layout.columns.map((column) => column.minCol), [2, 3, 2]);
-      expect(layout.columns.map((column) => column.weight), [2, 3, 2]);
-    }
+    expect(four.columns.map((column) => column.minCol), [2, 3, 2]);
+    expect(four.columns.map((column) => column.weight), [2, 3, 2]);
     expect(four.columns[1].slots.map((slot) => slot.key), [
       'center',
       'subpanel',
