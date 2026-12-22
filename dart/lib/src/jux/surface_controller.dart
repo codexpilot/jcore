@@ -109,6 +109,7 @@ class SurfaceController {
   VisitToken? _currentVisit;
   int _draftRevision = 0;
   Set<String>? _editsDuringSave;
+  Completer<void>? _pendingWrite;
   bool _disposed = false;
   int _readGeneration = 0;
   bool _isLoading = false;
@@ -180,6 +181,13 @@ class SurfaceController {
   VisitToken? get currentVisit => _currentVisit;
   int get draftRevision => _draftRevision;
   bool get isSaving => _editsDuringSave != null;
+
+  /// Outstanding write operation that must complete before closing.
+  ///
+  /// Remains set even after schema retirement clears the draft, ensuring
+  /// exit coordination waits for the write to finish.
+  Future<void>? get pendingWrite => _pendingWrite?.future;
+
   bool get hasChanges => _draft?.isDirty ?? false;
 
   /// Sparse write keys for dispatch-time authorization, excluding identity.
@@ -317,6 +325,16 @@ class SurfaceController {
     _notifyChange({'isLoading': true, 'loadError': null});
     try {
       await _dbContext.refreshModel(_modelId);
+      
+      // D13A: Automatic reconciliation after cache refresh
+      if (_live &&
+          generation == _readGeneration &&
+          _selectedRecordId != null &&
+          _draft != null &&
+          _snapshot?.isStale == false) {
+        reconcileSelection();
+      }
+      
       if (force &&
           !afterSave &&
           _live &&
@@ -377,6 +395,28 @@ class SurfaceController {
       // the last authorized row published while the write was pending.
       _refreshedDuringSave = true;
     } else if (draft != null) {
+      // D13A: Schema change detection - end visit if schema changed
+      final baselineMeta = draft.cachedModel!.meta;
+      final incomingMeta = row.meta;
+      
+      if (baselineMeta.length != incomingMeta.length) {
+        _clearDraft();
+        return;
+      }
+      
+      for (int i = 0; i < baselineMeta.length; i++) {
+        final b = baselineMeta[i];
+        final f = incomingMeta[i];
+        if (b.i != f.i || 
+            b.c != f.c || 
+            b.t != f.t || 
+            b.p != f.p || 
+            b.dt != f.dt) {
+          _clearDraft();
+          return;
+        }
+      }
+      
       final baseline = draft.cachedModel!.rowsByCode.single;
       final incoming = row.rowsByCode.single;
       if (!editedValuesEqual(baseline, incoming)) {
@@ -1015,6 +1055,7 @@ class SurfaceController {
     if (draft == null) throw StateError('No draft to save');
     final visit = _currentVisit;
     final changed = _editsDuringSave = <String>{};
+    _pendingWrite = Completer<void>();
     bool current() =>
         _live && _currentVisit == visit && identical(_editsDuringSave, changed);
     _saveError = _refreshWarning = null;
@@ -1045,6 +1086,8 @@ class SurfaceController {
           error is QueryFailure && error.accessDenied) {
         onFailure?.call(error);
       }
+      _pendingWrite?.complete();
+      _pendingWrite = null;
       _notifyChange({'isSaving': false, 'saveError': _saveError});
       if (_path == null) rethrow;
       return false;
@@ -1071,6 +1114,8 @@ class SurfaceController {
       _draft = rebased;
       _projection = null;
     }
+    _pendingWrite?.complete();
+    _pendingWrite = null;
     _notifyChange({
       'isSaving': false,
       if (previousId != _selectedRecordId)

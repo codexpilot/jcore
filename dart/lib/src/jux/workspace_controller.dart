@@ -155,6 +155,17 @@ final class WorkspaceController {
 
   /// Navigation retains drafts. Closing releases only the selected destination.
   Future<void> close(Future<bool> Function() confirmDiscard) async {
+    // Wait for all pending writes across all surfaces (D18A)
+    final pendingWrites = _open.values
+        .map((s) => s.pendingWrite)
+        .whereType<Future<void>>()
+        .toList();
+    
+    if (pendingWrites.isNotEmpty) {
+      await Future.wait(pendingWrites);
+    }
+    
+    // Recheck visits and revisions after writes complete
     final surface = active;
     if (surface == null ||
         !await _mayLeave(surface, confirmDiscard) ||

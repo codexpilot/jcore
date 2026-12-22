@@ -561,6 +561,206 @@ void main() {
       expect(surface.records, isEmpty);
     });
   });
+
+  group('P1 - D13A Schema Change and D18A Exit Coordination', () {
+    late StateRouter router;
+    late _Queries queries;
+    late DbContext db;
+    late SurfaceController surface;
+
+    Future<VisitToken> openEditor() async {
+      surface.selectRecord(42);
+      surface.navigateToPanel('inspection');
+      await surface.startEdit();
+      surface.navigateToPanel('form');
+      return surface.currentVisit!;
+    }
+
+    setUp(() async {
+      router = StateRouter();
+      queries = _Queries();
+      db = DbContext(queryService: queries)
+        ..registerModelQueries([
+          ModelQueryBinding(queryId: 207, modelId: 104, refreshesCache: true),
+          ModelQueryBinding(
+            queryId: 208,
+            modelId: 104,
+            invalidatesModelIds: {104},
+          ),
+        ]);
+      surface = SurfaceController.attached(
+        router: router,
+        path: 'modelx',
+        dbContext: db,
+        modelId: 104,
+        writeQueryId: 208,
+        initialPanel: 'collection',
+      );
+      addTearDown(surface.dispose);
+      await surface.initialize('modelx');
+      await surface.load();
+    });
+
+    test('Test 1: Automatic refresh conflict without manual reconciliation',
+        () async {
+      final visit = await openEditor();
+      expect(surface.selectedRecord?['n'], equals('Original'));
+      expect(surface.hasChanges, isFalse);
+
+      // Edit to Local value
+      surface.updateField('n', 'Local', visit);
+      expect(surface.draftRecord?['n'], equals('Local'));
+      expect(surface.hasChanges, isTrue);
+
+      // Change service result to Remote (simulating concurrent edit)
+      queries.collection = _records('Remote', version: 2);
+
+      // Refresh WITHOUT calling reconcileSelection() from test
+      // The controller should detect the conflict automatically
+      await surface.load(force: true);
+
+      // Expected: Conflict should be detected and contain all three values
+      expect(surface.conflicts.containsKey('n'), isTrue,
+          reason: 'Conflict should be detected on refresh');
+
+      final conflict = surface.conflicts['n'];
+      expect(conflict?.original, equals('Original'),
+          reason: 'Conflict should preserve original value');
+      expect(conflict?.local, equals('Local'),
+          reason: 'Conflict should preserve local edit');
+      expect(conflict?.remote, equals('Remote'),
+          reason: 'Conflict should capture remote value');
+
+      // Save should be blocked until conflict is resolved
+      final saveResult = await surface.save(surface.draftRevision);
+      expect(saveResult, isFalse,
+          reason: 'Save should fail with unresolved conflicts');
+      expect(queries.writes.isEmpty, isTrue,
+          reason: 'No writes should be sent with conflicts');
+    });
+
+    test('Test 2: Structural schema change forces visit end', () async {
+      final visit = await openEditor();
+      surface.updateField('n', 'Edited Name', visit);
+      expect(surface.hasChanges, isTrue);
+
+      // Change schema: modify Name field's DataTypeX
+      // The _records helper creates fields without dt parameter
+      // We create a new DataModel with dt: 10080 for the 'n' field
+      queries.collection = DataModel(
+        meta: [
+          Metadata(i: 104, c: 'modelx', n: 'ModelX', t: 300000, p: 0),
+          Metadata(i: 1, c: 'i', n: 'i', t: 400000, p: 104),
+          Metadata(i: 2, c: 'n', n: 'n', t: 400000, p: 104, dt: 10080), // Changed dt
+          Metadata(i: 3, c: 'c', n: 'c', t: 400000, p: 104),
+          Metadata(i: 4, c: 'note', n: 'note', t: 400000, p: 104),
+          Metadata(i: 5, c: 'v', n: 'v', t: 400000, p: 104),
+        ],
+        data: queries.collection.data, // Keep same data
+      );
+
+      // Refresh - should detect schema change
+      await surface.load(force: true);
+
+      // Expected: Visit should end immediately
+      expect(surface.currentVisit, isNull,
+          reason: 'Visit should end on schema change');
+      expect(surface.hasChanges, isFalse,
+          reason: 'Draft should be cleared on schema change');
+      expect(surface.conflicts.isEmpty, isTrue,
+          reason: 'Conflicts should be cleared on schema change');
+      expect(surface.draftRecord, isNull,
+          reason: 'Draft should be null after schema change');
+    });
+
+    test('Test 3: Save tracks write completion separately from draft lifetime',
+        () async {
+      final visit = await openEditor();
+      surface.updateField('n', 'Edited', visit);
+
+      // Start Save with delayed completion
+      final writeCompleter = queries.delayWrite = Completer<DataModel>();
+      final saveOperation = surface.save(surface.draftRevision);
+
+      // Allow save to start
+      await Future<void>.delayed(Duration.zero);
+      expect(surface.isSaving, isTrue);
+
+      // For now, verify that isSaving tracks the write state
+      // The full close() coordination will be tested when D18A is implemented
+      expect(surface.isSaving, isTrue,
+          reason: 'isSaving should be true during write');
+
+      // Complete the write
+      writeCompleter.complete(queries.saved);
+      await saveOperation;
+
+      expect(surface.isSaving, isFalse,
+          reason: 'isSaving should be false after write completes');
+    });
+
+    test('Test 4 (D18A): pendingWrite tracks write independently of draft state',
+        () async {
+      final visit = await openEditor();
+      surface.updateField('n', 'Edited', visit);
+
+      // Start Save with delayed completion (no edits during save)
+      final writeCompleter = queries.delayWrite = Completer<DataModel>();
+      final saveOperation = surface.save(surface.draftRevision);
+
+      // Allow save to start
+      await Future<void>.delayed(Duration.zero);
+      expect(surface.isSaving, isTrue);
+      expect(surface.pendingWrite, isNotNull,
+          reason: 'pendingWrite should be set when save starts');
+
+      // Complete the write successfully
+      // The save() method will internally call _clearDraft() (line 1103)
+      // but pendingWrite must remain set until the write fully completes
+      writeCompleter.complete(queries.saved);
+      await saveOperation;
+
+      // After save completes, both isSaving and pendingWrite should be cleared
+      expect(surface.isSaving, isFalse,
+          reason: 'isSaving should be false after write completes');
+      expect(surface.pendingWrite, isNull,
+          reason: 'pendingWrite should be null after write completes');
+      
+      // Verify save succeeded
+      expect(surface.saveError, isNull);
+      expect(surface.currentVisit, isNull,
+          reason: 'Visit ends after successful save with no edits during save');
+    });
+
+    test('Test 5 (D18A): Failed write completes pendingWrite', () async {
+      final visit = await openEditor();
+      surface.updateField('n', 'Edited', visit);
+
+      // Start Save with delayed failure
+      final writeCompleter = queries.delayWrite = Completer<DataModel>();
+      final saveOperation = surface.save(surface.draftRevision);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(surface.pendingWrite, isNotNull,
+          reason: 'pendingWrite should be set when save starts');
+
+      // Fail the write
+      writeCompleter.completeError(StateError('Write failed'));
+      
+      // Wait for save to handle the error
+      await saveOperation;
+
+      // pendingWrite should be cleared even on failure
+      expect(surface.pendingWrite, isNull,
+          reason: 'pendingWrite must be cleared after write fails');
+      expect(surface.isSaving, isFalse);
+      expect(surface.saveError, contains('Write failed'));
+    });
+
+
+
+  });
+
 }
 
 DataModel _records(
