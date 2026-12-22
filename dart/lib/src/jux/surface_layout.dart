@@ -166,7 +166,7 @@ const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
     [
       SurfaceLayoutColumn(
         key: 'major',
-        minCol: 2,
+        minCol: 3,
         weight: 1,
         slots: [SurfaceLayoutSlot('major')],
       ),

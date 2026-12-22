@@ -37,7 +37,7 @@ void main() {
       SurfaceLayoutKind.dualMajorMinor,
     );
     expect(layout.slotKeys, ['major', 'minor']);
-    expect(layout.columns.map((column) => column.minCol), [2, 2]);
+    expect(layout.columns.map((column) => column.minCol), [3, 2]);
     expect(layout.columns.map((column) => column.weight), [1, 0]);
   });
 
