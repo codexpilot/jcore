@@ -10,7 +10,10 @@ enum SurfaceLayoutKind {
   tripleThreeTwoTwo,
   tripleTwoThreeTwo,
   tripleTwoTwoThree,
+  tripleThreeTwoStack,
+  tripleTwoThreeStack,
   fourCenterSubpanel,
+  fourEqualGrid,
 }
 
 /// One Panel location in a column. Multiple slots form a vertical stack.
@@ -54,10 +57,17 @@ final class SurfaceLayoutColumn {
 
 /// Immutable JCore description of a reusable Surface arrangement.
 final class SurfaceLayoutDefinition {
-  const SurfaceLayoutDefinition._(this.kind, this.columns);
+  const SurfaceLayoutDefinition._(
+    this.kind,
+    this.columns, {
+    this.fixedEqualRows = false,
+  });
 
   final SurfaceLayoutKind kind;
   final List<SurfaceLayoutColumn> columns;
+
+  /// Stacked slots divide the column equally, without a movable divider.
+  final bool fixedEqualRows;
 
   List<String> get slotKeys => List.unmodifiable([
     for (final column in columns)
@@ -110,6 +120,16 @@ const _right3 = SurfaceLayoutColumn(
   minCol: 3,
   weight: 3,
   slots: [SurfaceLayoutSlot('right')],
+);
+const _rightStack = [
+  SurfaceLayoutSlot('rightTop'),
+  SurfaceLayoutSlot('rightBottom'),
+];
+const _rightStack2 = SurfaceLayoutColumn(
+  key: 'right',
+  minCol: 2,
+  weight: 2,
+  slots: _rightStack,
 );
 
 const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
@@ -193,6 +213,24 @@ const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
     SurfaceLayoutKind.tripleTwoTwoThree,
     [_left2, _center2, _right3],
   ),
+  SurfaceLayoutKind.tripleThreeTwoStack: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleThreeTwoStack,
+    [_left3, _rightStack2],
+    fixedEqualRows: true,
+  ),
+  SurfaceLayoutKind.tripleTwoThreeStack: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleTwoThreeStack,
+    [
+      _left2,
+      SurfaceLayoutColumn(
+        key: 'right',
+        minCol: 3,
+        weight: 3,
+        slots: _rightStack,
+      ),
+    ],
+    fixedEqualRows: true,
+  ),
   SurfaceLayoutKind.fourCenterSubpanel: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.fourCenterSubpanel,
     [
@@ -205,5 +243,18 @@ const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
       ),
       _right2,
     ],
+  ),
+  SurfaceLayoutKind.fourEqualGrid: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.fourEqualGrid,
+    [
+      SurfaceLayoutColumn(
+        key: 'left',
+        minCol: 2,
+        weight: 2,
+        slots: [SurfaceLayoutSlot('leftTop'), SurfaceLayoutSlot('leftBottom')],
+      ),
+      _rightStack2,
+    ],
+    fixedEqualRows: true,
   ),
 };

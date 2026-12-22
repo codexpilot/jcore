@@ -13,6 +13,9 @@ void main() {
       3,
       3,
       3,
+      3,
+      3,
+      4,
       4,
     ]);
     expect(
@@ -61,11 +64,26 @@ void main() {
     }
   });
 
+  test('comparison layouts use equal rows and two columns', () {
+    for (final (kind, shares, leftSlots) in const [
+      (SurfaceLayoutKind.tripleThreeTwoStack, [3, 2], ['left']),
+      (SurfaceLayoutKind.tripleTwoThreeStack, [2, 3], ['left']),
+      (SurfaceLayoutKind.fourEqualGrid, [2, 2], ['leftTop', 'leftBottom']),
+    ]) {
+      final layout = SurfaceLayoutDefinition.forKind(kind);
+      expect(layout.fixedEqualRows, isTrue);
+      expect(layout.columns.map((c) => c.minCol), shares);
+      expect(layout.columns.map((c) => c.weight), shares);
+      expect(layout.slotKeys, [...leftSlots, 'rightTop', 'rightBottom']);
+    }
+  });
+
   test('four-Panel layout keeps its 2:3:2 center stack', () {
     final four = SurfaceLayoutDefinition.forKind(
       SurfaceLayoutKind.fourCenterSubpanel,
     );
     expect(four.columns.map((column) => column.minCol), [2, 3, 2]);
+    expect(four.fixedEqualRows, isFalse);
     expect(four.columns.map((column) => column.weight), [2, 3, 2]);
     expect(four.columns[1].slots.map((slot) => slot.key), [
       'center',
