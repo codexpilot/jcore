@@ -1,0 +1,321 @@
+/// Versioned Panel Workspace reader. The signed-in v1 Surface loader stays
+/// strict. A host must supply its authorized models and controller contracts.
+library;
+
+import 'catalog.dart';
+import 'collection_view.dart';
+import 'surface_layout.dart';
+import 'uxdef.dart';
+
+part 'panel_placement.dart';
+part 'panel_arrangement.dart';
+
+typedef _Json = Map<String, dynamic>;
+typedef PanelModelContract = ({
+  int read,
+  int? write,
+  Set<String> fields,
+  Map<String, String> editors,
+  String? parentField,
+});
+
+typedef PanelCatalog = ({int group, String idField, String labelField});
+
+enum PanelMode { defaultMode, special }
+
+final class PanelWorkspace {
+  PanelWorkspace._(this.workspace, this.panels, this.surfaces);
+  final WorkspaceDef workspace;
+  final Map<String, PanelContent> panels;
+  final Map<String, PanelSurface> surfaces;
+
+  factory PanelWorkspace.fromJson(
+    Map<String, dynamic> json, {
+    required Map<String, PanelModelContract> models,
+    required Map<String, PanelControllerContract> controllers,
+    required Set<PanelCatalog> catalogs,
+  }) {
+    final root = _Node(json, 'workspace')
+      ..only({'workspace', 'navigation', 'surfaces', 'panels'});
+    final header = root.child('workspace');
+    if (header.has('primaryDestinations')) {
+      header.strings('primaryDestinations');
+    }
+    final workspace = WorkspaceDef.fromJson(header.data);
+    final errors = workspace.validate();
+    if (errors.isNotEmpty) throw FormatException(errors.join(', '));
+    final nav = root.child('navigation');
+    nav.expect('rail', UIX.navigationRail.i);
+    nav.expect('bottom', UIX.bottomNavigationBar.i);
+    nav.expect('drawer', UIX.navigationDrawer.i);
+    nav.oneOf('defaultPlacement', {'left', 'right', 'bottom'});
+    final panels = root.index(
+      'panels',
+      (p) => PanelContent._read(p, models, catalogs),
+    );
+    final surfaces = root.index(
+      'surfaces',
+      (s) => PanelSurface._read(s, workspace.uix.i, panels, controllers),
+    );
+    for (final d in workspace.destinations) {
+      if (!surfaces.containsKey(d.viewKey)) {
+        header.fail(
+          'destinations.${d.id}.viewKey',
+          'unknown Surface ${d.viewKey}',
+        );
+      }
+    }
+    return PanelWorkspace._(workspace, panels, surfaces);
+  }
+}
+
+/// A Body can only project fields already authorized on the definition.
+final class PanelBody {
+  PanelBody._(this.panel, this.verticalScroll, this.labels, this.columns);
+  final PanelDef panel;
+  final bool verticalScroll;
+  final String? labels;
+  final int? columns;
+}
+
+final class PanelContent {
+  PanelContent._(
+    this.definition,
+    this.readQueryId,
+    this.writeQueryId,
+    this.parentField,
+    this.choices,
+    this.standard,
+    this.special,
+  );
+  final PanelDef definition;
+  final int readQueryId;
+  final int? writeQueryId;
+  final String? parentField;
+  final Map<String, PanelCatalog> choices;
+  final PanelBody standard;
+  final PanelBody? special;
+
+  PanelBody body(PanelMode mode) =>
+      mode == PanelMode.special ? special ?? standard : standard;
+
+  factory PanelContent._read(
+    _Node node,
+    Map<String, PanelModelContract> models,
+    Set<PanelCatalog> catalogs,
+  ) {
+    node.only({
+      'key',
+      'schemaVersion',
+      'uix',
+      'title',
+      'dataSchemaRef',
+      'readQueryId',
+      'writeQueryId',
+      'parentField',
+      'fields',
+      'commands',
+      'body',
+      'auxiliarySources',
+    });
+    node.expect('schemaVersion', 4);
+    final uix = UIX.byId(node.get<int>('uix'));
+    if (uix == null || uix.placement != 'panel') {
+      node.fail('uix', 'unknown Panel');
+    }
+    final schema = node.text('dataSchemaRef');
+    final model =
+        models[schema] ??
+        node.fail('dataSchemaRef', 'unauthorized model $schema');
+    node.expect('readQueryId', model.read);
+    final form = uix == UIX.formPanel;
+    if (form && model.write == null) {
+      node.fail('writeQueryId', 'read-only model');
+    }
+    if (form || node.has('writeQueryId')) {
+      if (!form) node.fail('writeQueryId', 'only Forms can write');
+      node.expect('writeQueryId', model.write!);
+    }
+    if (node.data['parentField'] != model.parentField ||
+        (model.parentField != null && uix != UIX.collectionPanel)) {
+      node.fail('parentField', 'invalid filter');
+    }
+    final sources = node.has('auxiliarySources')
+        ? node.index('auxiliarySources', (src) {
+            src.only({
+              'key',
+              'kind',
+              'typexGroup',
+              'targetIdField',
+              'targetLabelField',
+            });
+            src.expect('kind', 'typex');
+            final catalog = (
+              group: src.get<int>('typexGroup'),
+              idField: src.text('targetIdField'),
+              labelField: src.text('targetLabelField'),
+            );
+            if (!catalogs.contains(catalog)) {
+              src.fail('typexGroup', 'unauthorized catalog');
+            }
+            return catalog;
+          })
+        : const <String, PanelCatalog>{};
+    final choices = <String, PanelCatalog>{};
+    final fields = node.index('fields', (f) {
+      f.only({'key', 'label', 'control', 'source', 'readOnly'});
+      final key = f.text('key');
+      if (!model.fields.contains(key)) f.fail('key', 'unknown field');
+      final control = f.text('control');
+      final readOnly = f.get<bool>('readOnly');
+      if (readOnly
+          ? control != 'display'
+          : !form || model.editors[key] != control) {
+        f.fail('control', 'unsupported access to $key');
+      }
+      if (control == 'typex_selector') {
+        choices[key] =
+            sources[f.text('source')] ?? f.fail('source', 'unknown source');
+      } else if (f.has('source')) {
+        f.fail('source', 'only a selector can read a catalog');
+      }
+      return FieldBinding.fromJson(f.data, f.path);
+    });
+    final commands = node.index(
+      'commands',
+      (c) {
+        c.only({'command', 'label'});
+        if ({'change', 'select'}.contains(c.text('command'))) {
+          c.fail('command', 'reserved event');
+        }
+        return CommandDef.fromJson(c.data, c.path);
+      },
+      id: 'command',
+      allowEmpty: true,
+    );
+    PanelDef project(Iterable<FieldBinding> visible, [CollectionView? view]) =>
+        PanelDef(
+          key: node.text('key'),
+          schemaVersion: 4,
+          uix: uix,
+          title: node.text('title'),
+          dataSchemaRef: schema,
+          fields: List.unmodifiable(visible),
+          commands: List.unmodifiable(commands.values),
+          collectionView: view,
+        );
+    final body = node.child('body')..only({'default', 'special'});
+    PanelBody parse(String name) {
+      final b = body.child(name);
+      final keys = b.strings('fields');
+      final visible = [
+        for (final key in keys)
+          fields[key] ?? b.fail('fields', 'unknown field $key'),
+      ];
+      CollectionView? view;
+      String? labels;
+      int? columns;
+      if (uix == UIX.collectionPanel) {
+        b.only({'fields', 'collectionView', 'verticalScroll'});
+        final config = b.child('collectionView')
+          ..only({
+            'modes',
+            'defaultMode',
+            'titleField',
+            'supportingFields',
+            'tableHorizontalScroll',
+          });
+        view = CollectionView.fromJson(config.data, config.path);
+        final errors = view.validate(config.path, keys);
+        if (errors.isNotEmpty) throw FormatException(errors.join(', '));
+      } else if (form) {
+        b.only({'fields', 'columns', 'verticalScroll'});
+        columns = b.get<int>('columns');
+        if (columns < 1) b.fail('columns', 'expected positive count');
+      } else {
+        b.only({'fields', 'labels', 'verticalScroll'});
+        labels = b.oneOf('labels', {'above', 'inline'});
+      }
+      return PanelBody._(
+        project(visible, view),
+        b.get<bool>('verticalScroll'),
+        labels,
+        columns,
+      );
+    }
+
+    return PanelContent._(
+      project(fields.values),
+      model.read,
+      form ? model.write : null,
+      model.parentField,
+      Map.unmodifiable(choices),
+      parse('default'),
+      body.has('special') ? parse('special') : null,
+    );
+  }
+}
+
+/// Keep the failing path through named placements and nested Body properties.
+class _Node {
+  _Node(this.data, this.path);
+  final _Json data;
+  final String path;
+  Never fail(String key, String reason) =>
+      throw FormatException('$path.$key: $reason');
+  bool has(String key) => data.containsKey(key);
+  T get<T>(String key) =>
+      data[key] is T ? data[key] as T : fail(key, 'expected $T');
+  String text(String key) => get<String>(key).trim().isEmpty
+      ? fail(key, 'empty name')
+      : get<String>(key);
+  void expect(String key, Object value) {
+    if (data[key] != value) fail(key, 'expected $value');
+  }
+
+  String oneOf(String key, Iterable<String> values) {
+    final v = text(key);
+    return values.contains(v) ? v : fail(key, 'unsupported $v');
+  }
+
+  _Node child(String key) => _Node(get<_Json>(key), '$path.$key');
+  void only(Iterable<String> keys, {bool exact = false}) {
+    for (final k in data.keys) {
+      if (k.trim().isEmpty || !keys.contains(k)) fail(k, 'unexpected property');
+    }
+    if (exact) {
+      for (final k in keys) {
+        if (!has(k)) fail(k, 'missing property');
+      }
+    }
+  }
+
+  List<String> strings(String key, {bool allowEmpty = false}) =>
+      _strings(get<List>(key), '$path.$key', allowEmpty: allowEmpty);
+  Map<String, T> index<T>(
+    String key,
+    T Function(_Node) parse, {
+    String id = 'key',
+    bool allowEmpty = false,
+  }) {
+    final out = <String, T>{};
+    for (final (i, v) in get<List>(key).indexed) {
+      if (v is! _Json) fail('$key[$i]', 'expected object');
+      final name = _Node(v, '$path.$key[$i]').text(id);
+      if (out.containsKey(name)) fail('$key.$name', 'duplicate');
+      out[name] = parse(_Node(v, '$path.$key.$name'));
+    }
+    if (!allowEmpty && out.isEmpty) fail(key, 'empty');
+    return Map.unmodifiable(out);
+  }
+}
+
+List<String> _strings(Object? value, String path, {bool allowEmpty = false}) {
+  if (value is! List ||
+      (!allowEmpty && value.isEmpty) ||
+      value.any((v) => v is! String || v.trim().isEmpty) ||
+      value.toSet().length != value.length) {
+    throw FormatException('$path: expected distinct names');
+  }
+  return List<String>.unmodifiable(value);
+}

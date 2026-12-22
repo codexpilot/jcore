@@ -177,6 +177,7 @@ class SurfaceController {
   bool get hasChanges => _draft?.isDirty ?? false;
   List<Map<String, dynamic>> get records =>
       _snapshot?.root.rowsByCode ?? const [];
+  Object? get selectedRecordId => _selectedRecordId;
   Map<String, dynamic>? get selectedRecord => _selection?.rowsByCode.single;
 
   /// Build a read-only projection once for all readers of this revision.
@@ -240,6 +241,7 @@ class SurfaceController {
 
   void _handleCacheUpdate(ModelCacheSnapshot? snapshot) {
     if (!_live) return;
+    final previousId = _selectedRecordId;
     _snapshot = snapshot;
     if (snapshot == null || snapshot.isStale) {
       // DbContext invalidates in-flight reads before publishing this event.
@@ -271,6 +273,8 @@ class SurfaceController {
       }
     }
     _notifyChange({
+      if (previousId != _selectedRecordId)
+        'selectedRecordId': _selectedRecordId,
       'snapshot': snapshot?.root,
       'revision': snapshot?.revision,
       'isStale': snapshot?.isStale,
@@ -841,17 +845,22 @@ class SurfaceController {
   void startCreate() {
     if (!_live) return;
     _clearRelated();
+    final hadSelection = _selectedRecordId != null;
     _selection = null;
     _selectedRecordId = null;
-    _beginVisit(_dbContext.openForCreate(modelId: _modelId));
+    _beginVisit(
+      _dbContext.openForCreate(modelId: _modelId),
+      selectionChanged: hadSelection,
+    );
   }
 
-  void _beginVisit(RecordX draft) {
+  void _beginVisit(RecordX draft, {bool selectionChanged = false}) {
     _clearDraft();
     _draft = draft;
     _currentVisit = VisitToken.generate();
     _refreshWarning = null;
     _notifyChange({
+      if (selectionChanged) 'selectedRecordId': _selectedRecordId,
       'draft': _draft,
       'visitToken': _currentVisit,
       'draftRevision': _draftRevision,
@@ -906,6 +915,7 @@ class SurfaceController {
       return;
     }
 
+    final previousId = _selectedRecordId;
     _selection = saved;
     _selectedRecordId = saved.fieldByCode('i', 0);
     unawaited(loadRelated());
@@ -927,6 +937,8 @@ class SurfaceController {
     }
     _notifyChange({
       'isSaving': false,
+      if (previousId != _selectedRecordId)
+        'selectedRecordId': _selectedRecordId,
       'savedRecord': saved,
       'draft': _draft,
       'visitToken': _currentVisit,

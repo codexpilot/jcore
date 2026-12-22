@@ -1,0 +1,140 @@
+part of 'panel_workspace.dart';
+
+/// Supplied by the host independently of the untrusted Workspace.
+enum PanelValueType { id, draft, flag, field, value }
+
+typedef PanelActionContract = ({
+  String event,
+  Map<String, PanelValueType> arguments,
+  Map<String, Set<Object>> literals,
+});
+typedef PanelControllerContract = ({
+  Map<String, PanelValueType> states,
+  Map<String, PanelActionContract> actions,
+});
+
+typedef PanelAction = ({String name, Map<String, Object?> arguments});
+
+final class PanelEventBinding {
+  PanelEventBinding._(this.action, this.properties, this.constants);
+  final String action;
+  final Map<String, String> properties;
+  final Map<String, Object> constants;
+
+  PanelAction resolve(Map<String, Object?> event) {
+    final args = <String, Object?>{...constants};
+    for (final e in properties.entries) {
+      if (!event.containsKey(e.value)) {
+        throw ArgumentError('Missing event.${e.value}');
+      }
+      args[e.key] = event[e.value];
+    }
+    return (name: action, arguments: Map<String, Object?>.unmodifiable(args));
+  }
+}
+
+final class PanelPlacementDef {
+  PanelPlacementDef._(
+    this.key,
+    this.content,
+    this.label,
+    this.inputs,
+    this.events,
+  );
+  final String key, label;
+  final PanelContent content;
+  final Map<String, String> inputs;
+  final Map<String, PanelEventBinding> events;
+
+  Map<String, Object?> project(Map<String, Object?> states) => Map.unmodifiable(
+    {for (final e in inputs.entries) e.key: states[e.value]},
+  );
+
+  factory PanelPlacementDef._read(
+    String key,
+    _Node node,
+    Map<String, PanelContent> panels,
+    PanelControllerContract contract,
+  ) {
+    node.only({'panel', 'label', 'inputs', 'on'});
+    final content =
+        panels[node.text('panel')] ?? node.fail('panel', 'unknown definition');
+    final panel = content.definition;
+    final collection = panel.uix == UIX.collectionPanel;
+    final form = panel.uix == UIX.formPanel;
+    final requiredInputs = <String, PanelValueType>{
+      if (collection)
+        'selectedId': PanelValueType.id
+      else
+        'recordId': PanelValueType.id,
+      if (content.parentField != null) 'parentId': PanelValueType.id,
+      if (form) ...{
+        'draft': PanelValueType.draft,
+        'saving': PanelValueType.flag,
+      },
+    };
+    final inputs = node.child('inputs')..only(requiredInputs.keys, exact: true);
+    for (final e in requiredInputs.entries) {
+      final name = inputs.text(e.key);
+      if (contract.states[name] != e.value) {
+        inputs.fail(e.key, 'incompatible state $name');
+      }
+    }
+    final local = <String, Map<String, PanelValueType>>{
+      if (collection) 'select': {'id': PanelValueType.id},
+      if (form)
+        'change': {
+          'field': PanelValueType.field,
+          'value': PanelValueType.value,
+        },
+      for (final c in panel.commands) c.command: {},
+    };
+    final on = node.child('on')..only(local.keys);
+    final events = <String, PanelEventBinding>{};
+    for (final event in on.data.keys) {
+      final binding = on.child(event)..only({'action', 'args'});
+      final name = binding.text('action');
+      final action = contract.actions[name];
+      if (action == null || action.event != event) {
+        binding.fail('action', 'unauthorized $name for $event');
+      }
+      final args = binding.has('args')
+          ? binding.child('args')
+          : _Node({}, '${binding.path}.args');
+      args.only([
+        ...action.arguments.keys,
+        ...action.literals.keys,
+      ], exact: true);
+      final properties = <String, String>{};
+      final constants = <String, Object>{};
+      for (final entry in action.arguments.entries) {
+        final arg = args.child(entry.key)..only({'event'}, exact: true);
+        final property = arg.text('event');
+        if (local[event]![property] != entry.value) {
+          arg.fail('event', 'incompatible $property');
+        }
+        properties[entry.key] = property;
+      }
+      for (final entry in action.literals.entries) {
+        final arg = args.child(entry.key)..only({'literal'}, exact: true);
+        final value = arg.get<Object>('literal');
+        if (!entry.value.contains(value)) {
+          arg.fail('literal', 'unexpected $value');
+        }
+        constants[entry.key] = value;
+      }
+      events[event] = PanelEventBinding._(
+        name,
+        Map.unmodifiable(properties),
+        Map.unmodifiable(constants),
+      );
+    }
+    return PanelPlacementDef._(
+      key,
+      content,
+      node.has('label') ? node.text('label') : panel.title,
+      Map.unmodifiable(inputs.data.cast<String, String>()),
+      Map.unmodifiable(events),
+    );
+  }
+}

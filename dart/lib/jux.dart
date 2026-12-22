@@ -58,6 +58,7 @@ export 'src/jux/surface_layout.dart';
 export 'src/jux/dock_bar.dart';
 export 'src/jux/workspace_bar.dart';
 export 'src/jux/uxdef.dart';
+export 'src/jux/panel_workspace.dart';
 export 'src/jux/ux_identity.dart';
 export 'src/jux/ux_messages.dart';
 export 'src/jux/dimension_set.dart';

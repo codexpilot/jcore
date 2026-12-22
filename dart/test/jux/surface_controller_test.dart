@@ -188,6 +188,24 @@ void main() {
       surface = await attach('modelx');
     });
 
+    test('selection-only observer sees Create and Save once each', () async {
+      final ids = <Object?>[];
+      final (_, token) = router.enroll<SurfaceController>(
+        surface.handle,
+        (owner) => ids.add(owner.selectedRecordId),
+        interests: {'selectedRecordId'},
+      );
+      surface.selectRecord(43);
+      surface.startCreate();
+      surface.updateField('n', 'Created', surface.currentVisit!);
+      await surface.save(surface.draftRevision);
+      await surface.startEdit();
+      surface.updateField('n', 'Renamed', surface.currentVisit!);
+      await surface.save(surface.draftRevision);
+      expect(ids, [BigInt.from(43), null, BigInt.from(42)]);
+      router.unroll(surface.handle, token);
+    });
+
     Future<VisitToken> openEditor() async {
       surface.selectRecord(42);
       surface.navigateToPanel('inspection');
