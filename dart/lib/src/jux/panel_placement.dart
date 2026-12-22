@@ -150,13 +150,23 @@ final class PanelPlacementDef {
         Map.unmodifiable(constants),
       );
     }
+    final allowModeChange =
+        node.has('allowModeChange') && node.get<bool>('allowModeChange');
+    if (content.closeCommand case final close?) {
+      if (allowModeChange) {
+        node.fail('allowModeChange', 'Close already occupies the title action');
+      }
+      if (events[close]?.action != 'cancel') {
+        on.fail(close, 'Close requires an authorized cancel binding');
+      }
+    }
     return PanelPlacementDef._(
       key,
       content,
       node.has('label') ? node.text('label') : panel.title,
       Map.unmodifiable(inputs.data.cast<String, String>()),
       Map.unmodifiable(events),
-      node.has('allowModeChange') && node.get<bool>('allowModeChange'),
+      allowModeChange,
     );
   }
 }

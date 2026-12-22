@@ -78,9 +78,48 @@ final class PanelBody {
   final int? columns;
 }
 
+enum PanelCommandPriority { pinned, primary, secondary }
+
+enum PanelCommandIcon { refresh, add, back, edit, save, close }
+
+final class PanelCommand {
+  PanelCommand._(this.definition, this.icon, this.group, this.priority);
+  final CommandDef definition;
+  final PanelCommandIcon icon;
+  final String group;
+  final PanelCommandPriority priority;
+
+  String get command => definition.command;
+
+  factory PanelCommand._read(_Node node) {
+    node.only({'command', 'label', 'icon', 'group', 'priority'});
+    final name = node.text('command');
+    if ({'change', 'select'}.contains(name)) {
+      node.fail('command', 'reserved event');
+    }
+    final priority = PanelCommandPriority.values.byName(
+      node.oneOf('priority', PanelCommandPriority.values.map((v) => v.name)),
+    );
+    if ((name == 'back') != (priority == PanelCommandPriority.pinned)) {
+      node.fail('priority', 'only Back must be pinned');
+    }
+    return PanelCommand._(
+      CommandDef.fromJson(node.data, node.path),
+      PanelCommandIcon.values.byName(
+        node.oneOf('icon', PanelCommandIcon.values.map((v) => v.name)),
+      ),
+      node.text('group'),
+      priority,
+    );
+  }
+}
+
 final class PanelContent {
   PanelContent._(
     this.definition,
+    this.showAlert,
+    this.closeCommand,
+    this.commands,
     this.readQueryId,
     this.writeQueryId,
     this.parentField,
@@ -89,6 +128,9 @@ final class PanelContent {
     this.special,
   );
   final PanelDef definition;
+  final bool showAlert;
+  final String? closeCommand;
+  final List<PanelCommand> commands;
   final int readQueryId;
   final int? writeQueryId;
   final String? parentField;
@@ -109,6 +151,7 @@ final class PanelContent {
       'schemaVersion',
       'uix',
       'title',
+      'topBar',
       'dataSchemaRef',
       'readQueryId',
       'writeQueryId',
@@ -118,7 +161,7 @@ final class PanelContent {
       'body',
       'auxiliarySources',
     });
-    node.expect('schemaVersion', 4);
+    node.expect('schemaVersion', 5);
     final uix = UIX.byId(node.get<int>('uix'));
     if (uix == null || uix.placement != 'panel') {
       node.fail('uix', 'unknown Panel');
@@ -183,25 +226,33 @@ final class PanelContent {
     });
     final commands = node.index(
       'commands',
-      (c) {
-        c.only({'command', 'label'});
-        if ({'change', 'select'}.contains(c.text('command'))) {
-          c.fail('command', 'reserved event');
-        }
-        return CommandDef.fromJson(c.data, c.path);
-      },
+      PanelCommand._read,
       id: 'command',
       allowEmpty: true,
     );
+    if (commands.values
+            .where((c) => c.priority == PanelCommandPriority.primary)
+            .length >
+        1) {
+      node.fail('commands', 'expected at most one primary command');
+    }
+    final topBar = node.child('topBar')..only({'showAlert', 'closeCommand'});
+    final close = topBar.has('closeCommand')
+        ? topBar.text('closeCommand')
+        : null;
+    if (close != null &&
+        (!form || close != 'cancel' || !commands.containsKey(close))) {
+      topBar.fail('closeCommand', 'expected the local Form cancel command');
+    }
     PanelDef project(Iterable<FieldBinding> visible, [CollectionView? view]) =>
         PanelDef(
           key: node.text('key'),
-          schemaVersion: 4,
+          schemaVersion: 5,
           uix: uix,
           title: node.text('title'),
           dataSchemaRef: schema,
           fields: List.unmodifiable(visible),
-          commands: List.unmodifiable(commands.values),
+          commands: List.unmodifiable(commands.values.map((c) => c.definition)),
           collectionView: view,
         );
     final body = node.child('body')..only({'default', 'special'});
@@ -246,6 +297,9 @@ final class PanelContent {
 
     return PanelContent._(
       project(fields.values),
+      topBar.get<bool>('showAlert'),
+      close,
+      List.unmodifiable(commands.values),
       model.read,
       form ? model.write : null,
       model.parentField,

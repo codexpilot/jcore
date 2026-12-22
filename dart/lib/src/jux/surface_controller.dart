@@ -995,12 +995,14 @@ class SurfaceController {
 
   /// Save one revision. A later edit must survive even if it reverted the
   /// field to its old baseline, so track touched codes instead of diffing JSON.
-  Future<void> save(int capturedRevision) async {
+  /// The result reports write success even if a new visit superseded this
+  /// one. A Workspace waiting to exit cannot rely on the current saveError.
+  Future<bool> save(int capturedRevision) async {
     if (!_live ||
         isSaving ||
         _conflicts.isNotEmpty ||
         capturedRevision != _draftRevision) {
-      return;
+      return false;
     }
     final draft = _draft;
     if (draft == null) throw StateError('No draft to save');
@@ -1016,14 +1018,14 @@ class SurfaceController {
       final write = _dbContext.saveChanges(draft, queryId: _writeQueryId);
       _notifyChange({'isSaving': true});
       saved = await write;
-      if (!current()) return;
       if (!saved.isSuccess ||
           saved.modelId != _modelId ||
           saved.fieldByCode('i', 0) == null) {
         throw const FormatException('Invalid saved record.');
       }
+      if (!current()) return true;
     } catch (error) {
-      if (!current()) return;
+      if (!current()) return false;
       _editsDuringSave = null;
       _saveError = 'Save failed: $error';
       if (_refreshedDuringSave) {
@@ -1032,7 +1034,7 @@ class SurfaceController {
       }
       _notifyChange({'isSaving': false, 'saveError': _saveError});
       if (_path == null) rethrow;
-      return;
+      return false;
     }
 
     final previousId = _selectedRecordId;
@@ -1070,6 +1072,7 @@ class SurfaceController {
     if (_path != null && _cacheSubscription != null) {
       await _load(force: true, afterSave: true);
     }
+    return true;
   }
 
   void _clearDraft() {

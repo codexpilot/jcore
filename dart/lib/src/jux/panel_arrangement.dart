@@ -169,6 +169,22 @@ final class PanelSurface {
     if (!choices.every(layouts.containsKey)) {
       node.fail('userLayouts', 'unknown layout');
     }
+    final navigation = node.child('transitions');
+    final transitions = _transitions(navigation, placements, layouts.keys);
+    for (final placement in placements.values) {
+      final close = placement.content.closeCommand;
+      if (close == null) continue;
+      final rule = transitions[(placement.key, close)];
+      if (rule == null ||
+          rule.push != null ||
+          (rule.onlyIn.isNotEmpty &&
+              !layouts.keys.every(rule.onlyIn.contains))) {
+        navigation.fail(
+          '${placement.key}.$close',
+          'Close must pop in every layout',
+        );
+      }
+    }
     return PanelSurface._(
       node.text('key'),
       node.text('title'),
@@ -178,7 +194,7 @@ final class PanelSurface {
       defaults,
       choices,
       Map.unmodifiable(layouts),
-      _transitions(node.child('transitions'), placements, layouts.keys),
+      transitions,
     );
   }
 }

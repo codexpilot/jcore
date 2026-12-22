@@ -522,13 +522,29 @@ void main() {
       surface.updateField('n', 'Second', nextVisit);
       surface.updateField('n', 'Stale', visit);
       write.complete(queries.saved);
-      await pending;
+      expect(await pending, isTrue);
       expect(surface.currentVisit, nextVisit);
       expect(surface.draftRevision, 1);
       expect(surface.activePanel, 'form');
       expect(surface.draftRecord!['n'], 'Second');
       expect(surface.isSaving, isFalse);
     });
+
+    test(
+      'a failed retired write stops exit without restoring the visit',
+      () async {
+        final visit = await openEditor();
+        surface.updateField('n', 'First', visit);
+        final write = queries.delayWrite = Completer<DataModel>();
+        final pending = surface.save(surface.draftRevision);
+        surface.cancelEdit();
+        write.completeError(StateError('offline'));
+        expect(await pending, isFalse);
+        expect(surface.saveError, isNull);
+        expect(surface.currentVisit, isNull);
+        expect(surface.draftRecord, isNull);
+      },
+    );
 
     test('session retirement invalidates in-flight writes', () async {
       final visit = await openEditor();
