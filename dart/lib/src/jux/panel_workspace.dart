@@ -2,23 +2,19 @@
 /// strict. A host must supply its authorized models and controller contracts.
 library;
 
+import '../model/metadata.dart';
+import '../registry/datatype_registry.dart';
+import 'ux_identity.dart';
 import 'catalog.dart';
 import 'collection_view.dart';
 import 'surface_layout.dart';
 import 'uxdef.dart';
 
+part 'panel_binding.dart';
 part 'panel_placement.dart';
 part 'panel_arrangement.dart';
 
 typedef _Json = Map<String, dynamic>;
-typedef PanelModelContract = ({
-  int read,
-  int? write,
-  Set<String> fields,
-  Map<String, String> editors,
-  String? parentField,
-});
-
 typedef PanelCatalog = ({int group, String idField, String labelField});
 
 enum PanelMode { defaultMode, special }
@@ -124,6 +120,7 @@ final class PanelContent {
     this.writeQueryId,
     this.parentField,
     this.choices,
+    this.editors,
     this.standard,
     this.special,
   );
@@ -135,6 +132,7 @@ final class PanelContent {
   final int? writeQueryId;
   final String? parentField;
   final Map<String, PanelCatalog> choices;
+  final Map<String, PanelEditor> editors;
   final PanelBody standard;
   final PanelBody? special;
 
@@ -161,7 +159,7 @@ final class PanelContent {
       'body',
       'auxiliarySources',
     });
-    node.expect('schemaVersion', 5);
+    node.expect('schemaVersion', 6);
     final uix = UIX.byId(node.get<int>('uix'));
     if (uix == null || uix.placement != 'panel') {
       node.fail('uix', 'unknown Panel');
@@ -170,6 +168,7 @@ final class PanelContent {
     final model =
         models[schema] ??
         node.fail('dataSchemaRef', 'unauthorized model $schema');
+    if (model.owner.c != schema) node.fail('dataSchemaRef', 'wrong owner');
     node.expect('readQueryId', model.read);
     final form = uix == UIX.formPanel;
     if (form && model.write == null) {
@@ -205,24 +204,52 @@ final class PanelContent {
           })
         : const <String, PanelCatalog>{};
     final choices = <String, PanelCatalog>{};
+    final editors = <String, PanelEditor>{};
     final fields = node.index('fields', (f) {
-      f.only({'key', 'label', 'control', 'source', 'readOnly'});
+      f.only({'key', 'label', 'control', 'source', 'readOnly', 'rules'});
       final key = f.text('key');
-      if (!model.fields.contains(key)) f.fail('key', 'unknown field');
-      final control = f.text('control');
+      final field = model.fields[key] ?? f.fail('key', 'unknown field');
+      final requested = f.text('control');
       final readOnly = f.get<bool>('readOnly');
-      if (readOnly
-          ? control != 'display'
-          : !form || model.editors[key] != control) {
+      if (readOnly) {
+        if (requested != 'display') f.fail('control', 'expected display');
+        if (f.has('rules')) f.fail('rules', 'only editable Form fields');
+        if (f.has('source')) f.fail('source', 'expected a selector');
+        return FieldBinding.fromJson(f.data, f.path);
+      }
+      final grant = model.editors[key];
+      if (!form || grant == null) {
         f.fail('control', 'unsupported access to $key');
       }
-      if (control == 'typex_selector') {
-        choices[key] =
-            sources[f.text('source')] ?? f.fail('source', 'unknown source');
+      final String control;
+      try {
+        control = grant.resolve(requested, field.dt!);
+      } on FormatException catch (e) {
+        f.fail('control', e.message);
+      }
+      if (grant.catalog != null) {
+        final source = sources[f.text('source')];
+        if (source == null || source != grant.catalog) {
+          f.fail('source', 'unauthorized source');
+        }
+        choices[key] = source;
       } else if (f.has('source')) {
         f.fail('source', 'only a selector can read a catalog');
       }
-      return FieldBinding.fromJson(f.data, f.path);
+      final rules = <PanelRule>{};
+      if (f.has('rules')) {
+        for (final code in f.strings('rules', allowEmpty: true)) {
+          final rule = PanelRule.values.asNameMap()[code];
+          if (rule == null ||
+              rule == PanelRule.nonBlank &&
+                  !DataTypeRegistry.isValidText(field.dt!)) {
+            f.fail('rules', 'unknown or incompatible rule $code');
+          }
+          rules.add(rule);
+        }
+      }
+      editors[key] = PanelEditor._(control, grant, rules);
+      return FieldBinding.fromJson({...f.data, 'control': control}, f.path);
     });
     final commands = node.index(
       'commands',
@@ -247,7 +274,7 @@ final class PanelContent {
     PanelDef project(Iterable<FieldBinding> visible, [CollectionView? view]) =>
         PanelDef(
           key: node.text('key'),
-          schemaVersion: 5,
+          schemaVersion: 6,
           uix: uix,
           title: node.text('title'),
           dataSchemaRef: schema,
@@ -304,6 +331,7 @@ final class PanelContent {
       form ? model.write : null,
       model.parentField,
       Map.unmodifiable(choices),
+      Map.unmodifiable(editors),
       parse('default'),
       body.has('special') ? parse('special') : null,
     );

@@ -181,6 +181,10 @@ class SurfaceController {
   int get draftRevision => _draftRevision;
   bool get isSaving => _editsDuringSave != null;
   bool get hasChanges => _draft?.isDirty ?? false;
+
+  /// Sparse write keys for dispatch-time authorization, excluding identity.
+  Set<String> get changedFields =>
+      {...?_draft?.toJson().keys}..removeAll({'i', 'v'});
   List<Map<String, dynamic>> get records =>
       _snapshot?.root.rowsByCode ?? const [];
   Object? get selectedRecordId => _selectedRecordId;
@@ -997,7 +1001,10 @@ class SurfaceController {
   /// field to its old baseline, so track touched codes instead of diffing JSON.
   /// The result reports write success even if a new visit superseded this
   /// one. A Workspace waiting to exit cannot rely on the current saveError.
-  Future<bool> save(int capturedRevision) async {
+  Future<bool> save(
+    int capturedRevision, {
+    void Function(Object)? onFailure,
+  }) async {
     if (!_live ||
         isSaving ||
         _conflicts.isNotEmpty ||
@@ -1031,6 +1038,12 @@ class SurfaceController {
       if (_refreshedDuringSave) {
         _refreshedDuringSave = false;
         reconcileSelection(verified: _selection);
+      }
+      // Only the owner of this live visit can interpret a service rejection.
+      // Access revocation applies even when typing advanced the revision.
+      if (capturedRevision == _draftRevision ||
+          error is QueryFailure && error.accessDenied) {
+        onFailure?.call(error);
       }
       _notifyChange({'isSaving': false, 'saveError': _saveError});
       if (_path == null) rethrow;
