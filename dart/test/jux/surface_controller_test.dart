@@ -215,6 +215,114 @@ void main() {
     }
 
     test(
+      'reconcileById adopts fresh data and resolves conflicting sparse edits',
+      () async {
+        final visit = await openEditor();
+        Future<void> publish(DataModel next) async {
+          queries.collection = next;
+          await surface.load(force: true);
+          surface.reconcileSelection();
+        }
+
+        await publish(_records('Updated', version: 2));
+        expect(surface.currentVisit, visit);
+        expect(surface.hasChanges, isFalse);
+        expect(surface.draftRecord!['n'], 'Updated');
+        surface.updateField('n', 'Local', visit);
+        surface.updateField('note', null, visit);
+        await publish(
+          _records('Remote', code: 'New', note: 'Extra', version: 3),
+        );
+        expect(surface.draftRecord!['c'], 'New');
+        expect(surface.draftRecord!['note'], isNull);
+        expect(surface.conflicts['n'], (
+          original: 'Updated',
+          local: 'Local',
+          remote: 'Remote',
+        ));
+        expect(surface.conflicts['note'], (
+          original: 'Hint',
+          local: null,
+          remote: 'Extra',
+        ));
+        final stale = surface.conflicts['n']!;
+        await publish(
+          _records('Later', code: 'New', note: 'Extra', version: 4),
+        );
+        surface.resolveConflict('n', stale, visit, useRemote: true);
+        expect(surface.conflicts['n']!.original, 'Updated');
+        await surface.save(surface.draftRevision);
+        expect(queries.writes, isEmpty);
+        surface.resolveConflict(
+          'n',
+          surface.conflicts['n']!,
+          visit,
+          useRemote: true,
+        );
+        surface.resolveConflict(
+          'note',
+          surface.conflicts['note']!,
+          visit,
+          useRemote: false,
+        );
+        expect(surface.conflicts, isEmpty);
+        expect(surface.draftRecord!['n'], 'Later');
+        await surface.save(surface.draftRevision);
+        expect(queries.writes.single, {
+          'i': BigInt.from(42),
+          'v': 4,
+          'note': null,
+        });
+      },
+    );
+
+    test(
+      'converging edits clear conflicts and a retired visit cannot write',
+      () async {
+        final visit = await openEditor();
+        surface.updateField('n', 'Local', visit);
+        queries.collection = _records('Other');
+        await surface.load(force: true);
+        surface.reconcileSelection();
+        expect(surface.conflicts, isNotEmpty);
+        queries.collection = _records('Local');
+        await surface.load(force: true);
+        surface.reconcileSelection();
+        expect(surface.conflicts, isEmpty);
+        expect(surface.hasChanges, isFalse);
+        surface.retireSelection(surface.selectedRecordId!);
+        surface.updateField('n', 'Late', visit);
+        expect(surface.selectedRecordId, isNull);
+        expect(surface.currentVisit, isNull);
+        expect(surface.draftRecord, isNull);
+      },
+    );
+
+    test(
+      'failed write still reconciles a newer authorized publication',
+      () async {
+        final visit = await openEditor();
+        surface.updateField('n', 'Local', visit);
+        final write = queries.delayWrite = Completer<DataModel>();
+        final pending = surface.save(surface.draftRevision);
+        queries.collection = _records('Remote', version: 2);
+        await surface.load(force: true);
+        surface.reconcileSelection();
+        surface.updateField('n', 'Later', visit);
+        write.completeError(StateError('Write failed'));
+        await pending;
+        expect(surface.currentVisit, visit);
+        expect(surface.conflicts['n'], (
+          original: 'Original',
+          local: 'Later',
+          remote: 'Remote',
+        ));
+        await surface.save(surface.draftRevision);
+        expect(queries.writes, hasLength(1));
+      },
+    );
+
+    test(
       'typed registration retains selection and draft across observers',
       () async {
         final updates = <SurfaceController>[];

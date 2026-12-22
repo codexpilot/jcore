@@ -230,7 +230,26 @@ extension _DbContextCache on DbContext {
     final generation = entry?.generation;
 
     final future = () async {
-      final result = await fetch();
+      final Object result;
+      try {
+        result = await fetch();
+      } on QueryFailure catch (error) {
+        // A denied collection revokes the last authorized snapshot for every
+        // subscriber. A late denial cannot retire a newer scope or write.
+        if (error.accessDenied &&
+            entry != null &&
+            entry.snapshot != null &&
+            identical(_scope, scope) &&
+            identical(_modelCache[binding.modelId], entry) &&
+            entry.generation == generation) {
+          entry.snapshot = null;
+          _inflightRequests.removeWhere(
+            (key, _) => key.queryId == binding.queryId,
+          );
+          _notifySubscribers(entry);
+        }
+        rethrow;
+      }
       _requireScope(scope);
       final groups = result is DataModel ? [result] : result as List<DataModel>;
       final expected = binding.composedGroupIds.isEmpty
@@ -254,6 +273,9 @@ extension _DbContextCache on DbContext {
 
       final snapshot = ModelCacheSnapshot._(result, ++_revision, false);
       entry.snapshot = snapshot;
+      // Verification of a new publication must not join a point read
+      // started against a previous one.
+      _inflightRequests.removeWhere((key, _) => key.queryId == binding.queryId);
       _notifySubscribers(entry);
       return snapshot;
     }();

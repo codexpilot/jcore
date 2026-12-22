@@ -13,23 +13,39 @@ typedef PanelControllerContract = ({
   Map<String, PanelActionContract> actions,
 });
 
-typedef PanelAction = ({String name, Map<String, Object?> arguments});
+typedef PanelAction = ({
+  String source,
+  String event,
+  String name,
+  Map<String, Object?> arguments,
+});
 
 final class PanelEventBinding {
-  PanelEventBinding._(this.action, this.properties, this.constants);
-  final String action;
+  PanelEventBinding._(
+    this.source,
+    this.event,
+    this.action,
+    this.properties,
+    this.constants,
+  );
+  final String source, event, action;
   final Map<String, String> properties;
   final Map<String, Object> constants;
 
-  PanelAction resolve(Map<String, Object?> event) {
+  PanelAction resolve(Map<String, Object?> payload) {
     final args = <String, Object?>{...constants};
     for (final e in properties.entries) {
-      if (!event.containsKey(e.value)) {
+      if (!payload.containsKey(e.value)) {
         throw ArgumentError('Missing event.${e.value}');
       }
-      args[e.key] = event[e.value];
+      args[e.key] = payload[e.value];
     }
-    return (name: action, arguments: Map<String, Object?>.unmodifiable(args));
+    return (
+      source: source,
+      event: event,
+      name: action,
+      arguments: Map<String, Object?>.unmodifiable(args),
+    );
   }
 }
 
@@ -40,8 +56,11 @@ final class PanelPlacementDef {
     this.label,
     this.inputs,
     this.events,
+    this.allowModeChange,
   );
   final String key, label;
+  final bool allowModeChange;
+  bool get canChangeMode => allowModeChange && content.special != null;
   final PanelContent content;
   final Map<String, String> inputs;
   final Map<String, PanelEventBinding> events;
@@ -56,7 +75,7 @@ final class PanelPlacementDef {
     Map<String, PanelContent> panels,
     PanelControllerContract contract,
   ) {
-    node.only({'panel', 'label', 'inputs', 'on'});
+    node.only({'panel', 'label', 'inputs', 'on', 'allowModeChange'});
     final content =
         panels[node.text('panel')] ?? node.fail('panel', 'unknown definition');
     final panel = content.definition;
@@ -124,6 +143,8 @@ final class PanelPlacementDef {
         constants[entry.key] = value;
       }
       events[event] = PanelEventBinding._(
+        key,
+        event,
         name,
         Map.unmodifiable(properties),
         Map.unmodifiable(constants),
@@ -135,6 +156,7 @@ final class PanelPlacementDef {
       node.has('label') ? node.text('label') : panel.title,
       Map.unmodifiable(inputs.data.cast<String, String>()),
       Map.unmodifiable(events),
+      node.has('allowModeChange') && node.get<bool>('allowModeChange'),
     );
   }
 }

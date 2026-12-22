@@ -33,6 +33,40 @@ Map<int, T> _thresholds<T>(_Node node, T Function(String) parse, int first) {
 int _floor(Map<int, Object> rules, int bars) =>
     rules.keys.where((k) => k <= bars).reduce((a, b) => a > b ? a : b);
 
+/// A null target means return to the caller of this placement.
+typedef PanelTransition = ({String? push, List<String> onlyIn});
+
+Map<(String, String), PanelTransition> _transitions(
+  _Node node,
+  Map<String, PanelPlacementDef> placements,
+  Iterable<String> layouts,
+) {
+  node.only(placements.keys);
+  final result = <(String, String), PanelTransition>{};
+  for (final source in node.data.keys) {
+    final events = node.child(source)..only(placements[source]!.events.keys);
+    for (final event in events.data.keys) {
+      final rule = events.child(event)..only({'push', 'pop', 'onlyIn'});
+      if (rule.has('push') == rule.has('pop')) {
+        events.fail(event, 'expected exactly one of push or pop');
+      }
+      if (rule.has('pop')) rule.expect('pop', true);
+      final target = rule.has('push')
+          ? rule.oneOf('push', placements.keys)
+          : null;
+      if (target == source) rule.fail('push', 'cannot push the caller');
+      final onlyIn = rule.has('onlyIn')
+          ? rule.strings('onlyIn')
+          : const <String>[];
+      if (!onlyIn.every(layouts.contains)) {
+        rule.fail('onlyIn', 'unknown layout');
+      }
+      result[(source, event)] = (push: target, onlyIn: onlyIn);
+    }
+  }
+  return Map.unmodifiable(result);
+}
+
 final class PanelSurface {
   PanelSurface._(
     this.key,
@@ -43,12 +77,21 @@ final class PanelSurface {
     this.layoutByBars,
     this.userLayouts,
     this.layouts,
+    this.transitions,
   );
   final String key, title, controller, initialPlacement;
   final Map<String, PanelPlacementDef> placements;
   final Map<int, String> layoutByBars;
   final List<String> userLayouts;
   final Map<String, PanelArrangement> layouts;
+  final Map<(String, String), PanelTransition> transitions;
+
+  PanelTransition? transition(String source, String event, String layout) {
+    final rule = transitions[(source, event)];
+    return rule != null && (rule.onlyIn.isEmpty || rule.onlyIn.contains(layout))
+        ? rule
+        : null;
+  }
 
   int threshold(int bars) => _floor(layoutByBars, bars < 2 ? 2 : bars);
   PanelArrangement resolve(
@@ -82,12 +125,15 @@ final class PanelSurface {
       'supportedWorkspaces',
       'viewModelBinding',
       'initialPlacement',
+      'refreshPolicy',
+      'transitions',
       'placements',
       'layoutByBars',
       'userLayouts',
       'layouts',
     });
-    node.expect('schemaVersion', 2);
+    node.expect('schemaVersion', 3);
+    node.expect('refreshPolicy', 'reconcileById');
     node.expect('uix', UIX.recordSurface.i);
     if (!node.get<List>('supportedWorkspaces').contains(workspace)) {
       node.fail('supportedWorkspaces', 'unsupported Workspace');
@@ -132,6 +178,7 @@ final class PanelSurface {
       defaults,
       choices,
       Map.unmodifiable(layouts),
+      _transitions(node.child('transitions'), placements, layouts.keys),
     );
   }
 }
@@ -162,8 +209,8 @@ final class PanelArrangement {
   final bool resizeColumns, resizeStack;
   final int minimumBars;
 
-  Map<String, PanelMode> modes(int bars) =>
-      modesByBars[_floor(modesByBars, bars < 2 ? 2 : bars)]!;
+  int modeThreshold(int bars) => _floor(modesByBars, bars < 2 ? 2 : bars);
+  Map<String, PanelMode> modes(int bars) => modesByBars[modeThreshold(bars)]!;
 
   /// Most recently used placement wins in each slot or linked group.
   Map<String, String> visible(List<String> recent) {

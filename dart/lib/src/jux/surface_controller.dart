@@ -13,6 +13,8 @@ import 'state_router.dart';
 import 'mapx_owner_matcher.dart';
 import 'visit_token.dart';
 
+typedef FieldConflict = ({Object? original, Object? local, Object? remote});
+
 /// Owns one destination's selection, navigation and edit visit. The collection
 /// snapshot lives in the injected [DbContext] and can serve many destinations.
 class SurfaceController {
@@ -99,6 +101,10 @@ class SurfaceController {
   Object? _selectedRecordId;
   DataModel? _selection;
   RecordX? _draft;
+  final _conflicts = <String, FieldConflict>{};
+  bool _refreshedDuringSave = false;
+  Map<String, FieldConflict> get conflicts => Map.unmodifiable(_conflicts);
+  ModelCacheSnapshot? get snapshot => _snapshot;
   Map<String, dynamic>? _projection;
   VisitToken? _currentVisit;
   int _draftRevision = 0;
@@ -345,6 +351,99 @@ class SurfaceController {
       }
     }
     return null;
+  }
+
+  /// Reconcile a fresh root selection or an authorized point read. The
+  /// Surface owner decides whether a missing list row needs a point read.
+  void reconcileSelection({DataModel? verified}) {
+    final id = _selectedRecordId;
+    if (!_live || id == null || _snapshot?.isStale != false) return;
+    final row = verified ?? _rowFor(id);
+    if (row == null) return;
+    if (!row.isSuccess ||
+        row.modelId != _modelId ||
+        row.data.length != 1 ||
+        row.fieldByCode('i', 0) != id) {
+      throw const FormatException('Mismatched selection');
+    }
+    _selection = row;
+    final draft = _draft;
+    if (isSaving) {
+      // Success supplies its own new baseline. Failure must still reconcile
+      // the last authorized row published while the write was pending.
+      _refreshedDuringSave = true;
+    } else if (draft != null) {
+      final baseline = draft.cachedModel!.rowsByCode.single;
+      final incoming = row.rowsByCode.single;
+      if (!editedValuesEqual(baseline, incoming)) {
+        final rebased = _dbContext.openForEdit(
+          row,
+          modelId: _modelId,
+          recordId: id,
+        );
+        final changes = draft.toJson()
+          ..remove('i')
+          ..remove('v');
+        for (final entry in changes.entries) {
+          final key = entry.key;
+          final local = entry.value;
+          final previous = _conflicts.remove(key);
+          final original = previous == null ? baseline[key] : previous.original;
+          final remote = incoming[key];
+          if (editedValuesEqual(local, remote)) continue;
+          rebased.setField(key, local);
+          if (!editedValuesEqual(original, remote)) {
+            _conflicts[key] = (
+              original: freezeEditedValue(original),
+              local: freezeEditedValue(local),
+              remote: freezeEditedValue(remote),
+            );
+          }
+        }
+        _draft = rebased;
+        _projection = null;
+        _draftRevision++;
+        _notifyChange({
+          'draftRevision': _draftRevision,
+          'hasChanges': hasChanges,
+        });
+      }
+    }
+    if (verified != null) _notifyChange({'selectedRecord': selectedRecord});
+  }
+
+  void resolveConflict(
+    String field,
+    FieldConflict expected,
+    VisitToken visit, {
+    required bool useRemote,
+  }) {
+    if (!_live ||
+        isSaving ||
+        visit != _currentVisit ||
+        _conflicts[field] != expected) {
+      return;
+    }
+    _conflicts.remove(field);
+    updateField(field, useRemote ? expected.remote : expected.local, visit);
+  }
+
+  /// Called only after the owner has verified absence or loss of access.
+  void retireSelection(Object id) {
+    if (!_live || id != _selectedRecordId) return;
+    _selectedRecordId = null;
+    _selection = null;
+    _clearDraft();
+    _clearRelated();
+    returnToInitialPanel();
+    _notifyChange({
+      'selectedRecordId': null,
+      'visitToken': null,
+      'draft': null,
+      'draftRevision': 0,
+      'hasChanges': false,
+      'isSaving': false,
+    });
   }
 
   void selectRecord(Object recordId) {
@@ -872,6 +971,18 @@ class SurfaceController {
     if (!_live || draft == null || _currentVisit != visitToken) return;
     _typeChoices.remove(fieldCode);
     draft.setField(fieldCode, value);
+    final conflict = _conflicts[fieldCode];
+    if (conflict != null) {
+      if (editedValuesEqual(value, conflict.remote)) {
+        _conflicts.remove(fieldCode);
+      } else {
+        _conflicts[fieldCode] = (
+          original: conflict.original,
+          local: freezeEditedValue(value),
+          remote: conflict.remote,
+        );
+      }
+    }
     _projection = null;
     _editsDuringSave?.add(fieldCode);
     _draftRevision++;
@@ -885,7 +996,12 @@ class SurfaceController {
   /// Save one revision. A later edit must survive even if it reverted the
   /// field to its old baseline, so track touched codes instead of diffing JSON.
   Future<void> save(int capturedRevision) async {
-    if (!_live || isSaving || capturedRevision != _draftRevision) return;
+    if (!_live ||
+        isSaving ||
+        _conflicts.isNotEmpty ||
+        capturedRevision != _draftRevision) {
+      return;
+    }
     final draft = _draft;
     if (draft == null) throw StateError('No draft to save');
     final visit = _currentVisit;
@@ -910,12 +1026,17 @@ class SurfaceController {
       if (!current()) return;
       _editsDuringSave = null;
       _saveError = 'Save failed: $error';
+      if (_refreshedDuringSave) {
+        _refreshedDuringSave = false;
+        reconcileSelection(verified: _selection);
+      }
       _notifyChange({'isSaving': false, 'saveError': _saveError});
       if (_path == null) rethrow;
       return;
     }
 
     final previousId = _selectedRecordId;
+    _refreshedDuringSave = false;
     _selection = saved;
     _selectedRecordId = saved.fieldByCode('i', 0);
     unawaited(loadRelated());
@@ -952,6 +1073,8 @@ class SurfaceController {
   }
 
   void _clearDraft() {
+    _conflicts.clear();
+    _refreshedDuringSave = false;
     _typeChoices.clear();
     _currentVisit = null;
     _draft = null;
