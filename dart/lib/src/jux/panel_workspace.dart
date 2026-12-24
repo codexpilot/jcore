@@ -74,35 +74,54 @@ final class PanelBody {
   final int? columns;
 }
 
-enum PanelCommandPriority { pinned, primary, secondary }
+enum ActionXPriority { pinned, primary, secondary }
 
-enum PanelCommandIcon { refresh, add, back, edit, save, close }
+enum ActionXIcon {
+  refresh,
+  add,
+  back,
+  edit,
+  save,
+  close,
+  first,
+  previous,
+  next,
+  last,
+}
 
-final class PanelCommand {
-  PanelCommand._(this.definition, this.icon, this.group, this.priority);
-  final CommandDef definition;
-  final PanelCommandIcon icon;
+final class ActionX {
+  ActionX._(this.key, this.label, this.icon, this.group, this.priority);
+  final String key, label;
+  final ActionXIcon icon;
   final String group;
-  final PanelCommandPriority priority;
+  final ActionXPriority priority;
 
-  String get command => definition.command;
+  /// Use the ActionX name for new translations and reuse existing catalogs.
+  UxTextReference textReference({required String panelKey}) =>
+      UxTextReference.derived(null, label, [
+        ['panel', panelKey, 'actionx', key],
+        ['actionx', key],
+        ['panel', panelKey, 'command', key],
+        ['command', key],
+      ]);
 
-  factory PanelCommand._read(_Node node) {
-    node.only({'command', 'label', 'icon', 'group', 'priority'});
-    final name = node.text('command');
+  factory ActionX._read(_Node node) {
+    node.only({'actionx', 'label', 'icon', 'group', 'priority'});
+    final name = node.text('actionx');
     if ({'change', 'select'}.contains(name)) {
-      node.fail('command', 'reserved event');
+      node.fail('actionx', 'reserved event');
     }
-    final priority = PanelCommandPriority.values.byName(
-      node.oneOf('priority', PanelCommandPriority.values.map((v) => v.name)),
+    final priority = ActionXPriority.values.byName(
+      node.oneOf('priority', ActionXPriority.values.map((v) => v.name)),
     );
-    if ((name == 'back') != (priority == PanelCommandPriority.pinned)) {
+    if ((name == 'back') != (priority == ActionXPriority.pinned)) {
       node.fail('priority', 'only Back must be pinned');
     }
-    return PanelCommand._(
-      CommandDef.fromJson(node.data, node.path),
-      PanelCommandIcon.values.byName(
-        node.oneOf('icon', PanelCommandIcon.values.map((v) => v.name)),
+    return ActionX._(
+      name,
+      node.text('label'),
+      ActionXIcon.values.byName(
+        node.oneOf('icon', ActionXIcon.values.map((v) => v.name)),
       ),
       node.text('group'),
       priority,
@@ -114,8 +133,8 @@ final class PanelContent {
   PanelContent._(
     this.definition,
     this.showAlert,
-    this.closeCommand,
-    this.commands,
+    this.closeAction,
+    this.actions,
     this.readQueryId,
     this.writeQueryId,
     this.parentField,
@@ -126,8 +145,8 @@ final class PanelContent {
   );
   final PanelDef definition;
   final bool showAlert;
-  final String? closeCommand;
-  final List<PanelCommand> commands;
+  final String? closeAction;
+  final List<ActionX> actions;
   final int readQueryId;
   final int? writeQueryId;
   final String? parentField;
@@ -155,11 +174,11 @@ final class PanelContent {
       'writeQueryId',
       'parentField',
       'fields',
-      'commands',
+      'actions',
       'body',
       'auxiliarySources',
     });
-    node.expect('schemaVersion', 6);
+    node.expect('schemaVersion', 7);
     final uix = UIX.byId(node.get<int>('uix'));
     if (uix == null || uix.placement != 'panel') {
       node.fail('uix', 'unknown Panel');
@@ -251,35 +270,34 @@ final class PanelContent {
       editors[key] = PanelEditor._(control, grant, rules);
       return FieldBinding.fromJson({...f.data, 'control': control}, f.path);
     });
-    final commands = node.index(
-      'commands',
-      PanelCommand._read,
-      id: 'command',
+    final actions = node.index(
+      'actions',
+      ActionX._read,
+      id: 'actionx',
       allowEmpty: true,
     );
-    if (commands.values
-            .where((c) => c.priority == PanelCommandPriority.primary)
+    if (actions.values
+            .where((c) => c.priority == ActionXPriority.primary)
             .length >
         1) {
-      node.fail('commands', 'expected at most one primary command');
+      node.fail('actions', 'expected at most one primary ActionX');
     }
-    final topBar = node.child('topBar')..only({'showAlert', 'closeCommand'});
-    final close = topBar.has('closeCommand')
-        ? topBar.text('closeCommand')
-        : null;
+    final topBar = node.child('topBar')..only({'showAlert', 'closeAction'});
+    final close = topBar.has('closeAction') ? topBar.text('closeAction') : null;
     if (close != null &&
-        (!form || close != 'cancel' || !commands.containsKey(close))) {
-      topBar.fail('closeCommand', 'expected the local Form cancel command');
+        (!form || close != 'cancel' || !actions.containsKey(close))) {
+      topBar.fail('closeAction', 'expected the local Form cancel ActionX');
     }
     PanelDef project(Iterable<FieldBinding> visible, [CollectionView? view]) =>
         PanelDef(
           key: node.text('key'),
-          schemaVersion: 6,
+          schemaVersion: 7,
           uix: uix,
           title: node.text('title'),
           dataSchemaRef: schema,
           fields: List.unmodifiable(visible),
-          commands: List.unmodifiable(commands.values.map((c) => c.definition)),
+          // ActionX belongs to the shared Panel shell, outside both Bodies.
+          commands: const [],
           collectionView: view,
         );
     final body = node.child('body')..only({'default', 'special'});
@@ -326,7 +344,7 @@ final class PanelContent {
       project(fields.values),
       topBar.get<bool>('showAlert'),
       close,
-      List.unmodifiable(commands.values),
+      List.unmodifiable(actions.values),
       model.read,
       form ? model.write : null,
       model.parentField,

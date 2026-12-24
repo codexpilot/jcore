@@ -106,7 +106,7 @@ final class PanelPlacementDef {
           'field': PanelValueType.field,
           'value': PanelValueType.value,
         },
-      for (final c in panel.commands) c.command: {},
+      for (final action in content.actions) action.key: {},
     };
     final on = node.child('on')..only(local.keys);
     final events = <String, PanelEventBinding>{};
@@ -152,10 +152,7 @@ final class PanelPlacementDef {
     }
     final allowModeChange =
         node.has('allowModeChange') && node.get<bool>('allowModeChange');
-    if (content.closeCommand case final close?) {
-      if (allowModeChange) {
-        node.fail('allowModeChange', 'Close already occupies the title action');
-      }
+    if (content.closeAction case final close?) {
       if (events[close]?.action != 'cancel') {
         on.fail(close, 'Close requires an authorized cancel binding');
       }
