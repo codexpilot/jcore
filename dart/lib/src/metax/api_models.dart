@@ -1,4 +1,5 @@
-import 'package:jcore/data.dart' show QueryFailure, parseRegisteredDataTypeId;
+import 'package:jcore/data.dart'
+    show ProjectionMismatch, QueryFailure, parseRegisteredDataTypeId;
 
 import '../model/typex.dart' show TypeXMetadata;
 
@@ -8,16 +9,20 @@ class ApiModel {
     required this.code,
     required this.name,
     required this.readQueryId,
-    required this.writeQueryId,
+    required int? writeQueryId,
     this.composedQueryIds = const {},
-  });
+    this.modelType = 300000,
+  }) : registeredWrite = writeQueryId;
 
   final int id;
   final String code;
   final String name;
   final int readQueryId;
-  final int writeQueryId;
+  final int? registeredWrite;
+  int get writeQueryId =>
+      registeredWrite ?? (throw StateError('No registered write for $code.'));
   final Set<int> composedQueryIds;
+  final int modelType;
 }
 
 class ApiField {
@@ -138,6 +143,11 @@ class TypeXEntry implements TypeXMetadata {
 
   String get displayName => '$id - $name';
   bool get isActive => active == 1;
+}
+
+final class ApiProjectionMismatch extends ApiException
+    implements ProjectionMismatch {
+  const ApiProjectionMismatch(super.message);
 }
 
 class ApiException implements QueryFailure {

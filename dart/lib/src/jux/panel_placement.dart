@@ -57,9 +57,13 @@ final class PanelPlacementDef {
     this.inputs,
     this.events,
     this.allowModeChange,
+    this.relationshipKey,
+    this.relationship,
   );
   final String key, label;
   final bool allowModeChange;
+  final String? relationshipKey;
+  final PanelRelationship? relationship;
   bool get canChangeMode => allowModeChange && content.special != null;
   final PanelContent content;
   final Map<String, String> inputs;
@@ -74,19 +78,47 @@ final class PanelPlacementDef {
     _Node node,
     Map<String, PanelContent> panels,
     PanelControllerContract contract,
+    Map<String, PanelModelContract> models,
+    Map<String, PanelRelationship> relationships,
   ) {
-    node.only({'panel', 'label', 'inputs', 'on', 'allowModeChange'});
+    node.only({
+      'panel',
+      'label',
+      'inputs',
+      'on',
+      'allowModeChange',
+      'relationship',
+    });
     final content =
         panels[node.text('panel')] ?? node.fail('panel', 'unknown definition');
     final panel = content.definition;
     final collection = panel.uix == UIX.collectionPanel;
     final form = panel.uix == UIX.formPanel;
+    final name = node.has('relationship') ? node.text('relationship') : null;
+    final relation = relationships[name];
+    final target = models[panel.dataSchemaRef]!;
+    if (name != null) {
+      if (!collection ||
+          relation == null ||
+          relation.target != panel.dataSchemaRef ||
+          !models.containsKey(relation.parent)) {
+        node.fail('relationship', 'unavailable relationship');
+      }
+      if (relation.field case final field?) {
+        final id = models[relation.parent]!.fields['i']!;
+        if (target.fields[field]?.dt != id.dt) {
+          node.fail('relationship', 'invalid parent field or type');
+        }
+      }
+    } else if (!target.allowStandalone) {
+      node.fail('relationship', 'standalone access denied');
+    }
     final requiredInputs = <String, PanelValueType>{
       if (collection)
         'selectedId': PanelValueType.id
       else
         'recordId': PanelValueType.id,
-      if (content.parentField != null) 'parentId': PanelValueType.id,
+      if (relation != null) 'parentId': PanelValueType.id,
       if (form) ...{
         'draft': PanelValueType.draft,
         'saving': PanelValueType.flag,
@@ -164,6 +196,8 @@ final class PanelPlacementDef {
       Map.unmodifiable(inputs.data.cast<String, String>()),
       Map.unmodifiable(events),
       allowModeChange,
+      name,
+      relation,
     );
   }
 }

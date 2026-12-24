@@ -25,7 +25,9 @@ class SurfaceController {
     required this._dbContext,
     required this._modelId,
     this._writeQueryId = 5001,
-  }) : _path = null,
+  }) : readChildren = null,
+       onProjection = null,
+       _path = null,
        _isActive = null,
        _relatedQueryId = null,
        _relatedModelId = null,
@@ -47,6 +49,8 @@ class SurfaceController {
     required this._writeQueryId,
     required String initialPanel,
     this._isActive,
+    this.readChildren,
+    this.onProjection,
     int? relatedQueryId,
     int? relatedModelId,
     String? relatedParentField,
@@ -79,6 +83,13 @@ class SurfaceController {
     _handle = _router.register(path, this);
   }
 
+  /// For a direct child relationship, the authorized owner supplies the
+  /// scoped read. Other relationships use the existing typed MapX resolver.
+  final Future<DataModel> Function(Object, bool)? readChildren;
+
+  /// Observe only current reads. A null result denotes an incompatible
+  /// projection that was rejected before it could enter the cache.
+  final void Function(int modelId, DataModel? rows)? onProjection;
   final StateRouter _router;
   final String? _path;
   late final StateHandle _handle;
@@ -109,7 +120,7 @@ class SurfaceController {
   VisitToken? _currentVisit;
   int _draftRevision = 0;
   Set<String>? _editsDuringSave;
-  Completer<void>? _pendingWrite;
+  Completer<bool>? _pendingWrite;
   bool _disposed = false;
   int _readGeneration = 0;
   bool _isLoading = false;
@@ -154,6 +165,7 @@ class SurfaceController {
 
   StateHandle get handle => _handle;
   String? get activePanel => _panelHistory.lastOrNull;
+  List<String> get recentPanels => List.unmodifiable(_panelHistory.reversed);
   bool get canGoBack => _panelHistory.length > (_path == null ? 0 : 1);
   bool get _live =>
       !_disposed && (_path == null || _router.lookup(_path) == _handle);
@@ -186,7 +198,7 @@ class SurfaceController {
   ///
   /// Remains set even after schema retirement clears the draft, ensuring
   /// exit coordination waits for the write to finish.
-  Future<void>? get pendingWrite => _pendingWrite?.future;
+  Future<bool>? get pendingWrite => _pendingWrite?.future;
 
   bool get hasChanges => _draft?.isDirty ?? false;
 
@@ -257,10 +269,32 @@ class SurfaceController {
     );
   }
 
+  static bool _sameProjection(DataModel left, DataModel right) {
+    if (left.meta.length != right.meta.length) return false;
+    for (final (index, a) in left.meta.indexed) {
+      final b = right.meta[index];
+      if ((a.i, a.c, a.t, a.p, a.dt) != (b.i, b.c, b.t, b.p, b.dt)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   void _handleCacheUpdate(ModelCacheSnapshot? snapshot) {
     if (!_live) return;
     final previousId = _selectedRecordId;
+    final prior = _snapshot;
     _snapshot = snapshot;
+    if (snapshot != null && !snapshot.isStale) {
+      onProjection?.call(_modelId, snapshot.root);
+    }
+    if (snapshot != null &&
+        !snapshot.isStale &&
+        prior != null &&
+        !_sameProjection(prior.root, snapshot.root) &&
+        _currentVisit != null) {
+      cancelEdit();
+    }
     if (snapshot == null || snapshot.isStale) {
       // DbContext invalidates in-flight reads before publishing this event.
       _readGeneration++;
@@ -288,6 +322,7 @@ class SurfaceController {
       if (id != null) {
         // Keep the saved detail when an active-only list excludes that record.
         _selection = _rowFor(id) ?? _selection;
+        if (_draft != null) reconcileSelection();
       }
     }
     _notifyChange({
@@ -325,26 +360,18 @@ class SurfaceController {
     _notifyChange({'isLoading': true, 'loadError': null});
     try {
       await _dbContext.refreshModel(_modelId);
-      
-      // D13A: Automatic reconciliation after cache refresh
-      if (_live &&
-          generation == _readGeneration &&
-          _selectedRecordId != null &&
-          _draft != null &&
-          _snapshot?.isStale == false) {
-        reconcileSelection();
-      }
-      
+
       if (force &&
           !afterSave &&
           _live &&
           generation == _readGeneration &&
           _selectedRecordId != null &&
           (_panelHistory.length > 1 || _relatedStale)) {
-        await loadRelated();
+        await loadRelated(force: true);
       }
     } catch (error) {
       if (_live && generation == _readGeneration) {
+        if (error is ProjectionMismatch) onProjection?.call(_modelId, null);
         _loadError = 'Load failed: $error';
         if (afterSave) {
           _refreshWarning =
@@ -390,33 +417,17 @@ class SurfaceController {
     }
     _selection = row;
     final draft = _draft;
+    if (draft?.cachedModel case final baseline?) {
+      if (!_sameProjection(baseline, row)) {
+        cancelEdit();
+        return;
+      }
+    }
     if (isSaving) {
       // Success supplies its own new baseline. Failure must still reconcile
       // the last authorized row published while the write was pending.
       _refreshedDuringSave = true;
     } else if (draft != null) {
-      // D13A: Schema change detection - end visit if schema changed
-      final baselineMeta = draft.cachedModel!.meta;
-      final incomingMeta = row.meta;
-      
-      if (baselineMeta.length != incomingMeta.length) {
-        _clearDraft();
-        return;
-      }
-      
-      for (int i = 0; i < baselineMeta.length; i++) {
-        final b = baselineMeta[i];
-        final f = incomingMeta[i];
-        if (b.i != f.i || 
-            b.c != f.c || 
-            b.t != f.t || 
-            b.p != f.p || 
-            b.dt != f.dt) {
-          _clearDraft();
-          return;
-        }
-      }
-      
       final baseline = draft.cachedModel!.rowsByCode.single;
       final incoming = row.rowsByCode.single;
       if (!editedValuesEqual(baseline, incoming)) {
@@ -532,7 +543,7 @@ class SurfaceController {
   }
 
   /// Keep related reads out of the primary collection cache and draft.
-  Future<void> loadRelated() async {
+  Future<void> loadRelated({bool force = false}) async {
     final query = _relatedQueryId;
     final group = _relatedModelId;
     final selected = _selectedRecordId;
@@ -563,9 +574,9 @@ class SurfaceController {
               active == BigInt.one);
     }
 
-    _relatedRecords = const [];
+    // A different parent already cleared its results in selectRecord.
+    // Keep authorized data available through a transient same-parent retry.
     _relatedTables = const [];
-    _relatedMaps = const [];
     _relatedTableError = null;
     _relatedMapError = null;
     _relatedLoading = true;
@@ -580,13 +591,25 @@ class SurfaceController {
     try {
       var root = Map<String, dynamic>.from(selectedRecord ?? const {});
       if (!visible(root)) throw const FormatException('Invalid owner record.');
-      // A denied or malformed secondary group must not suppress primary MapX.
-      await _loadMapRules(selected, domain, current);
-      if (!current()) return;
-      if (_relatedItemsQueryId != null) {
-        await _loadRelatedItems(selected, domain, current);
+      final maps = _loadMapRules(selected, domain, current);
+      if (readChildren case final read?) {
+        Future<void> loadDirect() async {
+          final result = await read(selected, force);
+          if (!current()) return;
+          onProjection?.call(result.modelId!, result);
+          _relatedRecords = List.unmodifiable(result.rowsByCode.where(visible));
+          _notifyChange({'relatedRecords': _relatedRecords});
+        }
+
+        await Future.wait([maps, loadDirect()]);
+      } else {
+        await maps;
         if (!current()) return;
+        if (_relatedItemsQueryId != null) {
+          await _loadRelatedItems(selected, domain, current);
+        }
       }
+      if (!current()) return;
       if (query != null && group != null) {
         _notifyChange({
           'relatedMaps': _relatedMaps,
@@ -661,6 +684,16 @@ class SurfaceController {
       }
     } catch (error) {
       if (!current()) return;
+      if (error is ProjectionMismatch ||
+          error is QueryFailure && error.accessDenied) {
+        _relatedRecords = const [];
+      }
+      if (error is ProjectionMismatch && _relatedItemsQueryId != null) {
+        onProjection?.call(
+          _dbContext.modelQuery(_relatedItemsQueryId)!.modelId,
+          null,
+        );
+      }
       _relatedError = error is QueryFailure && error.accessDenied
           ? 'Access to related records was denied.'
           : 'Could not load related records.';
@@ -732,6 +765,7 @@ class SurfaceController {
             result.modelId != _dbContext.modelQuery(query)?.modelId) {
           throw const FormatException('Invalid related items result.');
         }
+        onProjection?.call(result.modelId!, result);
         for (final row in result.rowsByCode) {
           if (visible(row) && matches(row)) rows['${row['i']}'] = row;
         }
@@ -784,6 +818,12 @@ class SurfaceController {
     } catch (error) {
       if (!current()) return;
       _relatedRecords = const [];
+      if (error is ProjectionMismatch) {
+        onProjection?.call(
+          _dbContext.modelQuery(_relatedItemsQueryId)!.modelId,
+          null,
+        );
+      }
       _relatedError = error is QueryFailure && error.accessDenied
           ? 'Access to related records was denied.'
           : 'Could not load related records.';
@@ -858,6 +898,7 @@ class SurfaceController {
         if (!result.isSuccess || result.modelId != model) {
           throw const FormatException('Invalid MapX query result.');
         }
+        onProjection?.call(model, result);
         for (final row in result.rowsByCode) {
           if (!MapXOwnerMatcher.references(
                 row,
@@ -887,9 +928,15 @@ class SurfaceController {
         );
       _relatedMaps = List.unmodifiable(rows);
       _relatedMapError = null;
+      _notifyChange({'relatedMaps': _relatedMaps});
     } catch (error) {
       if (!current()) return;
-      _relatedMaps = const [];
+      if (error is ProjectionMismatch ||
+          error is QueryFailure && error.accessDenied ||
+          error is FormatException) {
+        _relatedMaps = const [];
+      }
+      if (error is ProjectionMismatch) onProjection?.call(model, null);
       _relatedMapError = error is QueryFailure && error.accessDenied
           ? 'Access to MapX rules was denied.'
           : error is FormatException && error.message.contains('1000 row limit')
@@ -929,7 +976,7 @@ class SurfaceController {
             !{'mapx', 'fields', 'tables', 'columns'}.contains(group)) ||
         (group == 'fields' &&
             _relatedQueryId == null &&
-            _relatedItemsKind != 'column_fields') ||
+            !{'column_fields', 'model_fields'}.contains(_relatedItemsKind)) ||
         (group == 'columns' &&
             !{'table_columns', 'field_columns'}.contains(_relatedItemsKind)) ||
         (group == 'tables' && _relatedTableQueryId == null) ||
@@ -1046,16 +1093,33 @@ class SurfaceController {
     void Function(Object)? onFailure,
   }) async {
     if (!_live ||
+        _pendingWrite != null ||
         isSaving ||
         _conflicts.isNotEmpty ||
         capturedRevision != _draftRevision) {
       return false;
     }
+    final pending = _pendingWrite = Completer<bool>();
+    var success = false;
+    try {
+      success = await _submit(capturedRevision, onFailure);
+      return success;
+    } finally {
+      if (identical(pending, _pendingWrite)) _pendingWrite = null;
+      pending.complete(success);
+      _notifyChange({'pendingWrite': false});
+    }
+  }
+
+  Future<bool> _submit(
+    int capturedRevision,
+    void Function(Object)? onFailure,
+  ) async {
     final draft = _draft;
     if (draft == null) throw StateError('No draft to save');
     final visit = _currentVisit;
     final changed = _editsDuringSave = <String>{};
-    _pendingWrite = Completer<void>();
+
     bool current() =>
         _live && _currentVisit == visit && identical(_editsDuringSave, changed);
     _saveError = _refreshWarning = null;
@@ -1086,8 +1150,6 @@ class SurfaceController {
           error is QueryFailure && error.accessDenied) {
         onFailure?.call(error);
       }
-      _pendingWrite?.complete();
-      _pendingWrite = null;
       _notifyChange({'isSaving': false, 'saveError': _saveError});
       if (_path == null) rethrow;
       return false;
@@ -1114,8 +1176,6 @@ class SurfaceController {
       _draft = rebased;
       _projection = null;
     }
-    _pendingWrite?.complete();
-    _pendingWrite = null;
     _notifyChange({
       'isSaving': false,
       if (previousId != _selectedRecordId)

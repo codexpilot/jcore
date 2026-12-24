@@ -1,0 +1,414 @@
+part of 'panel_session.dart';
+
+const _steps = {'first', 'previous', 'next', 'last'};
+PanelActionContract _action(
+  String event, [
+  Map<String, PanelValueType> args = const {},
+]) => (event: event, arguments: args, literals: const {});
+final PanelControllerContract _contract = (
+  states: {
+    for (final key in [
+      'selectedRecordId',
+      'selectedRelatedId',
+      'selectedMapId',
+    ])
+      key: PanelValueType.id,
+    'draft': PanelValueType.draft,
+    'isSaving': PanelValueType.flag,
+  },
+  actions: {
+    for (final key in ['select_row', 'select_related', 'select_mapx'])
+      key: _action('select', {'recordId': PanelValueType.id}),
+    for (final key in [
+      'refresh',
+      'create',
+      'edit',
+      'save',
+      'cancel',
+      'back',
+      ..._steps,
+    ])
+      key: _action(key),
+    'refresh_related': _action('refresh'),
+    'update_field': _action('change', {
+      'field': PanelValueType.field,
+      'value': PanelValueType.value,
+    }),
+  },
+);
+
+/// The records controller fixes the meaning of each slot, never the model's
+/// fields or query IDs. Authorize each role before attaching any listeners.
+final class RecordPanels {
+  static void validate(PanelSurface surface) {
+    final p = surface.placements;
+    const roles = {'collection', 'inspection', 'form', 'related', 'mapx'};
+    if (p.length != roles.length ||
+        !p.keys.toSet().containsAll(roles) ||
+        surface.initialPlacement != 'collection') {
+      throw const FormatException('Invalid record placements.');
+    }
+    final code = p['collection']!.content.definition.dataSchemaRef;
+    for (final e in p.entries) {
+      final key = e.key;
+      final def = e.value.content.definition;
+      final relation = e.value.relationship;
+      final dependent = key == 'related' || key == 'mapx';
+      final expected = switch (key) {
+        'inspection' => UIX.inspectionPanel,
+        'form' => UIX.formPanel,
+        _ => UIX.collectionPanel,
+      };
+      if (def.uix != expected ||
+          (dependent
+              ? relation?.parent != code
+              : relation != null || def.dataSchemaRef != code)) {
+        throw FormatException('Incompatible $key binding.');
+      }
+      if (expected == UIX.collectionPanel) {
+        final (selection, action) = switch (key) {
+          'mapx' => ('selectedMapId', 'select_mapx'),
+          'related' => ('selectedRelatedId', 'select_related'),
+          _ => ('selectedRecordId', 'select_row'),
+        };
+        if (e.value.inputs['selectedId'] != selection ||
+            e.value.events['select']?.action != action ||
+            e.value.events['refresh']?.action !=
+                (dependent ? 'refresh_related' : 'refresh') ||
+            dependent && e.value.events.containsKey('create')) {
+          throw FormatException('Invalid $key events or selection.');
+        }
+      } else if (e.value.inputs['recordId'] != 'selectedRecordId') {
+        throw FormatException('Invalid $key selection.');
+      }
+    }
+    if (p['mapx']!.relationship!.target != 'mapx' ||
+        p['related']!.relationship!.field == null &&
+            !const {
+              'column_fields',
+              'field_columns',
+            }.contains(p['related']!.relationshipKey)) {
+      throw const FormatException('Unknown relationship resolver.');
+    }
+  }
+
+  RecordPanels._(this.session, this.surface) {
+    final primary = session.models[model]!;
+    final child = surface.placements['related']!;
+    final relation = child.relationship!;
+    final target = session.models[relation.target]!;
+    final rules =
+        session.models[surface.placements['mapx']!.relationship!.target]!;
+    owner = SurfaceController.attached(
+      router: session.router,
+      dbContext: session.db,
+      path: '${session.document.workspace.key}.${surface.key}',
+      modelId: primary.owner.i,
+      writeQueryId: primary.write!,
+      initialPanel: surface.initialPlacement,
+      isActive: () => session.live && identical(session.active, this),
+      onProjection: session._observe,
+      relatedMapQueryId: rules.read,
+      relatedMapModelId: rules.owner.i,
+      relatedMapOwnerKind: model.substring(0, model.length - 1),
+      relatedItemsKind: child.relationshipKey,
+      relatedItemsQueryId: target.read,
+      readChildren: relation.field == null
+          ? null
+          : (parent, force) => session.db.readRelated(
+              queryId: target.read,
+              modelId: target.owner.i,
+              field: relation.field!,
+              parentId: parent,
+              authorized: () =>
+                  session.live &&
+                  owner.selectedRecordId == parent &&
+                  owner.canOpenRelated,
+              compatible: (d) =>
+                  target.mismatch(d.meta, target.fields.keys.toSet()) == null,
+              policy: force ? RelationshipPolicy.serverFirst : relation.policy,
+            ),
+    );
+    ready = owner.initialize(model).then((_) => owner.load());
+  }
+
+  final DomainPanelSession session;
+  final PanelSurface surface;
+  late final SurfaceController owner;
+  late final Future<void> ready;
+  String get model =>
+      surface.placements['collection']!.content.definition.dataSchemaRef;
+  PanelContent get form => surface.placements['form']!.content;
+  bool get active => session.live && identical(session.active, this);
+  final _invalid = <int>{};
+  String? notice;
+  bool get available =>
+      _invalid.isEmpty &&
+      owner.snapshot?.isStale == false &&
+      owner.pendingWrite == null;
+  bool _guarding = false;
+
+  void projection(int id, bool changed, bool invalid) {
+    if (invalid) {
+      _invalid.add(id);
+    } else {
+      _invalid.remove(id);
+    }
+    if (changed && owner.currentVisit != null) {
+      notice = 'Schema changed. Draft discarded.';
+      owner.cancelEdit();
+      owner.returnToInitialPanel();
+    }
+  }
+
+  Map<String, Object?> inputs(PanelPlacementDef placement) =>
+      placement.project({
+        'selectedRecordId': owner.selectedRecordId,
+        'selectedRelatedId': owner.selectedRelatedId,
+        'selectedMapId': owner.selectedRelatedMapId,
+        'isSaving': owner.isSaving,
+        'draft': owner.draftRecord,
+      });
+
+  static String? _parent(String control) => switch (control) {
+    'parent_table' => 'tablex',
+    'parent_model' => 'modelx',
+    _ => null,
+  };
+  Map<String, Map<Object, String>> get choices {
+    final result = <String, Map<Object, String>>{};
+    for (final e in form.editors.entries) {
+      final parent = _parent(e.value.control);
+      if (parent != null) {
+        final rows = session.db.getModelSnapshot(
+          session.models[parent]!.owner.i,
+        );
+        result[e.key] = {
+          if (rows != null && !rows.isStale)
+            for (final r in rows.root.rowsByCode)
+              r['i'] as Object: r['n'].toString(),
+        };
+      } else if (e.value.control == 'datatypex') {
+        result[e.key] = session.dataTypes;
+      } else if (e.value.grant.catalog case final catalog?) {
+        result[e.key] = session.catalogs[catalog.group]!;
+      }
+    }
+    return result;
+  }
+
+  Map<String, PanelIssue> get issues {
+    final draft = owner.draftRecord;
+    if (draft == null) return const {};
+    final allowed = choices;
+    final errors = <String, PanelIssue>{};
+    for (final e in form.editors.entries) {
+      final key = e.key;
+      final value = draft[key];
+      final editor = e.value;
+      final type = session.models[model]!.fields[key]!.dt!;
+      final invalid =
+          editor.rules.any((r) => !r.accepts(value)) ||
+          (value != null &&
+              (editor.control == 'text'
+                  ? value is! String || !PanelEditor.fitsText(type, value)
+                  : editable(key) && !allowed[key]!.containsKey(value)));
+      if (invalid) {
+        errors[key] = PanelIssue(
+          code: 'field.invalid',
+          scope: PanelIssueScope.field,
+          placement: 'form',
+          field: key,
+          fallback: editor.control == 'text'
+              ? 'Enter a valid name.'
+              : 'Select an available value.',
+        );
+      }
+    }
+    return errors;
+  }
+
+  bool editable(String key) {
+    final editor = form.editors[key];
+    return editor != null &&
+        (_parent(editor.control) == null || owner.selectedRecordId == null);
+  }
+
+  int? _index(String action) {
+    final rows = owner.records;
+    final i = rows.indexWhere((r) => r['i'] == owner.selectedRecordId);
+    final target = switch (action) {
+      'first' => 0,
+      'previous' => i - 1,
+      'next' => i + 1,
+      'last' => rows.length - 1,
+      _ => -1,
+    };
+    return target >= 0 && target < rows.length && target != i ? target : null;
+  }
+
+  bool enabled(String action) => switch (action) {
+    'refresh' => !owner.isLoading && owner.pendingWrite == null,
+    'refresh_related' => owner.canOpenRelated && !owner.relatedLoading,
+    'back' => owner.canGoBack && owner.pendingWrite == null,
+    'cancel' => owner.currentVisit != null && owner.pendingWrite == null,
+    'edit' =>
+      available && owner.selectedRecordId != null && owner.currentVisit == null,
+    'create' => available,
+    'save' =>
+      available &&
+          owner.hasChanges &&
+          owner.conflicts.isEmpty &&
+          issues.isEmpty,
+    'select_row' => available,
+    'update_field' => owner.currentVisit != null,
+    'select_related' || 'select_mapx' => owner.canOpenRelated,
+    _ => available && _index(action) != null,
+  };
+
+  Future<bool> _discard(Future<bool> Function() confirm) async {
+    if (_guarding || owner.pendingWrite != null) return false;
+    if (!owner.hasChanges) return true;
+    final stamp = (owner.currentVisit, owner.draftRevision);
+    _guarding = true;
+    try {
+      return await confirm() &&
+          active &&
+          owner.pendingWrite == null &&
+          stamp == (owner.currentVisit, owner.draftRevision);
+    } finally {
+      _guarding = false;
+    }
+  }
+
+  void reveal(String key) {
+    if (!active ||
+        !surface.placements.containsKey(key) ||
+        key == 'form' && owner.currentVisit == null ||
+        key == owner.activePanel) {
+      return;
+    }
+    owner.navigateToPanel(key);
+  }
+
+  Future<void> dispatch(
+    PanelAction action,
+    String layout,
+    Future<bool> Function() confirm,
+  ) async {
+    final p = surface.placements[action.source];
+    if (!active ||
+        p?.events[action.event]?.action != action.name ||
+        !enabled(action.name)) {
+      return;
+    }
+    final args = action.arguments;
+    final rule = surface.transition(action.source, action.event, layout);
+    switch (action.name) {
+      case 'update_field':
+        final key = args['field'] as String;
+        if (!editable(key)) return;
+        final value = args['value'];
+        if (form.editors[key]!.control == 'text'
+            ? value is! String
+            : !choices[key]!.containsKey(value)) {
+          return;
+        }
+        owner.updateField(key, value, owner.currentVisit!);
+        return;
+      case 'select_mapx':
+      case 'select_related':
+        owner.selectRelatedRecord(
+          args['recordId'],
+          group: action.source == 'mapx'
+              ? 'mapx'
+              : surface.placements['related']!.relationship!.target == 'columnx'
+              ? 'columns'
+              : 'fields',
+        );
+        return;
+      case 'refresh':
+        await owner.load(force: true);
+        return;
+      case 'refresh_related':
+        await owner.loadRelated(force: true);
+        return;
+      case 'edit':
+        notice = null;
+        await owner.startEdit();
+      case 'create':
+        if (!await _discard(confirm) || !active || !available) return;
+        final before = (
+          owner.currentVisit,
+          owner.draftRevision,
+          owner.selectedRecordId,
+        );
+        try {
+          for (final e in form.editors.values) {
+            if (_parent(e.control) case final parent?) {
+              await session._loadLookup(session.models[parent]!.owner.i);
+            }
+          }
+        } catch (_) {
+          if (active) {
+            notice = 'Could not load parent choices. Try Create again.';
+            session.router.notify(owner.handle, owner);
+          }
+          return;
+        }
+        if (!active ||
+            !available ||
+            before !=
+                (
+                  owner.currentVisit,
+                  owner.draftRevision,
+                  owner.selectedRecordId,
+                )) {
+          return;
+        }
+        notice = null;
+        owner.returnToInitialPanel();
+        owner.startCreate();
+      case 'save':
+        await owner.save(
+          owner.draftRevision,
+          onFailure: (e) {
+            final id = owner.selectedRecordId;
+            if (e is QueryFailure && e.accessDenied && id != null) {
+              owner.retireSelection(id);
+            }
+          },
+        );
+        return;
+      case 'cancel':
+      case 'back':
+        if (action.source == 'form') {
+          if (!await _discard(confirm) || !active) return;
+          owner.cancelEdit();
+        }
+      default:
+        final id = action.name == 'select_row'
+            ? args['recordId']
+            : owner.records[_index(action.name)!]['i'];
+        if (id == null ||
+            !owner.records.any((row) => row['i'] == id) ||
+            !await _discard(confirm) ||
+            !active ||
+            !available ||
+            !owner.records.any((row) => row['i'] == id)) {
+          return;
+        }
+        owner.returnToInitialPanel();
+        owner.selectRecord(id);
+        reveal(rule?.push ?? 'inspection');
+        return;
+    }
+    if (rule != null) {
+      if (rule.push == null) {
+        owner.goBack();
+      } else {
+        reveal(rule.push!);
+      }
+    }
+  }
+}

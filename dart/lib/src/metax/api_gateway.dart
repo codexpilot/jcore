@@ -410,7 +410,70 @@ class ApiGateway {
     );
   }
 
-  Future<List<ApiModel>> _loadCatalogs(_ApiSession session) async {
+  /// Application-owned Workspaces synchronize catalogs without fetching UX.
+  Future<List<ApiModel>> syncModels() =>
+      _loadCatalogs(_requireSession(), includeReadOnly: true);
+
+  /// Resolve the ordered read projection and verify the registered write.
+  /// Editor grants come from the application, never from the returned columns.
+  Future<List<Metadata>> panelProjection(
+    ApiModel model, {
+    required Set<String> editors,
+  }) async {
+    final session = _requireSession();
+    final domain = selectedDomainId;
+    if (domain == null) throw const ApiException('Select a domain first.');
+    final fields = await _fields(session, model.readQueryId);
+    final editable = editors.isNotEmpty;
+    if (editable) {
+      final write = await _fields(session, model.writeQueryId);
+      if (!write.map((f) => f.code).toSet().containsAll(editors)) {
+        throw const ApiException('Missing authorized editor fields.');
+      }
+    }
+    if (!identical(_session, session) ||
+        selectedDomainId != domain ||
+        session.schemaModels[model.readQueryId] != model.id ||
+        editable && session.schemaModels[model.writeQueryId] != model.id) {
+      throw const ApiException('Invalid domain or operation owner.');
+    }
+    final catalog = {
+      for (final f in session.catalogFields[model.id] ?? const []) f['c']: f,
+    };
+    final projection = [
+      Metadata(
+        i: model.id,
+        c: model.code,
+        n: model.name,
+        t: model.modelType,
+        p: 0,
+      ),
+    ];
+    for (final item in fields) {
+      final f = catalog[item.code];
+      if (f == null || f['ftx'] is! int || f['dt'] is! int) {
+        throw ApiException(
+          'Missing field definition for ${model.code}.${item.code}.',
+        );
+      }
+      projection.add(
+        Metadata(
+          i: f['i'] as int,
+          c: item.code,
+          n: item.name,
+          t: f['ftx'],
+          p: model.id,
+          dt: f['dt'],
+        ),
+      );
+    }
+    return List.unmodifiable(projection);
+  }
+
+  Future<List<ApiModel>> _loadCatalogs(
+    _ApiSession session, {
+    bool includeReadOnly = false,
+  }) async {
     final responses = await Future.wait([
       _request('GET', '/api/versions'),
       _request('POST', '/api/core/getmodelx', headers: session.authHeaders),
@@ -430,12 +493,16 @@ class ApiGateway {
       versionHeaders[entry.value] = value;
     }
 
-    final models = _catalog(responses[1], responses[2]);
+    final models = _catalog(
+      responses[1],
+      responses[2],
+      includeReadOnly: includeReadOnly,
+    );
     final catalogFields = _fieldCatalog(responses[3]);
     for (final model in models.where((m) => m.code == 'domainx')) {
       session.domainCatalogQueries.addAll([
         model.readQueryId,
-        model.writeQueryId,
+        ?model.registeredWrite,
       ]);
     }
     session.versions.addAll(versionHeaders);
@@ -877,7 +944,11 @@ class ApiGateway {
         session.activationAttempt == owner.activationAttempts;
   }
 
-  List<ApiModel> _catalog(ApiResponse models, ApiResponse queries) {
+  List<ApiModel> _catalog(
+    ApiResponse models,
+    ApiResponse queries, {
+    required bool includeReadOnly,
+  }) {
     try {
       final reads = <int, Map<String, int>>{};
       final writes = <int, Map<String, int>>{};
@@ -913,12 +984,13 @@ class ApiGateway {
         final code = model['c'] as String;
         final read = reads[id]?['get$code'];
         final write = writes[id]?['set$code'];
-        if (read == null || write == null) continue;
+        if (read == null || write == null && !includeReadOnly) continue;
         enabled.add(
           ApiModel(
             id: id,
             code: code,
             name: model['n'] as String,
+            modelType: model['mtx'] as int? ?? 300000,
             readQueryId: read,
             writeQueryId: write,
             composedQueryIds: Set.unmodifiable(composed[id] ?? const <int>{}),
@@ -1044,7 +1116,7 @@ class ApiGateway {
               fields.any(
                 (field) => result.meta[field.position + 1].c != field.code,
               ))) {
-        throw const FormatException(
+        throw const ApiProjectionMismatch(
           'Result does not match the query projection.',
         );
       }

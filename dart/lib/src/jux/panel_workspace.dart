@@ -3,6 +3,7 @@
 library;
 
 import '../model/metadata.dart';
+import '../data/db_context.dart' show RelationshipPolicy;
 import '../registry/datatype_registry.dart';
 import 'ux_identity.dart';
 import 'catalog.dart';
@@ -30,6 +31,7 @@ final class PanelWorkspace {
     required Map<String, PanelModelContract> models,
     required Map<String, PanelControllerContract> controllers,
     required Set<PanelCatalog> catalogs,
+    Map<String, PanelRelationship> relationships = const {},
   }) {
     final root = _Node(json, 'workspace')
       ..only({'workspace', 'navigation', 'surfaces', 'panels'});
@@ -51,7 +53,14 @@ final class PanelWorkspace {
     );
     final surfaces = root.index(
       'surfaces',
-      (s) => PanelSurface._read(s, workspace.uix.i, panels, controllers),
+      (s) => PanelSurface._read(
+        s,
+        workspace.uix.i,
+        panels,
+        controllers,
+        models,
+        relationships,
+      ),
     );
     for (final d in workspace.destinations) {
       if (!surfaces.containsKey(d.viewKey)) {
@@ -137,7 +146,6 @@ final class PanelContent {
     this.actions,
     this.readQueryId,
     this.writeQueryId,
-    this.parentField,
     this.choices,
     this.editors,
     this.standard,
@@ -149,7 +157,6 @@ final class PanelContent {
   final List<ActionX> actions;
   final int readQueryId;
   final int? writeQueryId;
-  final String? parentField;
   final Map<String, PanelCatalog> choices;
   final Map<String, PanelEditor> editors;
   final PanelBody standard;
@@ -172,7 +179,6 @@ final class PanelContent {
       'dataSchemaRef',
       'readQueryId',
       'writeQueryId',
-      'parentField',
       'fields',
       'actions',
       'body',
@@ -196,10 +202,6 @@ final class PanelContent {
     if (form || node.has('writeQueryId')) {
       if (!form) node.fail('writeQueryId', 'only Forms can write');
       node.expect('writeQueryId', model.write!);
-    }
-    if (node.data['parentField'] != model.parentField ||
-        (model.parentField != null && uix != UIX.collectionPanel)) {
-      node.fail('parentField', 'invalid filter');
     }
     final sources = node.has('auxiliarySources')
         ? node.index('auxiliarySources', (src) {
@@ -347,7 +349,6 @@ final class PanelContent {
       List.unmodifiable(actions.values),
       model.read,
       form ? model.write : null,
-      model.parentField,
       Map.unmodifiable(choices),
       Map.unmodifiable(editors),
       parse('default'),

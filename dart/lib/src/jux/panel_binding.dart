@@ -27,9 +27,16 @@ final class PanelEditGrant {
         selected == 'display') {
       throw const FormatException('expected an unambiguous authorized editor');
     }
-    if (catalog != null
-        ? selected != 'typex_selector' || !const {1, 2, 3}.contains(type)
-        : selected == 'typex_selector' || !DataTypeRegistry.isValidText(type)) {
+    final valid = switch (selected) {
+      'typex_selector' => catalog != null && const {1, 2, 3}.contains(type),
+      'parent_model' ||
+      'parent_table' ||
+      'datatypex' => catalog == null && const {1, 2, 3}.contains(type),
+      'text' ||
+      'multiline' => catalog == null && DataTypeRegistry.isValidText(type),
+      _ => false,
+    };
+    if (!valid) {
       throw const FormatException('editor incompatible with projected type');
     }
     return selected;
@@ -60,6 +67,20 @@ final class PanelEditor {
   }
 }
 
+/// Granted by the host. Indirect joins are resolved by the scoped service.
+final class PanelRelationship {
+  const PanelRelationship({
+    required this.parent,
+    required this.target,
+    this.field,
+    this.policy = RelationshipPolicy.cacheFirst,
+  });
+
+  final String parent, target;
+  final String? field;
+  final RelationshipPolicy policy;
+}
+
 /// Descriptors are ordered in result order, independent of FieldX IDs.
 /// A host can supply these directly without any local model registry.
 final class PanelModelContract {
@@ -68,7 +89,7 @@ final class PanelModelContract {
     required this.owner,
     required List<Metadata> projection,
     this.write,
-    this.parentField,
+    this.allowStandalone = true,
     Map<String, PanelEditGrant> editors = const {},
   }) : projection = List.unmodifiable(projection),
        editors = Map.unmodifiable(editors) {
@@ -84,7 +105,7 @@ final class PanelModelContract {
   final int read;
   final int? write;
   final Metadata owner;
-  final String? parentField;
+  final bool allowStandalone;
   final List<Metadata> projection;
   final Map<String, PanelEditGrant> editors;
   late final Map<String, Metadata> fields = Map.unmodifiable({
@@ -115,7 +136,7 @@ final class PanelModelContract {
       }
       seen[field.c] = field;
     }
-    for (final key in {'i', ?parentField, ...requiredFields}) {
+    for (final key in {'i', ...requiredFields}) {
       final expected = fields[key];
       final actual = seen[key];
       if (expected == null ||

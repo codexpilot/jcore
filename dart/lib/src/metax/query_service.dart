@@ -11,6 +11,8 @@ class SessionQueryService implements jdata.IQueryService {
     this._allowsDomain,
     this._domainId,
     this._allowsUpdate,
+    this.readOnly = const {},
+    this.checkProjection,
   }) {
     // Auxiliary relationship sources grant only their validated read.
     for (final model in client.relatedModels) {
@@ -20,8 +22,11 @@ class SessionQueryService implements jdata.IQueryService {
       final service = QueryService(client: client, model: model);
       for (final queryId in {
         model.readQueryId,
-        model.writeQueryId,
-        ...model.composedQueryIds,
+        if (!readOnly.contains(model.code) &&
+            model.registeredWrite != null) ...[
+          model.writeQueryId,
+          ...model.composedQueryIds,
+        ],
       }) {
         final previous = _services[queryId];
         if (previous != null && previous.model.id != model.id) {
@@ -32,6 +37,8 @@ class SessionQueryService implements jdata.IQueryService {
     }
   }
 
+  final Set<String> readOnly;
+  final void Function(ApiModel, jdata.DataModel)? checkProjection;
   final bool Function(int)? _allowsDomain;
   final int? _domainId;
   final bool Function(int modelId, Object? recordId)? _allowsUpdate;
@@ -98,7 +105,11 @@ class SessionQueryService implements jdata.IQueryService {
             queryId: id,
             modelId: service.model.id,
             refreshesCache: id == service.model.readQueryId,
-            invalidatesModelIds: id == service.model.writeQueryId
+            completeCollection:
+                _domainId != null &&
+                _editors.contains(service.model.code) &&
+                id == service.model.readQueryId,
+            invalidatesModelIds: id == service.model.registeredWrite
                 ? _affected(service.model)
                 : const {},
           ),
@@ -144,10 +155,14 @@ class SessionQueryService implements jdata.IQueryService {
         !params.keys.any(
           const {'i', 'c', 'limit', 'after_i', '_capability'}.contains,
         )) {
-      return _collection(service, request);
+      final rows = await _collection(service, request);
+      _checkDomain();
+      checkProjection?.call(service.model, rows);
+      return rows;
     }
     final result = await service.executeQuery(queryId, request);
     _checkDomain();
+    if (read) checkProjection?.call(service.model, result);
     final projected = _project(result);
     if (!read && projected.data.length != result.data.length) {
       throw const ApiException('Saved record outside the selected domain.');
@@ -183,7 +198,7 @@ class SessionQueryService implements jdata.IQueryService {
         final a = first.meta[i];
         final b = page.meta[i];
         if ((a.i, a.c, a.t, a.p, a.dt) != (b.i, b.c, b.t, b.p, b.dt)) {
-          throw const ApiException(
+          throw const ApiProjectionMismatch(
             'Collection projection changed during refresh.',
           );
         }

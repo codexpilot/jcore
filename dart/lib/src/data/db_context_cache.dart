@@ -6,6 +6,7 @@ final class ModelQueryBinding {
     required this.queryId,
     required this.modelId,
     this.refreshesCache = false,
+    this.completeCollection = false,
     List<int> composedGroupIds = const [],
     Set<int> invalidatesModelIds = const {},
   }) : composedGroupIds = List.unmodifiable(composedGroupIds),
@@ -28,6 +29,9 @@ final class ModelQueryBinding {
   final int queryId;
   final int modelId;
   final bool refreshesCache;
+
+  /// The scoped query service exhausts all pages before publication.
+  final bool completeCollection;
   final List<int> composedGroupIds;
   final Set<int> invalidatesModelIds;
 }

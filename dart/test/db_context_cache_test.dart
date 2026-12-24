@@ -13,6 +13,116 @@ final _read = ModelQueryBinding(
 );
 
 void main() {
+  group('Related collection reads', () {
+    late DbContext db;
+    late _CacheService service;
+    bool allowed = true;
+    bool compatible = true;
+    var result = _model(_modelId, [7]);
+    void bind({bool complete = true, bool page = false}) {
+      service = _CacheService(
+        flat: (_, params) async {
+          if (params.isEmpty) {
+            final full = _model(_modelId, [7, 8]);
+            return page
+                ? DataModel(
+                    meta: full.meta,
+                    data: full.data,
+                    pagination: const Pagination(
+                      limit: 2,
+                      offset: 0,
+                      hasMore: true,
+                    ),
+                  )
+                : full;
+          }
+          expect(params, {'i': BigInt.from(7)});
+          return result;
+        },
+      );
+      db = DbContext(queryService: service)
+        ..registerModelQueries([
+          ModelQueryBinding(
+            queryId: 207,
+            modelId: _modelId,
+            refreshesCache: true,
+            completeCollection: complete,
+          ),
+          ModelQueryBinding(
+            queryId: 208,
+            modelId: _modelId,
+            invalidatesModelIds: {_modelId},
+          ),
+        ]);
+      final sub = _subscribe(db, 'standalone', (_) {});
+      addTearDown(sub.close);
+    }
+
+    Future<DataModel> read({
+      int id = 7,
+      RelationshipPolicy policy = RelationshipPolicy.cacheFirst,
+    }) => db.readRelated(
+      queryId: 207,
+      modelId: _modelId,
+      field: 'i',
+      parentId: BigInt.from(id),
+      authorized: () => allowed,
+      compatible: (_) => compatible,
+      policy: policy,
+    );
+    setUp(() {
+      allowed = compatible = true;
+      result = _model(_modelId, [7]);
+    });
+    test('complete matching and empty subsets are local and never replace the full snapshot', () async {
+      bind();
+      final full = await db.refreshModel(_modelId);
+      expect((await read()).data, [
+        [7],
+      ]);
+      expect((await read(id: 9)).data, isEmpty);
+      expect(service.flatCalls, [207]);
+      await read(policy: RelationshipPolicy.serverFirst);
+      expect(service.flatCalls, [207, 207]);
+      expect(db.getModelSnapshot(_modelId), same(full));
+      expect(full.root.data, hasLength(2));
+    });
+    for (final situation in ['partial', 'page', 'stale', 'incompatible']) {
+      test('$situation snapshots require a filtered server read', () async {
+        bind(complete: situation != 'partial', page: situation == 'page');
+        await db.refreshModel(_modelId);
+        if (situation == 'stale') db.markQueryWritten(208);
+        compatible = situation != 'incompatible';
+        expect((await read()).data, [
+          [7],
+        ]);
+        expect(service.flatCalls, [207, 207]);
+        expect(db.getCachedModel(_modelId)!.data, hasLength(2));
+      });
+    }
+    test('denied access precedes the cache and the transport', () async {
+      bind();
+      allowed = false;
+      await expectLater(read(), throwsStateError);
+      expect(service.flatCalls, isEmpty);
+      await db.refreshModel(_modelId);
+      await expectLater(read(), throwsStateError);
+      expect(service.flatCalls, [207]);
+    });
+    test(
+      'rejects the wrong parent and an expired grant during a read',
+      () async {
+        bind();
+        result = _model(_modelId, [8]);
+        await expectLater(read(), throwsFormatException);
+        result = _model(_modelId, [7]);
+        final future = read();
+        allowed = false;
+        await expectLater(future, throwsStateError);
+        expect(db.getModelSnapshot(_modelId), isNull);
+      },
+    );
+  });
   group('DbContext ModelX cache', () {
     test(
       'shares a refresh and evicts the snapshot on the last close',
@@ -392,7 +502,7 @@ class _CacheService implements IQueryService {
 
   @override
   Future<DataModel> executeQuery(int queryId, Map<String, dynamic> params) {
-    if (queryId != 208) {
+    if (queryId != 208 && !params.containsKey('i')) {
       expect(
         params,
         isEmpty,

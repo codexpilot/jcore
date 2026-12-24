@@ -2,6 +2,7 @@ import 'package:jcore/data.dart' show DbContext;
 import 'package:jcore/jux.dart';
 
 import 'api_gateway.dart';
+import 'panel_session.dart';
 import 'metax_input.dart';
 import 'api_models.dart';
 import 'workspace_schema.dart';
@@ -28,6 +29,7 @@ final class JuxAppController {
     required this.appId,
     required this.client,
     this.validateSchema,
+    this.panelLoader,
     this.scope = WorkspaceScope.channel,
   }) {
     handle = router.register(appId, this);
@@ -35,6 +37,10 @@ final class JuxAppController {
 
   final void Function(WorkspaceSchema)? validateSchema;
   final WorkspaceScope scope;
+  final DomainPanelLoader? panelLoader;
+  List<ApiModel>? _models;
+  DomainPanelSession? _panels;
+  DomainPanelSession? get panels => _panels;
   final String appId;
   final ApiGateway client;
   final router = StateRouter();
@@ -88,10 +94,19 @@ final class JuxAppController {
     final generation = ++_generation;
     _publish(JuxAppStage.syncing);
     try {
-      final catalog = await client.syncWorkspace();
-      if (_disposed || generation != _generation) return;
-      validateSchema?.call(catalog.ux);
-      _catalog = catalog;
+      if (panelLoader != null) {
+        if (scope != WorkspaceScope.domain) {
+          throw StateError('Domain required.');
+        }
+        final models = await client.syncModels();
+        if (_disposed || generation != _generation) return;
+        _models = models;
+      } else {
+        final catalog = await client.syncWorkspace();
+        if (_disposed || generation != _generation) return;
+        validateSchema?.call(catalog.ux);
+        _catalog = catalog;
+      }
       _data = JuxSessionData._(client);
       _publish(JuxAppStage.selectingScope);
     } catch (error) {
@@ -117,7 +132,19 @@ final class JuxAppController {
         await client.selectDomain(id);
         if (_disposed || generation != _generation) return;
       }
-      _attach('main', id);
+      if (panelLoader case final loader?) {
+        if (!_allows(id) || client.selectedDomainId != id) {
+          throw StateError('Unavailable workspace domain.');
+        }
+        final bound = await loader(client, id, _models!);
+        if (_disposed || generation != _generation) {
+          bound.dispose();
+          return;
+        }
+        _panels = bound;
+      } else {
+        _attach('main', id);
+      }
       _publish(JuxAppStage.active);
     } catch (error) {
       if (_disposed || generation != _generation) return;
@@ -248,11 +275,33 @@ final class JuxAppController {
     return true;
   }
 
+  Future<void> changeDomain({Future<bool> Function()? confirmDiscard}) async {
+    final session = _panels;
+    if (session == null ||
+        !await session.mayLeave(confirmDiscard) ||
+        _disposed ||
+        _panels != session) {
+      return;
+    }
+    _generation++;
+    _panels = null;
+    session.dispose();
+    _publish(JuxAppStage.selectingScope);
+  }
+
   Future<void> signOut({Future<bool> Function()? confirmDiscard}) async {
     if (_disposed ||
         (stage != JuxAppStage.syncFailed &&
             stage != JuxAppStage.syncing &&
-            _catalog == null)) {
+            _catalog == null &&
+            _models == null)) {
+      return;
+    }
+    final session = _panels;
+    if (session != null &&
+        (!await session.mayLeave(confirmDiscard) ||
+            _disposed ||
+            _panels != session)) {
       return;
     }
     final owners = _windows.values.map((w) => w.workspace);
@@ -287,6 +336,9 @@ final class JuxAppController {
     _data?._closed = true;
     _data = null;
     _catalog = null;
+    _models = null;
+    _panels?.dispose();
+    _panels = null;
   }
 
   void dispose() {

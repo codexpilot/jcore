@@ -10,12 +10,8 @@ void main() {
   final name = field(8, 'title', 10000);
   final parent = field(9, 'owner', 3);
   final projection = [owner, id, name, parent];
-  PanelModelContract bind(List<Metadata> meta) => PanelModelContract(
-    read: 300,
-    owner: owner,
-    parentField: 'owner',
-    projection: meta,
-  );
+  PanelModelContract bind(List<Metadata> meta) =>
+      PanelModelContract(read: 300, owner: owner, projection: meta);
 
   test('binds query-local fields without model classes or sample rows', () {
     final contract = bind(projection);
@@ -36,13 +32,13 @@ void main() {
     );
   });
 
-  test('rejects a wrong owner, duplicate code or ID and missing filters', () {
+  test('rejects a wrong owner, duplicate code or ID and missing identity', () {
     for (final broken in [
       [Metadata(i: 7, c: 'items', n: '', t: 300000, p: 0), id, name, parent],
       [owner, id, field(8, 'title', 10000, parent: 7), parent],
       [...projection, field(10, 'title', 10000)],
       [...projection, field(8, 'other', 10000)],
-      [owner, id, name],
+      [owner, id, id],
       [owner, name, parent],
     ]) {
       expect(() => bind(broken), throwsFormatException);

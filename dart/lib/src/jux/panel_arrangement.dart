@@ -116,6 +116,8 @@ final class PanelSurface {
     int workspace,
     Map<String, PanelContent> panels,
     Map<String, PanelControllerContract> controllers,
+    Map<String, PanelModelContract> models,
+    Map<String, PanelRelationship> relationships,
   ) {
     node.only({
       'key',
@@ -145,8 +147,31 @@ final class PanelSurface {
     final p = node.child('placements');
     final placements = <String, PanelPlacementDef>{
       for (final key in p.data.keys)
-        key: PanelPlacementDef._read(key, p.child(key), panels, contract),
+        key: PanelPlacementDef._read(
+          key,
+          p.child(key),
+          panels,
+          contract,
+          models,
+          relationships,
+        ),
     };
+    for (final placement in placements.values) {
+      final relation = placement.relationship;
+      if (relation == null) continue;
+      final source = placement.inputs['parentId'];
+      if (placement.inputs['selectedId'] == source ||
+          !placements.values.any(
+            (parent) =>
+                parent.relationship == null &&
+                parent.content.definition.dataSchemaRef == relation.parent &&
+                parent.inputs['selectedId'] == source,
+          )) {
+        p
+            .child(placement.key)
+            .fail('inputs.parentId', 'wrong relationship owner');
+      }
+    }
     final initial = node.oneOf('initialPlacement', placements.keys);
     final l = node.child('layouts')..only(_kinds.keys);
     if (!l.has('L1')) l.fail('L1', 'required');
@@ -214,6 +239,7 @@ final class PanelArrangement {
     this.resizeColumns,
     this.resizeStack,
     this.minimumBars,
+    this.initialCenterShare,
   );
   final String code;
   final SurfaceLayoutDefinition geometry;
@@ -224,6 +250,7 @@ final class PanelArrangement {
   final Map<String, PanelLimit> widths, heights;
   final bool resizeColumns, resizeStack;
   final int minimumBars;
+  final double? initialCenterShare;
 
   int modeThreshold(int bars) => _floor(modesByBars, bars < 2 ? 2 : bars);
   Map<String, PanelMode> modes(int bars) => modesByBars[modeThreshold(bars)]!;
@@ -262,6 +289,7 @@ final class PanelArrangement {
       'heights',
       'resizeColumns',
       'resizeStack',
+      'initialCenterShare',
       'fallbacks',
     });
     final geometry = SurfaceLayoutDefinition.forKind(_kinds[code]!);
@@ -348,6 +376,12 @@ final class PanelArrangement {
     if (fallbacks.contains(code) || !fallbacks.every(layouts.contains)) {
       node.fail('fallbacks', 'invalid layout');
     }
+    final share = node.has('initialCenterShare')
+        ? node.get<num>('initialCenterShare').toDouble()
+        : null;
+    if (share != null && (code != 'L4' || !(share > 0 && share < 1))) {
+      node.fail('initialCenterShare', 'expected L4 share between zero and one');
+    }
     return PanelArrangement._(
       code,
       geometry,
@@ -360,6 +394,7 @@ final class PanelArrangement {
       !node.has('resizeColumns') || node.get<bool>('resizeColumns'),
       !node.has('resizeStack') || node.get<bool>('resizeStack'),
       minimumBars,
+      share,
     );
   }
 }

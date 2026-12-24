@@ -2,6 +2,7 @@
 library;
 
 export 'src/metax/app_controller.dart';
+export 'src/metax/panel_session.dart';
 export 'src/metax/field_rules.dart';
 export 'src/metax/api_gateway.dart';
 export 'src/metax/metax_input.dart';

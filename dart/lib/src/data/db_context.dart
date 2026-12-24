@@ -18,6 +18,8 @@ part 'db_context_metadata.dart';
 part 'db_context_queries.dart';
 part 'db_context_records.dart';
 
+enum RelationshipPolicy { cacheFirst, serverFirst }
+
 /// Coordinates metadata, query results, and drafts for one session.
 ///
 /// Create a context for each session and inject it into its consumers. The
@@ -153,6 +155,70 @@ class DbContext {
   QueryX getModelListQuery(int modelId) =>
       _collectionQuery(modelId) ??
       (throw StateError('No list query found for model $modelId'));
+
+  /// A dependent read never publishes a filtered list as a model snapshot.
+  /// Only a registered, complete collection with matching authorization and
+  /// projection may answer it locally. The host supplies the relationship.
+  Future<DataModel> readRelated({
+    required int queryId,
+    required int modelId,
+    required String field,
+    required Object parentId,
+    required bool Function() authorized,
+    required bool Function(DataModel) compatible,
+    RelationshipPolicy policy = RelationshipPolicy.cacheFirst,
+  }) async {
+    final binding = modelQuery(queryId);
+    final scope = _scope;
+    void check() {
+      _requireScope(scope);
+      if (!authorized() ||
+          binding == null ||
+          binding.modelId != modelId ||
+          binding.invalidatesModelIds.isNotEmpty ||
+          binding.composedGroupIds.isNotEmpty) {
+        throw StateError('Relationship is unavailable in this scope.');
+      }
+    }
+
+    check();
+    bool matches(Object? value) =>
+        value == parentId ||
+        (value is int || value is BigInt) &&
+            (parentId is int || parentId is BigInt) &&
+            value.toString() == parentId.toString();
+    final snap = getModelSnapshot(modelId);
+    if (policy == RelationshipPolicy.cacheFirst &&
+        binding!.refreshesCache &&
+        binding.completeCollection &&
+        snap != null &&
+        !snap.isStale &&
+        snap.root.isSuccess &&
+        snap.root.pagination == null &&
+        compatible(snap.root)) {
+      final column = snap.root.columnIndexByCode(field);
+      if (column >= 0) {
+        return DataModel(
+          meta: snap.root.meta,
+          data: snap.root.data.where((r) => matches(r[column])).toList(),
+        );
+      }
+    }
+    final rows = await executeQuery(
+      queryId: queryId,
+      op: {field: parentId},
+      cache: false,
+    );
+    check();
+    final column = rows.columnIndexByCode(field);
+    if (!rows.isSuccess ||
+        rows.modelId != modelId ||
+        column < 0 ||
+        rows.data.any((r) => !matches(r[column]))) {
+      throw const FormatException('Invalid dependent collection.');
+    }
+    return rows;
+  }
 
   /// Fetches and caches the result of the designated list query.
   Future<DataModel> fetchModelList({
