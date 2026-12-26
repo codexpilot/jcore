@@ -63,6 +63,7 @@ export 'src/jux/ux_identity.dart';
 export 'src/jux/ux_messages.dart';
 export 'src/jux/dimension_set.dart';
 export 'src/jux/collection_view.dart';
+export 'src/jux/collection_query.dart';
 export 'src/jux/dimension_resolver.dart';
 export 'src/jux/collection_layout_resolver.dart';
 

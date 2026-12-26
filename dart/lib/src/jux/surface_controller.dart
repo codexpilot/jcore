@@ -9,6 +9,7 @@ import '../data/edited_values.dart';
 import '../data/query_service.dart';
 import '../data/record_x.dart';
 import '../model/data_model.dart';
+import 'collection_query.dart';
 import 'state_router.dart';
 import 'mapx_owner_matcher.dart';
 import 'visit_token.dart';
@@ -107,6 +108,8 @@ class SurfaceController {
   final int? _relatedItemsQueryId;
   final String? _relatedItemsKind;
   final List<String> _panelHistory = [];
+  final _collectionQueries =
+      <String, ({CollectionQuery query, bool related})>{};
   ModelCacheSubscription? _cacheSubscription;
   ModelCacheSnapshot? _snapshot;
   Object? _selectedRecordId;
@@ -219,6 +222,20 @@ class SurfaceController {
       for (final entry in draft.toJson().entries)
         entry.key: freezeEditedValue(entry.value),
     });
+  }
+
+  /// A panel definition may be reused in several independent placements.
+  CollectionQuery collectionQuery(String placement) =>
+      _collectionQueries[placement]?.query ?? const CollectionQuery();
+
+  void setCollectionQuery(
+    String placement,
+    CollectionQuery query, {
+    required bool related,
+  }) {
+    if (!_live || _isActive?.call() == false) return;
+    _collectionQueries[placement] = (query: query, related: related);
+    _notifyChange({'collection.$placement': query});
   }
 
   /// Get collection view preference for a panel ('auto' or mode code 1/2/3).
@@ -517,6 +534,7 @@ class SurfaceController {
   }
 
   void _clearRelated() {
+    _collectionQueries.removeWhere((_, entry) => entry.related);
     _relatedStale = false;
     _relatedGeneration++;
     _relatedLoading = false;

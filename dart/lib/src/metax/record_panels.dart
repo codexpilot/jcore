@@ -257,8 +257,46 @@ final class RecordPanels {
         (_parent(editor.control) == null || owner.selectedRecordId == null);
   }
 
-  int? _index(String action) {
-    final rows = owner.records;
+  /// Resolve record navigation and the visible page from the same row order.
+  /// The retained surface stores only the controls, never a second snapshot.
+  ({CollectionPage page, List<Map<String, dynamic>> rows}) collection(
+    String key,
+  ) {
+    final placement = surface.placements[key]!;
+    final source = switch (key) {
+      'collection' => owner.records,
+      'related' => owner.relatedRecords,
+      'mapx' => owner.relatedMaps,
+      _ => throw ArgumentError.value(key, 'key'),
+    };
+    final query = owner.collectionQuery(key);
+    final fields = placement.content.definition.fields.map(
+      (field) => field.key,
+    );
+    final rows = query.apply(source, fields);
+    return (page: CollectionPage(query, rows.length), rows: rows);
+  }
+
+  void changeCollection(String key, CollectionQuery query) {
+    final placement = surface.placements[key];
+    if (!active ||
+        placement == null ||
+        placement.content.definition.uix != UIX.collectionPanel) {
+      return;
+    }
+    final field = query.sortBy;
+    if (field != null &&
+        !placement.content.definition.fields.any((f) => f.key == field)) {
+      return;
+    }
+    owner.setCollectionQuery(
+      key,
+      query,
+      related: placement.relationship != null,
+    );
+  }
+
+  int? _index(String action, List<Map<String, dynamic>> rows) {
     final i = rows.indexWhere((r) => r['i'] == owner.selectedRecordId);
     final target = switch (action) {
       'first' => 0,
@@ -270,7 +308,10 @@ final class RecordPanels {
     return target >= 0 && target < rows.length && target != i ? target : null;
   }
 
-  bool enabled(String action) => switch (action) {
+  bool enabled(
+    String action, {
+    List<Map<String, dynamic>>? orderedRows,
+  }) => switch (action) {
     'refresh' => !owner.isLoading && owner.pendingWrite == null,
     'refresh_related' => owner.canOpenRelated && !owner.relatedLoading,
     'open_related' || 'open_rules' =>
@@ -288,7 +329,10 @@ final class RecordPanels {
     'select_row' => available,
     'update_field' => owner.currentVisit != null,
     'select_related' || 'select_mapx' => owner.canOpenRelated,
-    _ => available && _index(action) != null,
+    _ =>
+      _steps.contains(action) &&
+          available &&
+          _index(action, orderedRows ?? collection('collection').rows) != null,
   };
 
   Future<bool> _discard(Future<bool> Function() confirm) async {
@@ -430,16 +474,22 @@ final class RecordPanels {
           owner.cancelEdit();
         }
       default:
-        final id = action.name == 'select_row'
-            ? args['recordId']
-            : owner.records[_index(action.name)!]['i'];
+        final result = collection('collection');
+        final index = action.name == 'select_row'
+            ? result.rows.indexWhere((r) => r['i'] == args['recordId'])
+            : _index(action.name, result.rows);
+        if (index == null || index < 0) return;
+        final id = result.rows[index]['i'];
         if (id == null ||
-            !owner.records.any((row) => row['i'] == id) ||
             !await _discard(confirm) ||
             !active ||
             !available ||
             !owner.records.any((row) => row['i'] == id)) {
           return;
+        }
+        final page = index ~/ CollectionQuery.pageSize;
+        if (page != result.page.query.page) {
+          changeCollection('collection', result.page.query.atPage(page));
         }
         owner.returnToInitialPanel();
         owner.selectRecord(id);
