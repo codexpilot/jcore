@@ -9,6 +9,7 @@ final class PanelEditGrant {
     this.catalog,
     this.mandatory = const {},
     this.initialValue,
+    this.validate,
   });
 
   final Set<String> controls;
@@ -16,6 +17,8 @@ final class PanelEditGrant {
   final PanelCatalog? catalog;
   final Set<PanelRule> mandatory;
   final Object? initialValue;
+  final String? Function(Map<String, dynamic> draft, PanelContent form)?
+  validate;
 
   String resolve(String requested, int type) {
     final selected = requested == 'auto'
@@ -28,7 +31,9 @@ final class PanelEditGrant {
       throw const FormatException('expected an unambiguous authorized editor');
     }
     final valid = switch (selected) {
+      'dimensional_typex_selector' ||
       'typex_selector' => catalog != null && const {1, 2, 3}.contains(type),
+      'int64' => catalog == null && type == 3,
       'parent_model' ||
       'parent_table' ||
       'datatypex' => catalog == null && const {1, 2, 3}.contains(type),

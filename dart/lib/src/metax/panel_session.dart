@@ -5,6 +5,7 @@ import 'package:jcore/jux.dart';
 
 import 'api_gateway.dart';
 import 'api_models.dart';
+import 'metax_input.dart' show parseFieldInput;
 import 'query_service.dart';
 
 part 'record_panels.dart';
@@ -170,6 +171,7 @@ final class DomainPanelSession {
     } else {
       editor.owner.resume();
     }
+    if (key == 'tablex') unawaited(loadTableColumnCounts());
     router.notify(handle, this);
   }
 
@@ -206,6 +208,111 @@ final class DomainPanelSession {
   }
 
   final _lookups = <int, ModelCacheSubscription>{};
+  ModelCacheSubscription? _tableColumnCountsSubscription;
+  Map<String, int>? _tableColumnCounts;
+  Future<void>? _tableColumnCountsPending;
+  bool _tableColumnCountsLoading = false;
+  bool _tableColumnCountsReloadRequested = false;
+
+  Map<String, int>? get tableColumnCounts => _tableColumnCounts;
+  bool get tableColumnCountsLoading => _tableColumnCountsLoading;
+
+  void _watchTableColumnCounts() {
+    final columnModel = models['columnx'];
+    if (columnModel == null || _tableColumnCountsSubscription != null) return;
+    _tableColumnCountsSubscription = db.subscribeModel(
+      modelId: columnModel.owner.i,
+      uxId: document.workspace.key,
+      instanceId: '${document.workspace.key}.$domain',
+      dataSource: 'table-card-column-counts',
+      onChanged: (snapshot) {
+        if (!live) {
+          return;
+        }
+        if (snapshot == null ||
+            snapshot.isStale ||
+            !snapshot.root.isSuccess ||
+            snapshot.root.pagination != null) {
+          final hadCounts = _tableColumnCounts != null;
+          _tableColumnCounts = null;
+          _tableColumnCountsReloadRequested =
+              snapshot?.isStale == true && _tableColumnCountsLoading;
+          if (hadCounts) router.notify(handle, this);
+          if (snapshot?.isStale == true &&
+              _tableColumnCountsSubscription != null &&
+              !_tableColumnCountsLoading) {
+            unawaited(loadTableColumnCounts());
+          }
+          return;
+        }
+        // A background refresh can change the schema of a retained TableX
+        // edit even when the ColumnX destination has never been opened.
+        _observe(columnModel.owner.i, snapshot.root);
+        _tableColumnCountsReloadRequested = false;
+        _publishTableColumnCounts(_countColumns(snapshot.root));
+      },
+    );
+  }
+
+  Map<String, int> _countColumns(DataModel rows) {
+    final counts = <String, int>{};
+    final parentIndex = rows.columnIndexByCode('txi');
+    if (parentIndex < 0) {
+      throw const FormatException('ColumnX projection is missing txi.');
+    }
+    for (final row in rows.data) {
+      final parent = row[parentIndex];
+      if (parent != null) {
+        counts.update('$parent', (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    return Map.unmodifiable(counts);
+  }
+
+  void _publishTableColumnCounts(Map<String, int> counts) {
+    final changed =
+        _tableColumnCounts == null ||
+        _tableColumnCounts!.length != counts.length ||
+        counts.entries.any(
+          (entry) => _tableColumnCounts![entry.key] != entry.value,
+        );
+    _tableColumnCounts = counts;
+    _tableColumnCountsLoading = false;
+    if (changed) router.notify(handle, this);
+  }
+
+  Future<void> loadTableColumnCounts() {
+    if (!live || !models.containsKey('columnx')) return Future.value();
+    final modelId = models['columnx']!.owner.i;
+    final pending = _tableColumnCountsPending;
+    if (pending != null) return pending;
+    // subscribeModel publishes a cached snapshot synchronously, and publishes
+    // every successful refresh before its Future completes. Group rows once.
+    _watchTableColumnCounts();
+    if (_tableColumnCounts != null) return Future.value();
+    _tableColumnCountsLoading = true;
+    router.notify(handle, this);
+    final future = () async {
+      try {
+        await db.refreshModel(modelId);
+      } catch (error) {
+        if (live && error is ProjectionMismatch) _observe(modelId, null);
+      } finally {
+        _tableColumnCountsPending = null;
+        if (_tableColumnCountsLoading && live) {
+          _tableColumnCountsLoading = false;
+          router.notify(handle, this);
+        }
+        if (_tableColumnCountsReloadRequested && live) {
+          _tableColumnCountsReloadRequested = false;
+          unawaited(loadTableColumnCounts());
+        }
+      }
+    }();
+    _tableColumnCountsPending = future;
+    return future;
+  }
+
   Future<void> _loadLookup(int id) async {
     _lookups.putIfAbsent(
       id,
@@ -272,6 +379,8 @@ final class DomainPanelSession {
       sub.close();
     }
     _lookups.clear();
+    _tableColumnCountsSubscription?.close();
+    _tableColumnCountsSubscription = null;
     router.release(handle);
     db.clear();
   }

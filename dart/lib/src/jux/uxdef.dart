@@ -418,6 +418,7 @@ final class DesktopPanels {
             itemsQuery <= 0 ||
             !{
               'table_columns',
+              'model_fields',
               'field_columns',
               'column_fields',
             }.contains(itemsKind) ||

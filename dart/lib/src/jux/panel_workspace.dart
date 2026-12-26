@@ -8,6 +8,7 @@ import '../registry/datatype_registry.dart';
 import 'ux_identity.dart';
 import 'catalog.dart';
 import 'collection_view.dart';
+import 'dimension_set.dart';
 import 'surface_layout.dart';
 import 'uxdef.dart';
 
@@ -33,8 +34,23 @@ final class PanelWorkspace {
     required Set<PanelCatalog> catalogs,
     Map<String, PanelRelationship> relationships = const {},
   }) {
-    final root = _Node(json, 'workspace')
-      ..only({'workspace', 'navigation', 'surfaces', 'panels'});
+    final root = _Node(
+      json,
+      'workspace',
+    )..only({'workspace', 'navigation', 'dimensionSets', 'surfaces', 'panels'});
+    final dimensions = <String, DimensionSet>{};
+    if (root.has('dimensionSets')) {
+      final sets = root.child('dimensionSets');
+      for (final key in sets.data.keys) {
+        if (key.trim().isEmpty) sets.fail(key, 'empty name');
+        final set = sets.child(key);
+        final definition = DimensionSet.fromJson(set.data, set.path);
+        if (!catalogs.any((c) => c.group == definition.typexGroup)) {
+          set.fail('typexGroup', 'unauthorized catalog');
+        }
+        dimensions[key] = definition;
+      }
+    }
     final header = root.child('workspace');
     if (header.has('primaryDestinations')) {
       header.strings('primaryDestinations');
@@ -49,7 +65,7 @@ final class PanelWorkspace {
     nav.oneOf('defaultPlacement', {'left', 'right', 'bottom'});
     final panels = root.index(
       'panels',
-      (p) => PanelContent._read(p, models, catalogs),
+      (p) => PanelContent._read(p, models, catalogs, dimensions),
     );
     final surfaces = root.index(
       'surfaces',
@@ -87,6 +103,8 @@ enum ActionXPriority { pinned, primary, secondary }
 
 enum ActionXIcon {
   refresh,
+  related,
+  rules,
   add,
   back,
   edit,
@@ -169,6 +187,7 @@ final class PanelContent {
     _Node node,
     Map<String, PanelModelContract> models,
     Set<PanelCatalog> catalogs,
+    Map<String, DimensionSet> dimensions,
   ) {
     node.only({
       'key',
@@ -227,18 +246,39 @@ final class PanelContent {
     final choices = <String, PanelCatalog>{};
     final editors = <String, PanelEditor>{};
     final fields = node.index('fields', (f) {
-      f.only({'key', 'label', 'control', 'source', 'readOnly', 'rules'});
+      f.only({
+        'key',
+        'label',
+        'control',
+        'source',
+        'readOnly',
+        'rules',
+        'dimensionSet',
+        'dimensionStyle',
+      });
       final key = f.text('key');
       final field = model.fields[key] ?? f.fail('key', 'unknown field');
       final requested = f.text('control');
       final readOnly = f.get<bool>('readOnly');
+      final grant = model.editors[key];
+      if (f.has('source')) {
+        final source = sources[f.text('source')];
+        if (source == null || source != grant?.catalog) {
+          f.fail('source', 'unauthorized source');
+        }
+        choices[key] = source;
+      }
       if (readOnly) {
         if (requested != 'display') f.fail('control', 'expected display');
         if (f.has('rules')) f.fail('rules', 'only editable Form fields');
-        if (f.has('source')) f.fail('source', 'expected a selector');
+        if (f.has('source') && uix != UIX.inspectionPanel) {
+          f.fail('source', 'expected an Inspection label');
+        }
+        if (f.has('dimensionSet') || f.has('dimensionStyle')) {
+          f.fail('dimensionSet', 'expected a dimensional selector');
+        }
         return FieldBinding.fromJson(f.data, f.path);
       }
-      final grant = model.editors[key];
       if (!form || grant == null) {
         f.fail('control', 'unsupported access to $key');
       }
@@ -248,14 +288,16 @@ final class PanelContent {
       } on FormatException catch (e) {
         f.fail('control', e.message);
       }
-      if (grant.catalog != null) {
-        final source = sources[f.text('source')];
-        if (source == null || source != grant.catalog) {
-          f.fail('source', 'unauthorized source');
+      if (grant.catalog != null && !f.has('source')) {
+        f.fail('source', 'missing catalog source');
+      }
+      if (control == 'dimensional_typex_selector') {
+        final set = dimensions[f.text('dimensionSet')];
+        if (set == null || set.typexGroup != grant.catalog?.group) {
+          f.fail('dimensionSet', 'unknown set or incompatible catalog');
         }
-        choices[key] = source;
-      } else if (f.has('source')) {
-        f.fail('source', 'only a selector can read a catalog');
+      } else if (f.has('dimensionSet') || f.has('dimensionStyle')) {
+        f.fail('dimensionSet', 'expected a dimensional selector');
       }
       final rules = <PanelRule>{};
       if (f.has('rules')) {
@@ -270,7 +312,11 @@ final class PanelContent {
         }
       }
       editors[key] = PanelEditor._(control, grant, rules);
-      return FieldBinding.fromJson({...f.data, 'control': control}, f.path);
+      return FieldBinding.fromJson(
+        {...f.data, 'control': control},
+        f.path,
+        dimensionSets: dimensions,
+      );
     });
     final actions = node.index(
       'actions',

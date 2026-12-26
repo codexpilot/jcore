@@ -278,6 +278,7 @@ class ApiGateway {
           parentCode,
         ) = switch (desktop.relatedItemsKind) {
           'table_columns' => ('tablex', 'columnx', 'txi'),
+          'model_fields' => ('modelx', 'fieldx', 'mxi'),
           'field_columns' => ('fieldx', 'columnx', 'txi'),
           'column_fields' => ('columnx', 'fieldx', 'mxi'),
           _ => throw ApiException('${surface.key} has invalid related items.'),

@@ -58,6 +58,8 @@ final class JuxAppController {
   JuxAppStage get stage => _stage;
   String? get error => _error;
   JuxSessionData? get data => _data;
+  String? get selectedDomainName =>
+      _data?._domainsById[client.selectedDomainId]?.name;
   JuxWindow? window([String id = 'main']) => _windows[id];
   int? get channelId => window()?.channelId;
   WorkspaceController? get workspace => window()?.workspace;

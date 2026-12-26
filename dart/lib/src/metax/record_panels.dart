@@ -26,6 +26,8 @@ final PanelControllerContract _contract = (
       'save',
       'cancel',
       'back',
+      'open_related',
+      'open_rules',
       ..._steps,
     ])
       key: _action(key),
@@ -161,13 +163,24 @@ final class RecordPanels {
     }
   }
 
+  // Defaults are visible during creation without turning an untouched
+  // field into a change in the sparse write.
+  Map<String, dynamic>? get _draft {
+    final draft = owner.draftRecord;
+    if (draft == null || owner.selectedRecordId != null) return draft;
+    return Map<String, dynamic>.unmodifiable({
+      for (final e in form.editors.entries) e.key: ?e.value.grant.initialValue,
+      ...draft,
+    });
+  }
+
   Map<String, Object?> inputs(PanelPlacementDef placement) =>
       placement.project({
         'selectedRecordId': owner.selectedRecordId,
         'selectedRelatedId': owner.selectedRelatedId,
         'selectedMapId': owner.selectedRelatedMapId,
         'isSaving': owner.isSaving,
-        'draft': owner.draftRecord,
+        if (placement.key == 'form') 'draft': _draft,
       });
 
   static String? _parent(String control) => switch (control) {
@@ -198,7 +211,7 @@ final class RecordPanels {
   }
 
   Map<String, PanelIssue> get issues {
-    final draft = owner.draftRecord;
+    final draft = _draft;
     if (draft == null) return const {};
     final allowed = choices;
     final errors = <String, PanelIssue>{};
@@ -210,18 +223,28 @@ final class RecordPanels {
       final invalid =
           editor.rules.any((r) => !r.accepts(value)) ||
           (value != null &&
-              (editor.control == 'text'
-                  ? value is! String || !PanelEditor.fitsText(type, value)
-                  : editable(key) && !allowed[key]!.containsKey(value)));
-      if (invalid) {
+              switch (editor.control) {
+                'text' =>
+                  value is! String || !PanelEditor.fitsText(type, value),
+                'int64' => value is! BigInt || value.toSigned(64) != value,
+                _ => editable(key) && !allowed[key]!.containsKey(value),
+              });
+      final customError = invalid
+          ? null
+          : editor.grant.validate?.call(draft, form);
+      if (invalid || customError != null) {
         errors[key] = PanelIssue(
           code: 'field.invalid',
           scope: PanelIssueScope.field,
           placement: 'form',
           field: key,
-          fallback: editor.control == 'text'
-              ? 'Enter a valid name.'
-              : 'Select an available value.',
+          fallback:
+              customError ??
+              switch (editor.control) {
+                'text' => 'Enter a valid name.',
+                'int64' => 'Enter a signed 64-bit integer.',
+                _ => 'Select an available value.',
+              },
         );
       }
     }
@@ -250,6 +273,8 @@ final class RecordPanels {
   bool enabled(String action) => switch (action) {
     'refresh' => !owner.isLoading && owner.pendingWrite == null,
     'refresh_related' => owner.canOpenRelated && !owner.relatedLoading,
+    'open_related' || 'open_rules' =>
+      available && owner.canOpenRelated && owner.currentVisit == null,
     'back' => owner.canGoBack && owner.pendingWrite == null,
     'cancel' => owner.currentVisit != null && owner.pendingWrite == null,
     'edit' =>
@@ -308,13 +333,31 @@ final class RecordPanels {
       case 'update_field':
         final key = args['field'] as String;
         if (!editable(key)) return;
-        final value = args['value'];
-        if (form.editors[key]!.control == 'text'
+        var value = args['value'];
+        final control = form.editors[key]!.control;
+        if (control == 'int64') {
+          if (value is String) {
+            try {
+              value = parseFieldInput(control, value);
+            } on FormatException {
+              // Preserve invalid input for correction. Validation blocks Save.
+            }
+          } else if (value is! BigInt && value != null) {
+            return;
+          }
+        } else if (control == 'text'
             ? value is! String
             : !choices[key]!.containsKey(value)) {
           return;
         }
         owner.updateField(key, value, owner.currentVisit!);
+        return;
+      case 'open_related':
+      case 'open_rules':
+        final target = action.name == 'open_related' ? 'related' : 'mapx';
+        if (action.source == 'inspection' && rule?.push == target) {
+          reveal(target);
+        }
         return;
       case 'select_mapx':
       case 'select_related':

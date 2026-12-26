@@ -771,8 +771,11 @@ class SurfaceController {
         }
       }
 
-      if (kind == 'table_columns') {
-        await read({'txi': selected}, (row) => '${row['txi']}' == '$selected');
+      if (kind == 'table_columns' || kind == 'model_fields') {
+        final parent = kind == 'table_columns' ? 'txi' : 'mxi';
+        await read({
+          parent: selected,
+        }, (row) => '${row[parent]}' == '$selected');
       } else {
         final ids = <String, Set<String>>{};
         if (kind == 'field_columns') {
