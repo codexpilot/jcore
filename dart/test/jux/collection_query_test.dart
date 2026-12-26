@@ -47,12 +47,15 @@ void main() {
     'page bounds stay valid after result shrinkage, including no matches',
     () {
       const query = CollectionQuery(page: 1);
-      for (final (total, start, end) in [
-        (23, 20, 23),
-        (20, 0, 20),
-        (0, 0, 0),
+      for (final (total, start, end, last) in [
+        (41, 20, 40, 2),
+        (40, 20, 40, 1),
+        (23, 20, 23, 1),
+        (20, 0, 20, 0),
+        (0, 0, 0, 0),
       ]) {
         final page = CollectionPage(query, total);
+        expect(page.lastPage, last);
         expect((page.start, page.end), (start, end));
         expect(page.query.page, start ~/ CollectionQuery.pageSize);
       }

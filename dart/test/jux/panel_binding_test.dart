@@ -80,4 +80,19 @@ void main() {
     expect(PanelRule.nonBlank.accepts('  \n\t'), isFalse);
     expect(PanelRule.nonBlank.accepts(' x '), isTrue);
   });
+
+  test('dimensional and int64 controls require compatible host grants', () {
+    const type = PanelEditGrant(
+      controls: {'dimensional_typex_selector'},
+      catalog: (group: 4, idField: 'i', labelField: 'n'),
+    );
+    const missing = PanelEditGrant(controls: {'dimensional_typex_selector'});
+    const interval = PanelEditGrant(controls: {'int64'});
+    expect(type.resolve('auto', 3), 'dimensional_typex_selector');
+    expect(() => type.resolve('auto', 10000), throwsFormatException);
+    expect(() => missing.resolve('auto', 3), throwsFormatException);
+    expect(interval.resolve('int64', 3), 'int64');
+    expect(() => interval.resolve('int64', 2), throwsFormatException);
+    expect(() => interval.resolve('text', 3), throwsFormatException);
+  });
 }

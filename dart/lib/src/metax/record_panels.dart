@@ -1,6 +1,7 @@
 part of 'panel_session.dart';
 
 const _steps = {'first', 'previous', 'next', 'last'};
+const _inspectionLinks = {'open_related': 'related', 'open_rules': 'mapx'};
 PanelActionContract _action(
   String event, [
   Map<String, PanelValueType> args = const {},
@@ -26,8 +27,7 @@ final PanelControllerContract _contract = (
       'save',
       'cancel',
       'back',
-      'open_related',
-      'open_rules',
+      ..._inspectionLinks.keys,
       ..._steps,
     ])
       key: _action(key),
@@ -229,22 +229,20 @@ final class RecordPanels {
                 'int64' => value is! BigInt || value.toSigned(64) != value,
                 _ => editable(key) && !allowed[key]!.containsKey(value),
               });
-      final customError = invalid
-          ? null
+      final problem = invalid
+          ? switch (editor.control) {
+              'text' => 'Enter a valid name.',
+              'int64' => 'Enter a whole number in the signed 64-bit range.',
+              _ => 'Select an available value.',
+            }
           : editor.grant.validate?.call(draft, form);
-      if (invalid || customError != null) {
+      if (problem != null) {
         errors[key] = PanelIssue(
           code: 'field.invalid',
           scope: PanelIssueScope.field,
           placement: 'form',
           field: key,
-          fallback:
-              customError ??
-              switch (editor.control) {
-                'text' => 'Enter a valid name.',
-                'int64' => 'Enter a signed 64-bit integer.',
-                _ => 'Select an available value.',
-              },
+          fallback: problem,
         );
       }
     }
@@ -308,6 +306,14 @@ final class RecordPanels {
     return target >= 0 && target < rows.length && target != i ? target : null;
   }
 
+  /// Inspection links may only reveal their declared target in this layout.
+  bool permittedInLayout(String source, String event, String layout) {
+    final rule = surface.transition(source, event, layout);
+    final target = _inspectionLinks[event];
+    if (target != null) return source == 'inspection' && rule?.push == target;
+    return rule != null || !surface.transitions.containsKey((source, event));
+  }
+
   bool enabled(
     String action, {
     List<Map<String, dynamic>>? orderedRows,
@@ -350,7 +356,7 @@ final class RecordPanels {
     }
   }
 
-  void reveal(String key) {
+  void _reveal(String key) {
     if (!active ||
         !surface.placements.containsKey(key) ||
         key == 'form' && owner.currentVisit == null ||
@@ -368,6 +374,7 @@ final class RecordPanels {
     final p = surface.placements[action.source];
     if (!active ||
         p?.events[action.event]?.action != action.name ||
+        !permittedInLayout(action.source, action.event, layout) ||
         !enabled(action.name)) {
       return;
     }
@@ -398,11 +405,8 @@ final class RecordPanels {
         return;
       case 'open_related':
       case 'open_rules':
-        final target = action.name == 'open_related' ? 'related' : 'mapx';
-        if (action.source == 'inspection' && rule?.push == target) {
-          reveal(target);
-        }
-        return;
+        if (owner.activePanel != action.source) return;
+        break;
       case 'select_mapx':
       case 'select_related':
         owner.selectRelatedRecord(
@@ -493,14 +497,14 @@ final class RecordPanels {
         }
         owner.returnToInitialPanel();
         owner.selectRecord(id);
-        reveal(rule?.push ?? 'inspection');
+        _reveal(rule?.push ?? 'inspection');
         return;
     }
     if (rule != null) {
       if (rule.push == null) {
         owner.goBack();
       } else {
-        reveal(rule.push!);
+        _reveal(rule.push!);
       }
     }
   }

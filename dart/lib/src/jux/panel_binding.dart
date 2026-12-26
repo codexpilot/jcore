@@ -17,6 +17,8 @@ final class PanelEditGrant {
   final PanelCatalog? catalog;
   final Set<PanelRule> mandatory;
   final Object? initialValue;
+
+  /// Host-only cross-field rule, evaluated against the complete typed draft.
   final String? Function(Map<String, dynamic> draft, PanelContent form)?
   validate;
 

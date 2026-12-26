@@ -67,15 +67,14 @@ final class CollectionQuery {
 /// The effective page may shrink after a refresh or an edit.
 final class CollectionPage {
   CollectionPage(CollectionQuery requested, this.total)
-    : query = requested.atPage(
-        requested.page.clamp(
-          0,
-          total == 0 ? 0 : (total - 1) ~/ CollectionQuery.pageSize,
-        ),
-      );
+    : query = requested.atPage(requested.page.clamp(0, _lastPage(total)));
+
+  static int _lastPage(int total) =>
+      total == 0 ? 0 : (total - 1) ~/ CollectionQuery.pageSize;
 
   final CollectionQuery query;
   final int total;
+  int get lastPage => _lastPage(total);
   int get start => query.page * CollectionQuery.pageSize;
   int get end => (start + CollectionQuery.pageSize).clamp(0, total);
 }
