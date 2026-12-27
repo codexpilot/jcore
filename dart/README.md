@@ -12,7 +12,13 @@ JCore provides:
 
 ## Setup
 
-Place the JCore checkout in your workspace. From the `dart/` directory:
+Use the full JCore checkout. Native builds require [Rustup](https://rustup.rs/)
+and the platform's usual development tools. The [build hook](hook/build.dart)
+builds and bundles the sibling [Rust crate](../rust/README.md) automatically.
+Web builds for portable consumers use Dart. AIX clients that use JDX or JDB require the [Rust-only application policy](../rust/README.md#rust-only-applications). After updating JCore, resolve dependencies
+and do a full rebuild once to include the native library.
+
+Run the following from the `dart/` directory.
 
 ```bash
 flutter pub get

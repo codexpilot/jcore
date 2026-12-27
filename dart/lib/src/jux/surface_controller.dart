@@ -2,13 +2,13 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import '../data/db_context.dart';
 import '../data/edited_values.dart';
 import '../data/query_service.dart';
 import '../data/record_x.dart';
 import '../model/data_model.dart';
+import '../processing/backend.dart' as engine;
 import 'collection_query.dart';
 import 'state_router.dart';
 import 'mapx_owner_matcher.dart';
@@ -666,7 +666,7 @@ class SurfaceController {
         });
         try {
           var rawIds = root['txis'];
-          if (rawIds is String) rawIds = jsonDecode(rawIds);
+          if (rawIds is String) rawIds = engine.decodeJson(rawIds);
           if (rawIds is! List || rawIds.length > 1000) {
             throw const FormatException('Invalid related table IDs.');
           }
@@ -742,7 +742,7 @@ class SurfaceController {
   // Apply that same eligibility in both directions.
   Set<String> _mappedColumns(Map<String, dynamic>? field) {
     var raw = field?['cxis'];
-    if (raw is String) raw = jsonDecode(raw);
+    if (raw is String) raw = engine.decodeJson(raw);
     if (raw is! Iterable) {
       throw const FormatException('Invalid mapped column IDs.');
     }
@@ -808,7 +808,7 @@ class SurfaceController {
             (row) => '${row['mpx']}' == '973000',
           )) {
             var options = map['options'];
-            if (options is String) options = jsonDecode(options);
+            if (options is String) options = engine.decodeJson(options);
             if (options is! Map || options['pairs'] is! List) continue;
             for (final pair in options['pairs'] as List) {
               if (pair is Map && '${pair['column']}' == '$selected') {
@@ -970,7 +970,7 @@ class SurfaceController {
     Object? ids = selectedRecord?['mapx_ids'];
     if (ids is String) {
       try {
-        ids = jsonDecode(ids);
+        ids = engine.decodeJson(ids);
       } on FormatException {
         return const [];
       }

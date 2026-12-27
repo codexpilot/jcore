@@ -2,8 +2,33 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../data/numeric.dart';
+import '../processing/backend.dart' as engine;
 import '../registry/datatype_registry.dart';
 import 'metadata.dart';
+
+// The gateway passes UTF-8 directly to avoid a UTF-16 round trip on native.
+DataModel decodeQueryBytes(List<int> bytes) =>
+    DataModel._decodeSingle(bytes, attachPagination: true).model;
+List<DataModel> decodeComposedBytes(List<int> bytes) =>
+    DataModel._decodeComposed(bytes, attachPagination: true).models;
+
+// Shared by the web implementation and bounded native fallbacks.
+ComposedQueryResult decodePortableQuery(Object body, bool attachPagination) {
+  final (data, metadata, pagination) = DataModel._responseTables(body);
+  return (
+    models: List.unmodifiable([
+      for (var index = 0; index < data.length; index++)
+        DataModel._decodeTable(
+          data[index],
+          metadata[index],
+          index: index,
+          allowDescriptorless: data.length == 1,
+          pagination: index == 0 && attachPagination ? pagination : null,
+        ),
+    ]),
+    pagination: pagination,
+  );
+}
 
 /// A table and the page information for the request that produced it.
 typedef PagedQueryResult = ({DataModel model, Pagination? pagination});
@@ -170,25 +195,16 @@ final class DataModel {
       _decodeSingle(body, attachPagination: false);
 
   static PagedQueryResult _decodeSingle(
-    String body, {
+    Object body, {
     required bool attachPagination,
   }) {
-    final (data, metadata, pagination) = _responseTables(body);
-    if (data.length != 1) {
+    final result = engine.decode(body, attachPagination);
+    if (result.models.length != 1) {
       throw const FormatException(
         'Normal query must have exactly one table. Use decodeComposedResponse for multi-group results.',
       );
     }
-    return (
-      model: _decodeTable(
-        data.single,
-        metadata.single,
-        index: 0,
-        allowDescriptorless: true,
-        pagination: attachPagination ? pagination : null,
-      ),
-      pagination: pagination,
-    );
+    return (model: result.models.single, pagination: result.pagination);
   }
 
   /// Decodes a composed query and returns one table per group in order.
@@ -200,29 +216,16 @@ final class DataModel {
       _decodeComposed(body, attachPagination: false);
 
   static ComposedQueryResult _decodeComposed(
-    String body, {
+    Object body, {
     required bool attachPagination,
   }) {
-    final (data, metadata, pagination) = _responseTables(body);
-    if (data.length < 2) {
+    final result = engine.decode(body, attachPagination);
+    if (result.models.length < 2) {
       throw const FormatException(
         'Composed query must have multiple tables. Use decodeResponse for single-table results.',
       );
     }
-
-    return (
-      models: List.unmodifiable([
-        for (var index = 0; index < data.length; index++)
-          _decodeTable(
-            data[index],
-            metadata[index],
-            index: index,
-            allowDescriptorless: false,
-            pagination: index == 0 && attachPagination ? pagination : null,
-          ),
-      ]),
-      pagination: pagination,
-    );
+    return result;
   }
 
   static DataModel _decodeTable(
@@ -276,9 +279,11 @@ final class DataModel {
   }
 
   static (List<dynamic>, List<dynamic>, Pagination?) _responseTables(
-    String body,
+    Object body,
   ) {
-    final decoded = _decodeExactJson(body);
+    final decoded = _decodeExactJson(
+      body is String ? body : utf8.decode(body as List<int>),
+    );
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Response must be an object');
     }
@@ -429,13 +434,26 @@ final class DataModel {
     if (value is List) {
       return value.map((item) => _convertValue(item, dataType)).toList();
     }
+    if (dataType == 7) return _exactDocumentValue(value);
     if (dataType == 3) {
       if (value is! _JsonNumber) {
         throw FormatException('INT64 must be a JSON number');
       }
-      final numeric = Numeric.parse(value.source);
-      if (!numeric.isInteger) throw FormatException('INT64 must be an integer');
-      final integer = numeric.toBigInt();
+      // The token has already passed JSON syntax validation.
+      // Keep exact Numeric conversion for decimals and exponent notation.
+      final token = value.source;
+      final BigInt integer;
+      if (!token.contains('.') &&
+          !token.contains('e') &&
+          !token.contains('E')) {
+        integer = BigInt.parse(token);
+      } else {
+        final numeric = Numeric.parse(token);
+        if (!numeric.isInteger) {
+          throw FormatException('INT64 must be an integer');
+        }
+        integer = numeric.toBigInt();
+      }
       final limit = BigInt.one << 63;
       if (integer < -limit || integer >= limit) {
         throw FormatException('INT64 is outside its supported range');
@@ -486,71 +504,151 @@ final class _JsonNumber {
   final String source;
 }
 
-// Preserve number lexemes before dart:convert can round them on Flutter Web.
-// Scan decoded property names as well as raw text so escaped user keys cannot
-// collide with the marker. dart:convert validates the original JSON syntax.
-dynamic _decodeExactJson(String input) {
-  final original = jsonDecode(input);
-  bool hasKey(dynamic value, String marker) {
-    if (value is Map<String, dynamic>) {
-      return value.containsKey(marker) ||
-          value.values.any((v) => hasKey(v, marker));
+// Delegate unescaping an individual escaped string to dart:convert.
+dynamic _decodeExactJson(String input) => _ExactReader(input).read();
+
+final class _ExactReader {
+  _ExactReader(this.text);
+  final String text;
+  int pos = 0;
+  int get c => pos == text.length ? -1 : text.codeUnitAt(pos);
+  Never invalid() => throw FormatException('Invalid JSON at character $pos.');
+  void space() {
+    while (true) {
+      final u = c;
+      if (u != 32 && u != 9 && u != 10 && u != 13) return;
+      pos++;
     }
-    return value is List && value.any((v) => hasKey(v, marker));
   }
 
-  var marker = '__jcore_json_number__';
-  while (hasKey(original, marker)) {
-    marker += '_';
-  }
-  final numberPattern = RegExp(
-    r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?',
-  );
-  final out = StringBuffer();
-  var inString = false;
-  var escaped = false;
-  for (var i = 0; i < input.length;) {
-    final c = input[i];
-    if (inString) {
-      out.write(c);
-      if (escaped) {
-        escaped = false;
-      } else if (c == r'\') {
-        escaped = true;
-      } else if (c == '"') {
-        inString = false;
-      }
-      i++;
-      continue;
-    }
-    if (c == '"') {
-      inString = true;
-      out.write(c);
-      i++;
-      continue;
-    }
-    if (c == '-' || (c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57)) {
-      final match = numberPattern.matchAsPrefix(input, i);
-      if (match == null) throw FormatException('Invalid JSON number');
-      out.write('{"$marker":${jsonEncode(match.group(0))}}');
-      i = match.end;
-      continue;
-    }
-    out.write(c);
-    i++;
-  }
-  dynamic restore(dynamic value) {
-    if (value is Map<String, dynamic>) {
-      if (value.length == 1 && value[marker] is String) {
-        return _JsonNumber(value[marker] as String);
-      }
-      return value.map((key, item) => MapEntry(key, restore(item)));
-    }
-    if (value is List) return value.map(restore).toList();
-    return value;
+  bool take(int code) {
+    if (c != code) return false;
+    pos++;
+    return true;
   }
 
-  return restore(jsonDecode(out.toString()));
+  void need(int code) {
+    if (!take(code)) invalid();
+  }
+
+  dynamic read() {
+    final result = value(0);
+    space();
+    if (pos != text.length) invalid();
+    return result;
+  }
+
+  dynamic value(int depth) {
+    if (depth > 512) invalid();
+    space();
+    switch (c) {
+      case 123:
+        pos++;
+        final map = <String, dynamic>{};
+        space();
+        if (take(125)) return map;
+        do {
+          space();
+          final name = string();
+          space();
+          if (map.containsKey(name)) invalid();
+          need(58);
+          map[name] = value(depth + 1);
+          space();
+        } while (take(44));
+        need(125);
+        return map;
+      case 91:
+        pos++;
+        final list = <dynamic>[];
+        space();
+        if (take(93)) return list;
+        do {
+          list.add(value(depth + 1));
+          space();
+        } while (take(44));
+        need(93);
+        return list;
+      case 34:
+        return string();
+      case 116:
+        literal('true');
+        return true;
+      case 102:
+        literal('false');
+        return false;
+      case 110:
+        literal('null');
+        return null;
+      default:
+        return number();
+    }
+  }
+
+  void literal(String word) {
+    if (!text.startsWith(word, pos)) invalid();
+    pos += word.length;
+  }
+
+  String string() {
+    final begin = pos;
+    need(34);
+    bool hasEscapes = false;
+    while (pos < text.length) {
+      final u = text.codeUnitAt(pos++);
+      if (u == 34) {
+        if (hasEscapes) return jsonDecode(text.substring(begin, pos)) as String;
+        return text.substring(begin + 1, pos - 1);
+      }
+      if (u < 32) invalid();
+      if (u == 92) {
+        hasEscapes = true;
+        if (pos >= text.length) invalid();
+        pos++;
+      }
+    }
+    invalid();
+  }
+
+  void digits() {
+    final begin = pos;
+    while (pos < text.length) {
+      final u = text.codeUnitAt(pos);
+      if (u < 48 || u > 57) break;
+      pos++;
+    }
+    if (begin == pos) invalid();
+  }
+
+  _JsonNumber number() {
+    final begin = pos;
+    take(45);
+    if (!take(48)) digits();
+    if (take(46)) digits();
+    if (take(69) || take(101)) {
+      if (!take(43)) take(45);
+      digits();
+    }
+    return _JsonNumber(text.substring(begin, pos));
+  }
+}
+
+final _maxSafeJsonInteger = (BigInt.one << 53) - BigInt.one;
+
+dynamic _exactDocumentValue(dynamic value) {
+  if (value is _JsonNumber) {
+    final s = value.source;
+    if (s.contains('.') || s.contains('e') || s.contains('E')) {
+      return Numeric.parse(s);
+    }
+    final n = BigInt.parse(s);
+    return n.abs() <= _maxSafeJsonInteger ? n.toInt() : n;
+  }
+  if (value is List) return value.map(_exactDocumentValue).toList();
+  if (value is Map<String, dynamic>) {
+    return value.map((key, item) => MapEntry(key, _exactDocumentValue(item)));
+  }
+  return value;
 }
 
 dynamic _ordinaryValue(dynamic value) {

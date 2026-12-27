@@ -15,7 +15,8 @@ export 'src/data/query_service.dart';
 
 // Database context and row structures.
 export 'src/data/db_context.dart';
-export 'src/model/data_model.dart';
+export 'src/model/data_model.dart'
+    hide decodeQueryBytes, decodeComposedBytes, decodePortableQuery;
 export 'src/model/metadata.dart';
 export 'src/data/record_x.dart';
 

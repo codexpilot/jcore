@@ -1,8 +1,8 @@
-import 'dart:convert';
-
 import 'package:jcore/data.dart';
 import 'package:jcore/jux.dart' as jux;
 
+import '../model/data_model.dart' show decodeQueryBytes, decodeComposedBytes;
+import '../processing/backend.dart' as engine;
 import 'api_models.dart';
 import 'workspace_schema.dart';
 import 'workspace_data.dart';
@@ -626,7 +626,7 @@ class ApiGateway {
     }
     final response = await _queryResponse(session, queryId, values);
     try {
-      final result = DataModel.decodeComposedResponse(body: _body(response));
+      final result = decodeComposedBytes(response.bodyBytes);
       final modelIds = session.composedSchemas[queryId]!;
       if (result.length != modelIds.length ||
           result.indexed.any(
@@ -708,7 +708,7 @@ class ApiGateway {
       throw const ApiException('The session changed during catalog loading.');
     }
     try {
-      final entries = (jsonDecode(_body(response)) as List)
+      final entries = (engine.decodeJson(response.bodyBytes) as List)
           .cast<Map<String, dynamic>>();
       return entries.map(DomainXEntry.fromJson).toList();
     } on FormatException {
@@ -1106,9 +1106,7 @@ class ApiGateway {
     final session = _requireSession();
     final response = await _queryResponse(session, queryId, values);
     try {
-      final responseBody = _body(response);
-
-      final result = DataModel.decodeResponse(body: responseBody);
+      final result = decodeQueryBytes(response.bodyBytes);
       final fields = session.schemas[queryId];
       if (_validateProjections &&
           fields != null &&
@@ -1149,7 +1147,7 @@ class ApiGateway {
       'Accept': 'application/json',
       ...headers,
       if (values != null) 'Content-Type': 'application/json; charset=utf-8',
-    }, values == null ? null : _encodeJson(values));
+    }, values == null ? null : engine.encode(values));
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
     }
@@ -1161,11 +1159,9 @@ class ApiGateway {
     );
   }
 
-  static String _body(ApiResponse response) => utf8.decode(response.bodyBytes);
-
   static Map<String, dynamic> _object(ApiResponse response, String label) {
     try {
-      final payload = jsonDecode(_body(response));
+      final payload = engine.decodeJson(response.bodyBytes);
       if (payload is Map<String, dynamic>) return payload;
     } on FormatException {
       // Include the endpoint context without forwarding invalid JSON.
@@ -1205,7 +1201,7 @@ class ApiGateway {
 
   static String _errorDetail(ApiResponse response) {
     try {
-      final payload = jsonDecode(_body(response));
+      final payload = engine.decodeJson(response.bodyBytes);
       if (payload is Map<String, dynamic>) {
         final result = payload['result'];
         final message = result is Map ? result['message'] : null;
@@ -1218,14 +1214,6 @@ class ApiGateway {
     }
     return '';
   }
-
-  static String _encodeJson(Object? value) => switch (value) {
-    BigInt() || Numeric() => value.toString(),
-    List() => '[${value.map(_encodeJson).join(',')}]',
-    Map<String, dynamic>() =>
-      '{${value.entries.map((e) => '${jsonEncode(e.key)}:${_encodeJson(e.value)}').join(',')}}',
-    _ => jsonEncode(value),
-  };
 }
 
 class _ApiSession {

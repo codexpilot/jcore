@@ -1,4 +1,4 @@
-import 'dart:convert';
+import '../processing/backend.dart' as engine;
 
 /// Applies MapX scope and typed option membership for one metadata record.
 ///
@@ -83,7 +83,7 @@ abstract final class MapXOwnerMatcher {
   static Map<String, dynamic>? _object(Object? value) {
     if (value is String) {
       try {
-        final decoded = jsonDecode(value);
+        final decoded = engine.decodeJson(value);
         return decoded is Map<String, dynamic> ? decoded : null;
       } on FormatException {
         return null;

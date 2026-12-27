@@ -36,7 +36,10 @@ re-export.
 ## Current implementation
 
 The Dart `jcore` package lives at [`dart`](dart). Its public package name and
-import remain `jcore` and `package:jcore/jcore.dart`.
+import remain `jcore` and `package:jcore/jcore.dart`. Native builds bundle
+the [Rust implementation](rust/README.md) automatically. Install Rustup for
+native development and keep `dart/` and `rust/` together in the checkout.
+Portable web consumers use Dart. AIX clients that work with JDX or JDB are native-only and require the [Rust-only application policy](rust/README.md#rust-only-applications).
 
 **Implemented:**
 - **data** - Data types, exact numeric values, JSONC, and IQueryService interface
@@ -54,6 +57,7 @@ The Go implementation lives at [`go`](go) and provides two packages:
 
 - `dart` — Dart implementation: data, models, and jux packages
 - `go` — Go implementation: metax and data packages
+- [`rust`](rust/README.md) — native JSON processing, QueryX projection and collection operations
 - `pgsql`, `javascript`, `java`, `swift`, `csharp`, and `cplusplus` — coming
   soon.
 

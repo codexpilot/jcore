@@ -16,6 +16,13 @@ run_check() {
   fi
 }
 
+# Match the Rust build hook's lookup when Rustup is installed outside PATH.
+if ! command -v cargo >/dev/null && [[ -x "${HOME:-}/.cargo/bin/cargo" ]]; then
+  export PATH="$HOME/.cargo/bin:$PATH"
+fi
+cd -- "$repo_root/rust"
+run_check cargo test --release --locked
+
 cd -- "$repo_root/dart"
 run_check dart test --reporter failures-only
 run_check dart analyze --fatal-infos
