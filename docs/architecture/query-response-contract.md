@@ -23,6 +23,8 @@ The codec must identify the grouped response representation and the actual scala
 - **D=8**: DateTime as epoch milliseconds (JSON integer)
 
 This encoding applies to row data within each group of the grouped response format.
+The [shared QueryX fixtures](../../contracts/queryx/README.md) exercise this
+representation on both sides of the HTTP boundary.
 
 ## Response body
 

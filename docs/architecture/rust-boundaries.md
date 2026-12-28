@@ -1,8 +1,8 @@
 # Rust for native clients and backend services
 
-**R1, 2026-12-28.** The native client builds independently in `rust/client/`.
-AIXHub remains a separate executable. Moving the client preserves its Cargo
-lockfile, toolchain, exported symbols and release contract.
+**R2, 2026-12-29.** The native client builds independently in `rust/client/`.
+AIXHub remains a separate executable. The [shared QueryX fixtures](../../contracts/queryx/README.md)
+are test inputs only. Each side uses its own Cargo manifest and lockfile.
 
 ## What runs today
 
@@ -27,7 +27,7 @@ unmodified Rust baseline before proceeding.
 | Step | Change | Evidence required |
 | --- | --- | --- |
 | R1 | Moved the manifest, lockfile, toolchain and sources into `rust/client/`. Updated the Dart hook, scripts, docs and AIX client CI. | Both macOS apps passed strict startup. All seven exports, the buffer ownership code and the locked dependency tree matched the pre-R1 client. |
-| R2 | Start a shared `contracts/` fixture suite from the [response contract](query-response-contract.md) and [vectors](query-response-vectors.json). | Run matching cases on both sides for exact 64-bit IDs, scaled decimals, grouped rows, nulls, empty results and errors. Keep application-specific version and scope checks in AIX. |
+| R2 | Added [shared response cases](../../contracts/queryx/cases.json) for the [grouped contract](query-response-contract.md). | Client Rust, Dart FFI and AIXHub exercise the same nine cases for exact signed IDs, decimal scale, grouped rows, nulls, empty results, errors and invalid projections. AIX retains version and scope checks. |
 | R3 | Extract reusable HTTP limits, error handling, shutdown and connection pool utilities into a separate Rust library under `rust/server/`. | Build it independently without FFI or Dart. Test timeouts, overload and cleanup. |
 | R4 | Share only reusable authentication mechanics. | AIXHub retains session policy, privileges, role checks, row-level security preflight and scope enforcement. Verify denials as well as successes. |
 | R5 | Integrate the library in AIXHub. Keep registry SQL, catalogs and domain workflows in AIX. | Repeat package, restore, client, security and sustained load checks on the same host. Reject unexplained regressions. |
