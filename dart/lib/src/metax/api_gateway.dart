@@ -592,7 +592,11 @@ class ApiGateway {
       throw ApiException('Query $queryId is unavailable for ${model.name}.');
     }
     final session = _requireSession();
-    if (!session.composedSchemas.containsKey(queryId)) {
+    var projections = session.composedSchemas[queryId];
+    if (projections == null) {
+      // A reselection can keep the same scope value but replace the workspace.
+      final selection = session.selectionAttempt;
+      final scope = session.scope;
       final schema = _singleRow(
         await _request(
           'GET',
@@ -602,6 +606,13 @@ class ApiGateway {
         ),
         'query $queryId schema',
       );
+      if (!identical(_session, session) ||
+          selection != session.selectionAttempt ||
+          scope != session.scope) {
+        throw const ApiException(
+          'The workspace changed during schema loading.',
+        );
+      }
       final groups = schema['additionalGroups'];
       if (schema['qxi'] != queryId ||
           schema['mxi'] != model.id ||
@@ -618,25 +629,34 @@ class ApiGateway {
           'AIXHub returned an invalid composed query $queryId schema.',
         );
       }
-      if (!identical(_session, session)) {
-        throw const ApiException('The AIXHub session ended during the query.');
-      }
-      session.composedSchemas[queryId] = [
-        model.id,
-        for (final group in groups) (group as Map)['mxi'] as int,
+      projections = [
+        for (final group in [schema, ...groups.cast<Map<String, dynamic>>()])
+          (
+            modelId: group['mxi'] as int,
+            fields: _validateProjections
+                ? _projectionFields(group['fields'], queryId)
+                : null,
+          ),
       ];
+      session.composedSchemas[queryId] = projections;
+    }
+    if (projections.first.modelId != model.id) {
+      throw const ApiProjectionMismatch('Unexpected composed query model.');
     }
     final response = await _queryResponse(session, queryId, values);
     try {
       final result = decodeComposedBytes(response.bodyBytes);
-      final modelIds = session.composedSchemas[queryId]!;
-      if (result.length != modelIds.length ||
-          result.indexed.any(
-            (entry) => entry.$2.meta.first.i != modelIds[entry.$1],
-          )) {
-        throw const FormatException(
-          'The result models do not match the query.',
-        );
+      if (result.length != projections.length) {
+        throw const ApiProjectionMismatch('Unexpected result group count.');
+      }
+      for (final (index, group) in result.indexed) {
+        final expected = projections[index];
+        if (group.modelId != expected.modelId ||
+            !_matchesFields(group, expected.fields)) {
+          throw ApiProjectionMismatch(
+            'Group $index does not match the projection for query $queryId.',
+          );
+        }
       }
       return List.unmodifiable(result);
     } on FormatException catch (error) {
@@ -1035,15 +1055,22 @@ class ApiGateway {
       throw const ApiException('The AIXHub session ended during sync.');
     }
     final schema = _singleRow(response, 'query $queryId schema');
+    if (schema['qxi'] != queryId) {
+      throw ApiException(
+        'Invalid schema for query $queryId. Mismatched query ID',
+      );
+    }
+    final fields = _projectionFields(schema['fields'], queryId);
+    if (schema['mxi'] is int) {
+      session.schemaModels[queryId] = schema['mxi'] as int;
+    }
+    return session.schemas[queryId] = fields;
+  }
+
+  static List<ApiField> _projectionFields(Object? raw, int queryId) {
     try {
-      if (schema['qxi'] != queryId) {
-        throw const FormatException('Mismatched query ID');
-      }
-      if (schema['mxi'] is int) {
-        session.schemaModels[queryId] = schema['mxi'] as int;
-      }
       final fields =
-          (schema['fields'] as List)
+          (raw as List)
               .cast<Map<String, dynamic>>()
               .map(ApiField.fromProjection)
               .toList()
@@ -1059,7 +1086,7 @@ class ApiGateway {
       if (!codes.contains('i')) {
         throw const FormatException('Missing record ID');
       }
-      return session.schemas[queryId] = List.unmodifiable(fields);
+      return List.unmodifiable(fields);
     } on FormatException catch (error) {
       throw ApiException('Invalid schema for query $queryId. ${error.message}');
     } on TypeError {
@@ -1068,6 +1095,13 @@ class ApiGateway {
       );
     }
   }
+
+  static bool _matchesFields(DataModel result, List<ApiField>? fields) =>
+      fields == null ||
+      (result.meta.length == fields.length + 1 &&
+          fields.every(
+            (field) => result.meta[field.position + 1].c == field.code,
+          ));
 
   Future<ApiResponse> _queryResponse(
     _ApiSession session,
@@ -1145,10 +1179,7 @@ class ApiGateway {
       if (_validateProjections &&
           fields != null &&
           (result.modelId != session.schemaModels[queryId] ||
-              result.meta.length != fields.length + 1 ||
-              fields.any(
-                (field) => result.meta[field.position + 1].c != field.code,
-              ))) {
+              !_matchesFields(result, fields))) {
         throw const ApiProjectionMismatch(
           'Result does not match the query projection.',
         );
@@ -1266,7 +1297,8 @@ class _ApiSession {
   final versions = <String, String>{};
   final schemas = <int, List<ApiField>>{};
   final schemaModels = <int, int>{};
-  final composedSchemas = <int, List<int>>{};
+  final composedSchemas =
+      <int, List<({int modelId, List<ApiField>? fields})>>{};
   final catalogFields = <int, List<Map<String, dynamic>>>{};
   final relatedSources = <jux.RelatedSourceDef, _RelatedSourceBinding>{};
   final relatedReads = <int, ApiModel>{};

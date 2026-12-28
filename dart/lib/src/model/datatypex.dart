@@ -18,7 +18,7 @@
 ///   - Formula: 20000 + precision * 100 + scale
 ///   - Constraints: 1 <= precision <= 99, 0 <= scale <= precision
 ///
-/// These IDs and formulas are shared across language ports (Dart, Go, etc.)
+/// These IDs and formulas are shared across Dart and Rust
 /// and align with the AIX database catalog (cox.datatypex).
 library;
 

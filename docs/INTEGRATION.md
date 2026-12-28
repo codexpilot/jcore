@@ -4,7 +4,7 @@ The Dart package root is dart. The package name stays jcore, so
 applications continue to use import 'package:jcore/jcore.dart'.
 
 Data, including the data type registry, Numeric, JNLD codec, and validation,
-is implemented in Dart. MetaX models are implemented in both Dart and Go.
+is implemented in Dart. MetaX models are implemented in Dart.
 JUX, JSYNC, and other language implementations remain planned.
 
 ## Add the Dart package
@@ -57,34 +57,6 @@ import 'package:jcore/data.dart';
 
 The previous `package:jcore/jdata.dart` entry point is deprecated and
 re-exported for compatibility.
-
-### Go
-
-~~~go
-import "github.com/codexpilot/jcore/go/models"
-
-const smallintId = models.DataTypeSmallint // 1
-aliasId, ok := models.FromName("INT16") // 1, true
-numericId, _ := models.EncodeNumeric(ptr(10), ptr(2)) // 21002
-textId, _ := models.EncodeText(ptr(100)) // 10100
-
-// Validate and convert
-if models.IsValid(smallintId) {
-    pgType, _ := models.PostgresType(numericId) // "numeric(10,2)"
-}
-
-// Helper for pointer
-func ptr(i int) *int { return &i }
-~~~
-
-Use integer DataTypeX IDs in app code and metadata. Base IDs include JSONB
-(`7`), BINARY (`8`), unlimited TEXT (`10000`), and unlimited NUMERIC (`20000`).
-Parameterized IDs
-use `10000 + length` for TEXT and `20000 + precision * 100 + scale` for
-NUMERIC. SMALLINT accepts values from -32768 through 32767.
-
-The existing AIX Group 3 APIs remain available separately. JCore does not
-translate Group 3 IDs to current catalog IDs or migrate persisted schemas.
 
 ## Scope record access to a database session
 

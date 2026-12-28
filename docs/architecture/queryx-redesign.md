@@ -26,7 +26,7 @@ This is overloading at the API route level. `/api/query/100` exposes the default
 ## Runtime request
 
 1. **HTTP client** calls `/api/query/{q}`. It can send a `qn` header to select a subquery. An omitted header or `qn = 0` selects the main query’s default behavior.
-2. **APIHub (Go)** extracts `q` from the URL and collects the credential, framework version, app version, data contract version, UX contract version, terminal number, and requested `qn` as `user_context`. It passes `q`, `user_context`, and the whole request body as separate inputs in one PostgreSQL call.
+2. **APIHub** extracts `q` from the URL and collects the credential, framework version, app version, data contract version, UX contract version, terminal number, and requested `qn` as `user_context`. It passes `q`, `user_context`, and the whole request body as separate inputs in one PostgreSQL call.
 3. **JDB `query_hub`** authenticates the caller and resolves the active root and optional child in one QueryX statement. An explicit nonzero `qn` must resolve to an active QueryX in the same domain with `p = q`. An invalid selection fails before execution. QueryHub authorizes access to the selected route, including the child where present, and adds verified caller and route information to `user_context`. For a child, that includes its resolved ID and function name from QueryX.
 4. **The main PostgreSQL function** receives the updated `user_context` and the whole body. QueryHub invokes the function named by the main query’s `c`. The main function interprets the body and handles the selected operation or calls an internal function as needed. The resolved child information is already in context.
 

@@ -551,7 +551,7 @@ RETURN jsonb_build_object('data', v_result, 'meta', v_meta);
 | Runtime DDL generation | `db/jdx/runtime_generation.sql` |
 | Algorithm 2 BIGINT | `db/jdx/algorithm2_bigint.sql` |
 | Algorithm 2 UUID | `db/jdx/algorithm2_uuid.sql` |
-| API validation | `aixhub/metax_helpers.go` |
+| API validation | `aixhub/src/editor/input.rs` |
 | Type selectors | `contextstudio/lib/services/typex_service.dart` |
 
 ---

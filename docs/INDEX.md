@@ -130,23 +130,6 @@ Dart implementation documentation.
 
 ---
 
-## 🔧 Go (Go-Specific)
-
-Go implementation documentation.
-
-| Package | Purpose |
-|---------|---------|
-| [go/models](../go/models/) | Go types for MetaX system (ModelX, TableX, FieldX, etc.) |
-| [go/data](../go/data/) | Data type utilities and validation |
-
-**Usage:**
-```go
-import "github.com/codexpilot/jcore/go/models"
-```
-
-See [INTEGRATION.md](INTEGRATION.md) for complete integration examples.
-
----
 
 ## 🔄 Document Relationships
 

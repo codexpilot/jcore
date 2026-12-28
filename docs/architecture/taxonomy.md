@@ -34,7 +34,7 @@
 ### JCore vs AIX MetaX Relationship
 
 **JCore:**
-- Type: Framework (Java/Go/Dart packages)
+- Type: Framework (Rust and Dart packages)
 - Provides: Data (data types), JMetaX (MetaX contracts), Taxonomy (naming standards)
 - Scope: TYPE DEFINITIONS, CONTRACTS, TAXONOMY
 - Does NOT have: Physical database tables

@@ -234,7 +234,7 @@ END IF;
 - Variable: `v_dt` (not `v_dtx`)  
 - JSON key: `"dt"` (not `"dtx"`)
 
-This exception maintains consistency with the actual JCore implementation across Dart, Go, and database schemas. All other type groups use the full three-letter pattern (`ttx`, `ctx`, `mtx`, `ftx`, `qtx`, `ptx`).
+This exception maintains consistency with the actual JCore implementation across Dart, Rust and database schemas. All other type groups use the full three-letter pattern (`ttx`, `ctx`, `mtx`, `ftx`, `qtx`, `ptx`).
 
 ---
 

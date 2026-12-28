@@ -54,7 +54,7 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed changes.
 ## Dependencies
 
 JCore integrates with:
-- **AIXHub:** MetaX metadata API server (Go)
+- **AIXHub:** MetaX metadata API server (Rust)
 - **MJUX:** Shared Flutter UI components
 - **PostgreSQL:** Database backend via AIXHub
 

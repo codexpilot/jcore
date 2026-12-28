@@ -1,3 +1,7 @@
+## Unreleased
+
+- Removed the Go module and its examples. JCore ships the Dart package and Rust QueryX library.
+
 ## 4.4.0
 
 **Data Module Migration**

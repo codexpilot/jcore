@@ -12,15 +12,12 @@ jsonc, UI bindings, catalogs, and synchronization. It serves as the **source of 
 **Breaking Changes:**
 - **Dart:** Renamed `metax.dart` → `models.dart`
   - Update imports: `package:jcore/metax.dart` → `package:jcore/models.dart`
-- **Go:** Renamed `go/metax` → `go/models`
-  - Update imports: `github.com/codexpilot/jcore/go/metax` → `github.com/codexpilot/jcore/go/models`
 
 **Improvements:**
 - Completed entity → model terminology migration across all documentation
 - Enhanced package documentation with physical vs logical separation explanations
 - Created comprehensive documentation index (docs/INDEX.md)
 - Consolidated duplicate documentation
-- Improved consistency across Dart and Go implementations
 
 ## What's New in 4.4.0
 
@@ -43,20 +40,16 @@ Portable web consumers use Dart. AIX clients that work with JDX or JDB are nativ
 
 **Implemented:**
 - **data** - Data types, exact numeric values, JSONC, and IQueryService interface
-- **models** - MetaX models (Go and Dart implementations)
+- **models** - MetaX models (Dart)
 - **jux** - UI/UX framework with reactive ViewModels (Dart)
 - **metax** - MetaX session, schema sync, and native client support (Dart)
 
 **Planned:**
 - jsync and other language implementations
 
-The Go implementation lives at [`go`](go) and provides two packages: 
-`models` (MetaX type definitions) and `data` (data operations and DbContext).
-
 ## Language folders
 
 - `dart` — Dart implementation: data, models, and jux packages
-- `go` — Go implementation: metax and data packages
 - [`rust`](rust/README.md) — native JSON processing, QueryX projection and collection operations
 - `pgsql`, `javascript`, `java`, `swift`, `csharp`, and `cplusplus` — coming
   soon.
@@ -74,8 +67,7 @@ dependencies:
 ```
 
 For the data type registry, package APIs, and Numeric behavior, see the
-[Dart package README](docs/dart/README.md). For the Go implementation,
-see the [Go README](go/README.md). For module boundaries and
+[Dart package README](docs/dart/README.md). For module boundaries and
 future language organization, see the
 [architecture overview](docs/architecture/README.md).
 Browse the documentation index in [docs/README.md](docs/README.md).

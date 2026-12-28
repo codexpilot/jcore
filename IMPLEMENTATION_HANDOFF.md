@@ -52,17 +52,6 @@ class ModelX {
 }
 ```
 
-**Go:** `jcore/go/metax/modelx.go`
-```go
-type ModelX struct {
-    // ... existing fields ...
-    MXIS []int `json:"mxis,omitempty"` // Direct child ModelX IDs from MapX 951400
-}
-
-func (m *ModelX) IsComposed() bool
-func (m *ModelX) IsComposedType() bool
-```
-
 ### Row Projection Contract
 
 **JxRow:** Mixed array access (index and name)
@@ -140,58 +129,6 @@ export 'src/data/query_service.dart'; // QueryService interface
 
 ---
 
-## 4. Go Implementation
-
-### DBContext and Registries
-
-**Location:** `jcore/go/metax/db_context.go`
-
-```go
-ctx := metax.NewDBContext()
-
-// Activate models and schemas
-err := ctx.Activate(models, schemas)
-
-// Look up models
-model := ctx.Models.ByID(123)
-model, err := ctx.Models.ByName("Customer") // Returns error on ambiguity
-model := ctx.Models.ByCode("CUST")
-
-// Look up schema
-schema := ctx.Schemas.ByModelID(123)
-
-// Clear registries
-ctx.Clear()
-```
-
-**Row Access:**
-```go
-row, err := metax.NewRow(schema, cells)
-
-// Access by index or name
-val, err := row.Get(0)           // by index
-val, err := row.Get("name")      // by name
-
-// Type-safe getters
-str, err := row.GetString("name")
-num, err := row.GetNumeric("amount") // exact string
-i64, err := row.GetInt64("timestamp")
-
-// Composed rows
-composed := &metax.ComposedRow{
-    Row: row,
-    Sections: map[string]metax.Section{
-        "info": &metax.OneSection{Row: headerRow},
-        "items": &metax.ManySection{Rows: itemRows},
-    },
-}
-
-infoRow, err := composed.GetOne("info")
-itemRows, err := composed.GetMany("items")
-```
-
----
-
 ## 5. Sales Invoice Fixture
 
 ### Location
@@ -263,30 +200,6 @@ $ cd jcore/dart && dart analyze --fatal-infos
 
 **Result:** ✓ No issues found!
 
-### Go Tests
-
-```bash
-$ cd jcore/go && go test ./...
-```
-
-**Result:** ✓ All tests passed
-
-```
-=== RUN   TestModelRegistry
---- PASS: TestModelRegistry (0.00s)
-=== RUN   TestDBContext
---- PASS: TestDBContext (0.00s)
-=== RUN   TestRow
---- PASS: TestRow (0.00s)
-=== RUN   TestComposedRow
---- PASS: TestComposedRow (0.00s)
-=== RUN   TestModelXComposedFields
---- PASS: TestModelXComposedFields (0.00s)
-ok  	github.com/codexpilot/jcore/go/metax	0.451s
-```
-
----
-
 ## 7. Files Changed
 
 ### Documentation
@@ -304,13 +217,6 @@ ok  	github.com/codexpilot/jcore/go/metax	0.451s
 - `dart/test/db_context_test.dart` (new)
 - `dart/test/jx_row_test.dart` (new)
 - `dart/test/sales_invoice_fixture_test.dart` (new)
-
-### Go Implementation
-- `go/metax/modelx.go` (modified: added MXIS field and helpers)
-- `go/metax/db_context.go` (new: context, registries, row structures)
-- `go/metax/db_context_test.go` (new)
-
----
 
 ## 8. Integration Points
 
@@ -337,7 +243,7 @@ ok  	github.com/codexpilot/jcore/go/metax	0.451s
 ✓ **TypeX ID documented:** 370000, code "composed", Group 6, 37xxxx family  
 ✓ **One-level composition:** Enforced by contract, child models non-composed  
 ✓ **ModelX.mxis:** System-managed, read-only, sorted distinct child IDs  
-✓ **Metadata support:** Dart and Go implementations complete  
+✓ **Metadata support:** Dart implementation complete
 ✓ **DbContext.instance:** Singleton exported with .models and .schema registries  
 ✓ **Lookup methods:** byId, byName (exact match, reports ambiguity), byCode  
 ✓ **Row access:** Mixed array with index and exact-name access  
@@ -349,7 +255,7 @@ ok  	github.com/codexpilot/jcore/go/metax	0.451s
 ✓ **Scope clearing:** Clear on session/scope change  
 ✓ **Stale rejection:** Clear registries when scope changes  
 ✓ **Shared fixture:** Sales Invoice schema and data for fresh installations  
-✓ **Verification:** dart test, dart analyze --fatal-infos, go test ./... all pass
+✓ **Verification:** dart test, dart analyze --fatal-infos both pass
 
 ---
 

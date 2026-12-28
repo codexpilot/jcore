@@ -60,19 +60,6 @@ dynamic operator [](dynamic key) {
 **Issue:** `IsComposed()` checked `len(mxis) > 0` instead of type  
 **Fix:** Separated type check from preview check
 
-**Go:**
-```go
-// Check if model uses composed type (370000)
-func (m *ModelX) IsComposed() bool {
-    return m.MTX != nil && *m.MTX == 370000
-}
-
-// Check if model has children in preview
-func (m *ModelX) HasChildren() bool {
-    return len(m.MXIS) > 0
-}
-```
-
 **Dart:**
 ```dart
 // Check if model uses composed type (370000)
@@ -163,22 +150,6 @@ final payload = editable.toJson();
 // }
 ```
 
-### Go: Model Composition Check
-
-```go
-// Check if model uses composed type
-if model.IsComposed() {
-    // Model has mtx == 370000
-    // Composition rules exist in MapX 951400
-}
-
-// Check if model has child preview
-if model.HasChildren() {
-    // mxis array is not empty
-    // Children may be composed or non-composed
-}
-```
-
 ## Verification Results
 
 ```bash
@@ -189,13 +160,6 @@ No issues found!
 
 $ dart test
 00:00 +183: All tests passed!
-
-# Go
-$ cd go && go test ./...
-ok  	github.com/codexpilot/jcore/go/metax	0.579s
-
-$ go vet ./...
-(no output = success)
 
 # Git
 $ git diff --check
@@ -213,8 +177,6 @@ $ git diff --check
  dart/test/db_context_test.dart                     | 18 ++++++++--------
  dart/test/sales_invoice_fixture_test.dart          |  2 +-
  docs/reference/composed-model-type.md              |  8 ++++----
- go/metax/db_context_test.go                        |  2 +-
- go/metax/modelx.go                                 | 13 +++++++-----
  10 files changed, 65 insertions(+), 40 deletions(-)
 ```
 
