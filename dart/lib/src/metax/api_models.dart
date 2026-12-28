@@ -89,12 +89,21 @@ class DomainXEntry {
     required this.parent,
   });
 
-  factory DomainXEntry.fromJson(Map<String, dynamic> json) => DomainXEntry(
-    id: json['i'] as int,
-    name: json['n'] as String,
-    active: json['a'] as int,
-    parent: json['p'] as int,
-  );
+  factory DomainXEntry.fromQueryRow(Map<String, dynamic> row) {
+    int domainId(Object? id) {
+      if (id is! BigInt || id.toSigned(32) != id || id == BigInt.zero) {
+        throw const FormatException('Invalid domain ID');
+      }
+      return id.toInt();
+    }
+
+    return DomainXEntry(
+      id: domainId(row['i']),
+      name: row['n'] as String,
+      active: row['a'] as int,
+      parent: domainId(row['p']),
+    );
+  }
 
   final int id;
   final String name;

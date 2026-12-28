@@ -81,6 +81,7 @@ class SurfaceController {
        // ignore: prefer_initializing_formals
        _relatedItemsKind = relatedItemsKind {
     _panelHistory.add(initialPanel);
+    _activePanel = initialPanel;
     _handle = _router.register(path, this);
   }
 
@@ -108,6 +109,7 @@ class SurfaceController {
   final int? _relatedItemsQueryId;
   final String? _relatedItemsKind;
   final List<String> _panelHistory = [];
+  String? _activePanel;
   final _collectionQueries =
       <String, ({CollectionQuery query, bool related})>{};
   ModelCacheSubscription? _cacheSubscription;
@@ -167,7 +169,10 @@ class SurfaceController {
   }
 
   StateHandle get handle => _handle;
-  String? get activePanel => _panelHistory.lastOrNull;
+
+  /// The Panel currently selected by focus, or the last selected Panel when
+  /// focus is outside the Surface. This is independent of Back history.
+  String? get activePanel => _activePanel;
   List<String> get recentPanels => List.unmodifiable(_panelHistory.reversed);
   bool get canGoBack => _panelHistory.length > (_path == null ? 0 : 1);
   bool get _live =>
@@ -332,6 +337,7 @@ class SurfaceController {
         _clearDraft();
         _loadError = _refreshWarning = null;
         if (_panelHistory.length > 1) _panelHistory.length = 1;
+        _activePanel = _panelHistory.lastOrNull;
       }
     } else {
       _loadError = _refreshWarning = null;
@@ -345,6 +351,7 @@ class SurfaceController {
     _notifyChange({
       if (previousId != _selectedRecordId)
         'selectedRecordId': _selectedRecordId,
+      if (snapshot == null) 'activePanel': activePanel,
       'snapshot': snapshot?.root,
       'revision': snapshot?.revision,
       'isStale': snapshot?.isStale,
@@ -1184,7 +1191,10 @@ class SurfaceController {
     _editsDuringSave = null;
     if (_draftRevision == capturedRevision) {
       _clearDraft();
-      if (_path != null && canGoBack) _panelHistory.removeLast();
+      if (_path != null && canGoBack) {
+        _panelHistory.removeLast();
+        _activePanel = _panelHistory.lastOrNull;
+      }
     } else {
       final rebased = _dbContext.openForEdit(
         saved,
@@ -1239,20 +1249,34 @@ class SurfaceController {
 
   void navigateToPanel(String panelKey) {
     _panelHistory.add(panelKey);
+    _activePanel = panelKey;
+    _notifyChange({'activePanel': panelKey});
+  }
+
+  /// Make a visible Panel active when it receives focus or a pointer action.
+  /// This does not change navigation history.
+  void activatePanel(String panelKey) {
+    if (_activePanel == panelKey) return;
+    _activePanel = panelKey;
     _notifyChange({'activePanel': panelKey});
   }
 
   /// Return to the collection before starting a new selection or creation.
   void returnToInitialPanel() {
-    if (_panelHistory.length <= 1) return;
-    _panelHistory.removeRange(1, _panelHistory.length);
+    final historyChanged = _panelHistory.length > 1;
+    if (historyChanged) _panelHistory.removeRange(1, _panelHistory.length);
+    final next = _panelHistory.lastOrNull;
+    final activeChanged = _activePanel != next;
+    _activePanel = next;
     _refreshWarning = null;
+    if (!historyChanged && !activeChanged) return;
     _notifyChange({'activePanel': activePanel});
   }
 
   bool goBack() {
     if (!canGoBack) return false;
     _panelHistory.removeLast();
+    _activePanel = _panelHistory.lastOrNull;
     _refreshWarning = null;
     _notifyChange({'activePanel': activePanel});
     return true;

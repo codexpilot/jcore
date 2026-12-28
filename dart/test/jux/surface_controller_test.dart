@@ -68,6 +68,29 @@ void main() {
       );
     });
 
+    test('activating a focused Panel does not change navigation history', () {
+      final router = StateRouter();
+      final handle = router.register('test.surface', {});
+      final controller = SurfaceController(
+        router: router,
+        handle: handle,
+        dbContext: DbContext(),
+        modelId: 104,
+      );
+
+      final initial = controller.activePanel;
+      controller.navigateToPanel('inspection');
+      final history = controller.recentPanels;
+      controller.activatePanel('related');
+
+      expect(controller.activePanel, 'related');
+      expect(controller.recentPanels, history);
+      expect(controller.canGoBack, isTrue);
+
+      expect(controller.goBack(), isTrue);
+      expect(controller.activePanel, initial);
+    });
+
     test('goBack returns true when history exists', () {
       final router = StateRouter();
       final handle = router.register('test.surface', {});

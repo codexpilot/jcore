@@ -91,6 +91,7 @@ class ApiGateway {
       await _request(
         'POST',
         '/api/auth/login',
+        headers: const {'X-AIX-Contract': '2'},
         values: {'username': username, 'password': password},
       ),
       'sign-in response',
@@ -139,7 +140,7 @@ class ApiGateway {
     if (!identical(_session, session) || attempt != session.selectionAttempt) {
       throw const ApiException('The session changed during domain selection.');
     }
-    final result = _object(response, 'domain selection response');
+    final result = _singleRow(response, 'domain selection response');
     final value = _responseScope(response);
     if (result['success'] != true ||
         result['domainId'] != domainId ||
@@ -544,6 +545,7 @@ class ApiGateway {
     if (result['success'] != true) {
       throw const ApiException('AIXHub did not confirm the password change.');
     }
+    _session = null;
   }
 
   Future<List<ApiField>> fields(ApiModel model) async {
@@ -671,7 +673,7 @@ class ApiGateway {
     ApiModel model,
     Map<String, dynamic> values,
   ) async {
-    final result = await _query(model.writeQueryId, values);
+    final result = await _query(model.writeQueryId, values, write: true);
     final idColumn = result.columnIndexByCode('i');
     if (result.data.length != 1 ||
         result.modelId != model.id ||
@@ -698,19 +700,15 @@ class ApiGateway {
 
   Future<List<DomainXEntry>> getDomains() async {
     final session = _requireSession();
-    final response = await _request(
-      'POST',
-      '/api/getdomainx',
-      headers: session.authHeaders,
-      values: {'a': 1},
-    );
-    if (!identical(_session, session)) {
-      throw const ApiException('The session changed during catalog loading.');
+    if (!session.domainCatalogQueries.contains(201)) {
+      throw const ApiException('Load the DomainX catalog before discovery.');
+    }
+    final domains = await _query(201, const {'a': 1});
+    if (!identical(_session, session) || domains.modelId != 101) {
+      throw const ApiException('The session or DomainX projection changed.');
     }
     try {
-      final entries = (engine.decodeJson(response.bodyBytes) as List)
-          .cast<Map<String, dynamic>>();
-      return entries.map(DomainXEntry.fromJson).toList();
+      return domains.rowsByCode.map(DomainXEntry.fromQueryRow).toList();
     } on FormatException {
       throw const ApiException('AIXHub returned invalid domains.');
     } on TypeError {
@@ -1074,12 +1072,17 @@ class ApiGateway {
   Future<ApiResponse> _queryResponse(
     _ApiSession session,
     int queryId,
-    Map<String, dynamic> values,
-  ) async {
+    Map<String, dynamic> values, {
+    bool write = false,
+  }) async {
     if (session.versions.isEmpty) {
       throw const ApiException('Load the MetaX catalog before querying.');
     }
     final scope = session.scope;
+    final selection = session.selectionAttempt;
+    if (scope == null && !session.domainCatalogQueries.contains(queryId)) {
+      throw const ApiException('Select a domain before querying.');
+    }
     final expected = session.domainCatalogQueries.contains(queryId)
         ? null
         : scope?.value;
@@ -1091,20 +1094,51 @@ class ApiGateway {
         ...session.versions,
         _scopeHeader: ?expected,
       },
-      values: values,
+      values: {
+        if (!write && values.isNotEmpty)
+          'op': [
+            for (final e in values.entries) {e.key: e.value},
+          ],
+        'data': [if (write) values],
+      },
     );
     if (!identical(_session, session)) {
-      throw const ApiException('The AIXHub session ended during the query.');
+      throw const ApiException('The AIXHub session changed during the query.');
     }
-    if (scope != session.scope || _responseScope(response) != expected) {
+    if (selection != session.selectionAttempt ||
+        scope != session.scope ||
+        _responseScope(response) != expected) {
       throw const ApiException('AIXHub returned a different workspace scope.');
+    }
+    for (final header in {
+      ...session.versions,
+      'X-AIX-QXI': '$queryId',
+      'X-AIX-CODEC': '8118',
+    }.entries) {
+      final matches = response.headers.entries.where(
+        (e) => e.key.toLowerCase() == header.key.toLowerCase(),
+      );
+      if (matches.singleOrNull?.value != header.value) {
+        throw const ApiException(
+          'AIXHub returned an incompatible QueryX release.',
+        );
+      }
     }
     return response;
   }
 
-  Future<DataModel> _query(int queryId, Map<String, dynamic> values) async {
+  Future<DataModel> _query(
+    int queryId,
+    Map<String, dynamic> values, {
+    bool write = false,
+  }) async {
     final session = _requireSession();
-    final response = await _queryResponse(session, queryId, values);
+    final response = await _queryResponse(
+      session,
+      queryId,
+      values,
+      write: write,
+    );
     try {
       final result = decodeQueryBytes(response.bodyBytes);
       final fields = session.schemas[queryId];

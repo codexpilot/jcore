@@ -249,15 +249,10 @@ class SessionQueryService implements jdata.IQueryService {
 
 /// Connects the active Surface's queries to its validated MetaX data schema.
 class QueryService implements jdata.IQueryService {
-  const QueryService({
-    required this.client,
-    required this.model,
-    this.editedCode,
-  });
+  const QueryService({required this.client, required this.model});
 
   final ApiGateway client;
   final ApiModel model;
-  final String? Function()? editedCode;
 
   @override
   Future<jdata.DataModel> executeQuery(
@@ -267,17 +262,12 @@ class QueryService implements jdata.IQueryService {
     if (queryId == model.readQueryId) {
       return client.list(
         model,
-        filters: params.isEmpty ? const {'active_only': true} : params,
+        filters: params.isEmpty ? const {'a': 1} : params,
       );
     }
     if (queryId == model.writeQueryId) {
-      // RecordX has already built the flat sparse payload. The older
-      // ComposedViewModel can still supply an omitted code separately.
-      final code = params.containsKey('c') ? null : editedCode?.call();
-      return client.saveResult(
-        model,
-        code == null ? params : {...params, 'c': code},
-      );
+      // The gateway puts the sparse RecordX patch into a single data row.
+      return client.saveResult(model, params);
     }
     throw ApiException('Query $queryId is unavailable for ${model.name}.');
   }
@@ -290,8 +280,7 @@ class QueryService implements jdata.IQueryService {
     if (!model.composedQueryIds.contains(queryId)) {
       throw ApiException('Query $queryId is unavailable for ${model.name}.');
     }
-    // DbContext encodes operation parameters in an op array. The AIXHub
-    // MetaX endpoint receives the equivalent flat filter object.
+    // Resolve DbContext arguments before the gateway builds the wire envelope.
     final values = <String, dynamic>{};
     if (params.containsKey('op') || params.containsKey('data')) {
       final operations = params['op'];
