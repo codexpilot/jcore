@@ -7,6 +7,8 @@ jsonc, UI bindings, catalogs, and synchronization. It serves as the **source of 
 
 **Current JCore version** `4.9.2`
 
+[Native processing](rust/README.md) · [Rust boundaries and Serde review](docs/architecture/rust-boundaries.md)
+
 ## What's New in 4.6.1
 
 **Breaking Changes:**

@@ -2,6 +2,8 @@
 
 JCore exposes one Dart API. The [conditional export](../dart/lib/src/processing/backend.dart) selects the [native adapter](../dart/lib/src/processing/native.dart) on the Dart VM and the [Dart implementation](../dart/lib/src/processing/portable.dart) on the web. The HTTP format, query IDs and Flutter imports stay the same.
 
+See [Rust client and server boundaries](../docs/architecture/rust-boundaries.md) for the proposed split, Serde review and dependency checks.
+
 ## Build
 
 Use the full repository with sibling `dart/` and `rust/` directories. Native developers and CI need [Rustup](https://rustup.rs/) and the target platform's build tools. The [Dart build hook](../dart/hook/build.dart) uses [native_toolchain_rust](https://pub.dev/packages/native_toolchain_rust) with the pinned [toolchain](rust-toolchain.toml) and `Cargo.lock`. The first build downloads the Rust toolchain components and crates. Subsequent builds can reuse the local cache.
