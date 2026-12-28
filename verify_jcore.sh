@@ -20,8 +20,9 @@ run_check() {
 if ! command -v cargo >/dev/null && [[ -x "${HOME:-}/.cargo/bin/cargo" ]]; then
   export PATH="$HOME/.cargo/bin:$PATH"
 fi
-cd -- "$repo_root/rust"
+cd -- "$repo_root/rust/client"
 run_check cargo test --release --locked
+run_check cargo test --release --locked --features rust-only
 
 cd -- "$repo_root/dart"
 run_check dart test --reporter failures-only

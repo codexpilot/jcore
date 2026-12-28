@@ -7,7 +7,7 @@ jsonc, UI bindings, catalogs, and synchronization. It serves as the **source of 
 
 **Current JCore version** `4.9.2`
 
-[Native processing](rust/README.md) · [Rust boundaries and Serde review](docs/architecture/rust-boundaries.md)
+[Native processing](rust/client/README.md) · [Rust boundaries and Serde review](docs/architecture/rust-boundaries.md)
 
 ## What's New in 4.6.1
 
@@ -36,9 +36,9 @@ re-export.
 
 The Dart `jcore` package lives at [`dart`](dart). Its public package name and
 import remain `jcore` and `package:jcore/jcore.dart`. Native builds bundle
-the [Rust implementation](rust/README.md) automatically. Install Rustup for
-native development and keep `dart/` and `rust/` together in the checkout.
-Portable web consumers use Dart. AIX clients that work with JDX or JDB are native-only and require the [Rust-only application policy](rust/README.md#rust-only-applications).
+the [Rust implementation](rust/client/README.md) automatically. Install Rustup for
+native development and keep `dart/` and `rust/client/` together in the checkout.
+Portable web consumers use Dart. AIX clients that work with JDX or JDB are native-only and require the [Rust-only application policy](rust/client/README.md#rust-only-applications).
 
 **Implemented:**
 - **data** - Data types, exact numeric values, JSONC, and IQueryService interface
@@ -52,7 +52,7 @@ Portable web consumers use Dart. AIX clients that work with JDX or JDB are nativ
 ## Language folders
 
 - `dart` — Dart implementation: data, models, and jux packages
-- [`rust`](rust/README.md) — native JSON processing, QueryX projection and collection operations
+- [`rust/client`](rust/client/README.md) — native JSON processing, QueryX projection and collection operations
 - `pgsql`, `javascript`, `java`, `swift`, `csharp`, and `cplusplus` — coming
   soon.
 

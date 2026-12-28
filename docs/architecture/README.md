@@ -27,7 +27,7 @@ jux will build on data values and identifiers. jsync will build on data and
 jux contracts. metax models use data types. Transport, rendering, and storage integrations remain outside
 the portable contracts until those designs are specified.
 
-The [Rust QueryX library](../../rust/README.md) provides native wire decoding
+The [Rust QueryX library](../../rust/client/README.md) provides native wire decoding
 and type handling to the Dart client.
 
 ## MetaX Taxonomy

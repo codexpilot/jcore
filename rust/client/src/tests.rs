@@ -124,3 +124,75 @@ fn collection_filters_and_keeps_id_order_for_equal_descending_keys() {
     batch.byte(1);
     assert!(operations::collection(&batch.0).is_err());
 }
+
+#[test]
+fn shared_queryx_contracts() {
+    use serde_json::Value;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/queryx");
+    let cases: Vec<Value> =
+        serde_json::from_slice(&std::fs::read(root.join("cases.json")).unwrap()).unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let file = case["file"].as_str().unwrap();
+        let bytes = std::fs::read(root.join(file)).unwrap();
+        let actual = decode(&bytes).unwrap();
+        if case["reject"] == true {
+            assert!(transcode(&bytes).is_err(), "{file}");
+            assert!(actual.starts_with(b"JXE1"), "{file}");
+            continue;
+        }
+        if let Some(message) = case["error"].as_str() {
+            let mut error = Tape(b"JXE1".to_vec());
+            error.text(message);
+            assert_eq!(actual, error.0, "{file}");
+            continue;
+        }
+
+        // The shared cases describe wire values, never the private FFI format.
+        // Construct the expected lanes independently of row key order.
+        let groups = case["groups"].as_array().unwrap();
+        let envelope: Object<Envelope> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(envelope.meta.len(), groups.len(), "{file}");
+        let mut expected = Tape(b"JXP1".to_vec());
+        expected.byte(0); // Unpaged
+        expected.u32(groups.len() as u32);
+        for (group, descriptors) in groups.iter().zip(&envelope.meta) {
+            let fields = group["fields"].as_array().unwrap();
+            assert_eq!(group["model"], descriptors[0].i, "{file}");
+            assert_eq!(fields.len() + 1, descriptors.len(), "{file}");
+            for (field, descriptor) in fields.iter().zip(&descriptors[1..]) {
+                assert_eq!(field, &descriptor.c, "{file}");
+            }
+            expected.u32(descriptors.len() as u32);
+            for d in descriptors {
+                expected.int(d.i);
+                expected.text(&d.c);
+                expected.text(&d.n);
+                expected.u32(d.t);
+                expected.int(d.p);
+                expected.u32(d.dt);
+            }
+            let rows = group["rows"].as_array().unwrap();
+            expected.u32(rows.len() as u32);
+            for row in rows {
+                let cells = row.as_array().unwrap();
+                assert_eq!(cells.len(), fields.len(), "{file}");
+                for (field, cell) in fields.iter().zip(cells) {
+                    match (field.as_str().unwrap(), cell.as_str()) {
+                        (_, None) if cell.is_null() => expected.byte(0),
+                        ("i" | "mxi", Some(id)) => {
+                            expected.byte(2);
+                            expected.int(id.parse().unwrap());
+                        }
+                        ("amount", Some(decimal)) => {
+                            expected.byte(8);
+                            expected.text(decimal);
+                        }
+                        _ => panic!("unknown expected cell in {file}"),
+                    }
+                }
+            }
+        }
+        assert_eq!(actual, expected.0, "{file}");
+    }
+}

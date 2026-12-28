@@ -1,0 +1,46 @@
+[
+  {
+    "file": "numbers.json",
+    "groups": [
+      {
+        "model": 501, "fields": ["i", "amount"],
+        "rows": [
+          ["9007199254740993", "1234.56789"],
+          ["9223372036854775807", "12345678901234567890.0000012300"],
+          ["-9223372036854775808", "-0.0100"],
+          [null, "0.0000"],
+          ["42", null]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "grouped.json",
+    "groups": [
+      {"model": 501, "fields": ["i", "amount"], "rows": [["9007199254740993", "19.00"]]},
+      {
+        "model": 502, "fields": ["i", "mxi", "amount"],
+        "rows": [
+          ["9007199254740994", "9007199254740993", "19.00"],
+          ["9007199254740995", "9007199254740993", null]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "empty-child.json",
+    "groups": [
+      {"model": 501, "fields": ["i", "amount"], "rows": [["9007199254740993", null]]},
+      {"model": 502, "fields": ["i", "mxi", "amount"], "rows": []}
+    ]
+  },
+  {
+    "file": "empty.json",
+    "groups": [{"model": 501, "fields": ["i", "amount"], "rows": []}]
+  },
+  {"file": "invalid-request.json", "status": 400, "error": "error-Invalid request"},
+  {"file": "forbidden.json", "status": 403, "error": "error-Operation not permitted"},
+  {"file": "missing-field.json", "reject": true},
+  {"file": "extra-field.json", "reject": true},
+  {"file": "missing-group.json", "reject": true}
+]

@@ -11,7 +11,7 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     );
   }
   await RustBuilder(
-    cratePath: '../rust',
+    cratePath: '../rust/client',
     assetName: 'src/processing/native.dart',
     extraCargoBuildArgs: [
       '--locked',
