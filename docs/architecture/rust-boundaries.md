@@ -1,8 +1,10 @@
 # Rust for native clients and backend services
 
-**R2, 2026-12-29.** The native client builds independently in `rust/client/`.
-AIXHub remains a separate executable. The [shared QueryX fixtures](../../contracts/queryx/README.md)
-are test inputs only. Each side uses its own Cargo manifest and lockfile.
+**R3, 2026-12-29.** The native client and [server utilities](../../rust/server/README.md)
+build independently with their own manifests and lockfiles. The [shared
+QueryX fixtures](../../contracts/queryx/README.md) are test inputs only.
+AIXHub remains a separate executable. Its production build keeps the
+current implementations until R5.
 
 ## What runs today
 
@@ -10,6 +12,7 @@ are test inputs only. Each side uses its own Cargo manifest and lockfile.
 | --- | --- | --- |
 | Native client | [jcore_queryx](../../rust/client/Cargo.toml) builds static and dynamic libraries. Rust decodes QueryX, preserves exact numeric values, encodes requests, filters and sorts. | HTTP, credentials, database drivers and service policy |
 | Dart adapter and app | [The adapter](../../dart/lib/src/processing/native.dart) owns interop and buffer release. Dart owns application state, transport and UI through MJUX. ContextStudio and TestApp require Rust at startup. | Server internals and PostgreSQL access |
+| Server library | [jcore_server](../../rust/server/Cargo.toml) provides HTTP/1 limits, bounded body reads, public JSON errors, graceful shutdown and bounded Deadpool construction. | Native client, FFI, Dart, authentication, database driver, TLS policy, SQL and domain rules |
 | AIXHub | A separate Rust executable owns HTTP, sessions, permissions, catalog and query registration, domain scope, database access, import, generation and AI workflows. | Dart, native client buffers and FFI |
 
 The [build hook](../../dart/hook/build.dart) targets `../rust/client` with `--locked`.
@@ -28,7 +31,7 @@ unmodified Rust baseline before proceeding.
 | --- | --- | --- |
 | R1 | Moved the manifest, lockfile, toolchain and sources into `rust/client/`. Updated the Dart hook, scripts, docs and AIX client CI. | Both macOS apps passed strict startup. All seven exports, the buffer ownership code and the locked dependency tree matched the pre-R1 client. |
 | R2 | Added [shared response cases](../../contracts/queryx/cases.json) for the [grouped contract](query-response-contract.md). | Client Rust, Dart FFI and AIXHub exercise the same nine cases for exact signed IDs, decimal scale, grouped rows, nulls, empty results, errors and invalid projections. AIX retains version and scope checks. |
-| R3 | Extract reusable HTTP limits, error handling, shutdown and connection pool utilities into a separate Rust library under `rust/server/`. | Build it independently without FFI or Dart. Test timeouts, overload and cleanup. |
+| R3 | Extracted [server utilities](../../rust/server/README.md) into a standalone library. | A clean build ran 12 tests covering limits, deadlines, overload, draining and pool cleanup. A disposable AIXHub build exercised the library against PostgreSQL and the Mac mini workload. |
 | R4 | Share only reusable authentication mechanics. | AIXHub retains session policy, privileges, role checks, row-level security preflight and scope enforcement. Verify denials as well as successes. |
 | R5 | Integrate the library in AIXHub. Keep registry SQL, catalogs and domain workflows in AIX. | Repeat package, restore, client, security and sustained load checks on the same host. Reject unexplained regressions. |
 | R6 | Defer APIHub adoption until the JDX contract is settled. | No APIHub implementation or compatibility layer in this work. |
@@ -39,8 +42,9 @@ unmodified Rust baseline before proceeding.
 third-party Rust crates. Serde defines the serialization and deserialization
 interfaces. `serde_derive` generates implementations at compile time and
 `serde_core` provides the core traits. `serde_json` reads and writes JSON.
-Both manifests enable `derive` and `raw_value`. Keeping numeric text available
-lets the client preserve ID precision and decimal scale.
+The native client and AIXHub enable `derive` and `raw_value`. Keeping numeric
+text available lets the client preserve ID precision and decimal scale.
+The standalone server library uses `serde_json` to build error responses.
 
 On 2026-12-28 at 13:05 UTC the [JCore lockfile](../../rust/client/Cargo.lock)
 (`085c8af`) and AIXHub lockfile (AIX `acab58b`) agreed on all four versions.

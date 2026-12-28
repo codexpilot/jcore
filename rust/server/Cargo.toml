@@ -1,0 +1,19 @@
+[package]
+name = "jcore_server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+deadpool = { version = "0.13", default-features = false, features = ["managed", "rt_tokio_1"] }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "signal", "sync"] }
+tokio-io-timeout = "1"
+
+[dev-dependencies]
+futures-util = "0.3"
+tokio = { version = "1", features = ["test-util", "io-util"] }

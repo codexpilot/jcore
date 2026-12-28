@@ -7,7 +7,7 @@ jsonc, UI bindings, catalogs, and synchronization. It serves as the **source of 
 
 **Current JCore version** `4.9.2`
 
-[Native processing](rust/client/README.md) · [Rust boundaries and Serde review](docs/architecture/rust-boundaries.md)
+[Native processing](rust/client/README.md) · [Server utilities](rust/server/README.md) · [Rust boundaries and Serde review](docs/architecture/rust-boundaries.md)
 
 ## What's New in 4.6.1
 
@@ -290,6 +290,6 @@ The MetaX module connects native Flutter applications to the AIX platform:
 ./verify_jcore.sh
 ```
 
-The script runs the Dart analyzer and the test suite in
-[`dart/test/jcore_test.dart`](dart/test/jcore_test.dart). Each successful check
-prints one line. Failed checks print their command output.
+The script runs the native Rust tests in both modes, the standalone server
+tests, the Dart suite and static analysis. For the independent Rust build,
+see [server verification](rust/server/README.md#verification).

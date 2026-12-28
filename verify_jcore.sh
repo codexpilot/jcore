@@ -24,6 +24,9 @@ cd -- "$repo_root/rust/client"
 run_check cargo test --release --locked
 run_check cargo test --release --locked --features rust-only
 
+cd -- "$repo_root/rust/server"
+run_check cargo test --release --locked
+
 cd -- "$repo_root/dart"
 run_check dart test --reporter failures-only
 run_check dart analyze --fatal-infos
