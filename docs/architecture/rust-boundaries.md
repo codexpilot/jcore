@@ -1,10 +1,11 @@
 # Rust for native clients and backend services
 
-**R4, 2026-12-29.** The native client and [server utilities](../../rust/server/README.md)
+**R5, 2026-12-29.** The native client and [server utilities](../../rust/server/README.md)
 build independently with their own manifests and lockfiles. The [shared
 QueryX fixtures](../../contracts/queryx/README.md) are test inputs only.
-AIXHub remains a separate executable. Its production build keeps the
-current implementations until R5.
+AIXHub builds its executable with `jcore_server` from the sibling checkout.
+Its own lockfile resolves transitive dependencies. The server library
+continues to build and test independently.
 
 ## What runs today
 
@@ -13,7 +14,7 @@ current implementations until R5.
 | Native client | [jcore_queryx](../../rust/client/Cargo.toml) builds static and dynamic libraries. Rust decodes QueryX, preserves exact numeric values, encodes requests, filters and sorts. | HTTP, credentials, database drivers and service policy |
 | Dart adapter and app | [The adapter](../../dart/lib/src/processing/native.dart) owns interop and buffer release. Dart owns application state, transport and UI through MJUX. ContextStudio and TestApp require Rust at startup. | Server internals and PostgreSQL access |
 | Server library | [jcore_server](../../rust/server/Cargo.toml) provides HTTP/1 limits, bounded body reads, public JSON errors, graceful shutdown, bounded Deadpool construction, opaque bearer keys and bounded bcrypt work. | Native client, FFI, Dart, session and password policy, database driver, TLS policy, SQL and domain rules |
-| AIXHub | A separate Rust executable owns HTTP, sessions, permissions, catalog and query registration, domain scope, database access, import, generation and AI workflows. | Dart, native client buffers and FFI |
+| AIXHub | A separate Rust executable owns HTTP routing, session policy, permissions, catalog and query registration, domain scope, database access, import, generation and AI workflows. | Dart, native client buffers and FFI |
 
 The [build hook](../../dart/hook/build.dart) targets `../rust/client` with `--locked`.
 The `rust_only` setting enables the `rust-only` Cargo feature. Keep that strict
@@ -33,7 +34,7 @@ unmodified Rust baseline before proceeding.
 | R2 | Added [shared response cases](../../contracts/queryx/cases.json) for the [grouped contract](query-response-contract.md). | Client Rust, Dart FFI and AIXHub exercise the same nine cases for exact signed IDs, decimal scale, grouped rows, nulls, empty results, errors and invalid projections. AIX retains version and scope checks. |
 | R3 | Extracted [server utilities](../../rust/server/README.md) into a standalone library. | A clean build ran 12 tests covering limits, deadlines, overload, draining and pool cleanup. A disposable AIXHub build exercised the library against PostgreSQL and the Mac mini workload. |
 | R4 | Extracted [bearer and password mechanics](../../rust/server/README.md#authentication) for server use. | The isolated crate passed 20 tests. A disposable AIXHub package verified password changes, rollback, revocation, lockout, grants and denials. AIXHub retains session policy, privileges, role checks, row-level security preflight and scope enforcement. |
-| R5 | Integrate the library in AIXHub. Keep registry SQL, catalogs and domain workflows in AIX. | Repeat package, restore, client, security and sustained load checks on the same host. Reject unexplained regressions. |
+| R5 | Linked the server library into AIXHub. Registry SQL, catalogs and domain workflows remain in AIX. | Both packaged builds passed credential changes and restore. Cross-version checks verified contract 2 sessions and revocation. Review the [Mac mini measurements](https://github.com/codexpilot/aix/tree/main/benchmarks/aixhub/mac-mini/r5) and keep production cutover on hold while regressions remain unexplained. |
 | R6 | Defer APIHub adoption until the JDX contract is settled. | No APIHub implementation or compatibility layer in this work. |
 
 ## Serde review

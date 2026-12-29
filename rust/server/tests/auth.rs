@@ -12,6 +12,7 @@ fn issued_value_round_trips_only_in_its_namespace() {
     assert!(format.issue().unwrap().0 != value);
     assert!(format.parse(&value).unwrap().digest() == key.digest());
     assert!(format.parse(key.digest()).is_none());
+    assert!(format.parse(&value).unwrap().into_digest() == key.digest());
     assert!(
         TokenFormat::new("auth-v1.")
             .unwrap()

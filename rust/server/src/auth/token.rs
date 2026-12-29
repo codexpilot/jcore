@@ -14,15 +14,20 @@ pub struct SessionKey(String);
 
 impl SessionKey {
     fn derive(token: &str) -> Self {
-        Self(format!(
-            "sha256:{}",
-            URL.encode(Sha256::digest(token.as_bytes()))
-        ))
+        let mut key = String::with_capacity("sha256:".len() + 43);
+        key.push_str("sha256:");
+        URL.encode_string(Sha256::digest(token.as_bytes()), &mut key);
+        Self(key)
     }
 
     /// Use this value for storage and lookup. Keep it out of logs and responses.
     pub fn digest(&self) -> &str {
         &self.0
+    }
+
+    /// Transfer the storage key to an owned query parameter without copying it.
+    pub fn into_digest(self) -> String {
+        self.0
     }
 }
 

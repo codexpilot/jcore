@@ -94,6 +94,9 @@ only this crate. The [repository script](../../verify_jcore.sh) also runs
 client and Dart checks. R3 and R4 used disposable AIXHub builds to
 test server utilities and authentication with PostgreSQL. The R4 adapter
 selected the existing application prefix, cost range 4 through 16, write
-cost 12 and at most eight workers. The
-[migration plan](../../docs/architecture/rust-boundaries.md) reserves
-production adoption for R5.
+cost 12 and at most eight workers. R5 links the crate into AIXHub via a
+sibling path dependency.
+The application can move an owned storage key into a query with
+`SessionKey::into_digest`. The
+[migration plan](../../docs/architecture/rust-boundaries.md) records the
+separate client and server responsibilities.
