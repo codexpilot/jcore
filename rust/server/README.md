@@ -48,10 +48,38 @@ an outer deadline for the complete operation. After the listener drains,
 stop any pool users and call `pool.close()` to wake waiters, discard idle
 connections and retire outstanding connections when returned.
 
+## Authentication
+
+The [auth module](src/auth.rs) has no database, route or account model.
+The application chooses a token prefix and a password work budget. Keep
+one shared `Bcrypt` instance per budget. These primitives cover two steps.
+
+1. `TokenFormat::issue` returns a bearer value and its `SessionKey`. Deliver
+   the value once and store only `key.digest()`. The token contains 32
+   random bytes encoded as unpadded base64url after the prefix. The digest
+   covers the entire token and uses `sha256:` plus unpadded base64url.
+   `bearer` requires exactly one Authorization header, the literal
+   `Bearer ` scheme and a canonical token. A key still requires a lookup,
+   expiry and revocation checks and application authorization.
+2. `Bcrypt::check` compares a password against a snapshot of the stored
+   hash and optionally hashes a replacement after a match. It accepts
+   bcrypt versions 2a, 2b and 2y within the caller's cost range. Missing
+   or unsupported hashes trigger dummy work at the configured write cost.
+   Empty passwords, embedded NULs and inputs above 72 UTF-8 bytes fail
+   before hashing. Keep credentials, keys and hashes out of logs.
+
+Release the database connection before waiting for bcrypt. A blocking
+worker holds its permit through completion even if the caller times out.
+Set an outer request deadline. Recheck the account, hash and session under
+lock before applying a result. The application owns password rules, session
+lifetime, revocation, rate limits, trusted proxies, audits and all access
+decisions.
+
 ## Verification
 
 Run from this directory with Rustup. The tests use loopback sockets and
-an in-memory manager. They need no database or credentials.
+an in-memory manager, plus synthetic token and password fixtures. They need
+no database or configured credentials.
 
 ```sh
 cargo fmt --check
@@ -63,6 +91,9 @@ cargo tree --locked --edges normal,build --target all
 
 The [standalone CI job](../../.github/workflows/rust-server.yml) checks out
 only this crate. The [repository script](../../verify_jcore.sh) also runs
-client and Dart checks. R3 used a disposable AIXHub build to test the
-server utilities with PostgreSQL. The [migration plan](../../docs/architecture/rust-boundaries.md)
-reserves authentication mechanics for R4 and production adoption for R5.
+client and Dart checks. R3 and R4 used disposable AIXHub builds to
+test server utilities and authentication with PostgreSQL. The R4 adapter
+selected the existing application prefix, cost range 4 through 16, write
+cost 12 and at most eight workers. The
+[migration plan](../../docs/architecture/rust-boundaries.md) reserves
+production adoption for R5.

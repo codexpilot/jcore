@@ -1,7 +1,8 @@
-//! Bounded HTTP/1 and connection pool utilities for server applications.
+//! HTTP/1, authentication and connection pool utilities for server applications.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod auth;
 mod body;
 mod listener;
 mod pool;
