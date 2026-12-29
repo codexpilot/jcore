@@ -170,6 +170,13 @@ final class DomainPanelSession {
       _open[key] = RecordPanels._(this, document.surfaces[d.viewKey]!);
     } else {
       editor.owner.resume();
+      if (editor._comparison case final comparison?) {
+        unawaited(
+          comparison.ready.then((_) {
+            if (live && identical(active, editor)) comparison.owner.resume();
+          }),
+        );
+      }
     }
     if (key == 'tablex') unawaited(loadTableColumnCounts());
     router.notify(handle, this);
@@ -203,6 +210,7 @@ final class DomainPanelSession {
         (p) => models[p.content.definition.dataSchemaRef]!.owner.i == id,
       )) {
         editor.projection(id, changed, signature == null);
+        editor._comparison?.projection(id, changed, signature == null);
       }
     }
   }
@@ -372,6 +380,7 @@ final class DomainPanelSession {
     if (_closed) return;
     _closed = true;
     for (final editor in opened) {
+      editor._comparison?.owner.dispose();
       editor.owner.dispose();
     }
     _open.clear();

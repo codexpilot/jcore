@@ -94,8 +94,9 @@ final class RecordPanels {
     }
   }
 
-  RecordPanels._(this.session, this.surface) {
-    final primary = session.models[model]!;
+  RecordPanels._(this.session, this.surface, {RecordPanels? primary})
+    : _primary = primary {
+    final primaryModel = session.models[model]!;
     final child = surface.placements['related']!;
     final relation = child.relationship!;
     final target = session.models[relation.target]!;
@@ -104,11 +105,12 @@ final class RecordPanels {
     owner = SurfaceController.attached(
       router: session.router,
       dbContext: session.db,
-      path: '${session.document.workspace.key}.${surface.key}',
-      modelId: primary.owner.i,
-      writeQueryId: primary.write!,
+      path:
+          '${session.document.workspace.key}.${surface.key}${primary == null ? '' : '.comparison'}',
+      modelId: primaryModel.owner.i,
+      writeQueryId: primaryModel.write!,
       initialPanel: surface.initialPlacement,
-      isActive: () => session.live && identical(session.active, this),
+      isActive: () => active,
       onProjection: session._observe,
       relatedMapQueryId: rules.read,
       relatedMapModelId: rules.owner.i,
@@ -131,17 +133,31 @@ final class RecordPanels {
               policy: force ? RelationshipPolicy.serverFirst : relation.policy,
             ),
     );
-    ready = owner.initialize(model).then((_) => owner.load());
+    ready = primary == null
+        ? owner.initialize(model).then((_) => owner.load())
+        : Future<void>.microtask(() async {
+            if (!session.live) return;
+            await owner.initialize(model);
+            if (active) await owner.load();
+          });
   }
 
   final DomainPanelSession session;
   final PanelSurface surface;
+  final RecordPanels? _primary;
+  RecordPanels? _comparison;
+
+  /// A second read-only selection and related-data context for comparison.
+  RecordPanels get comparison =>
+      _primary?.comparison ??
+      (_comparison ??= RecordPanels._(session, surface, primary: this));
   late final SurfaceController owner;
   late final Future<void> ready;
   String get model =>
       surface.placements['collection']!.content.definition.dataSchemaRef;
   PanelContent get form => surface.placements['form']!.content;
-  bool get active => session.live && identical(session.active, this);
+  bool get active =>
+      session.live && identical(session.active, _primary ?? this);
   final _invalid = <int>{};
   String? notice;
   bool get available =>
@@ -374,6 +390,14 @@ final class RecordPanels {
     final p = surface.placements[action.source];
     if (!active ||
         p?.events[action.event]?.action != action.name ||
+        (_primary != null &&
+            !const {
+              'select_row',
+              'select_related',
+              'select_mapx',
+              'refresh',
+              'refresh_related',
+            }.contains(action.name)) ||
         !permittedInLayout(action.source, action.event, layout) ||
         !enabled(action.name)) {
       return;
