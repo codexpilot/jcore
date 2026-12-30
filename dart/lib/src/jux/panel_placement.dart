@@ -1,7 +1,30 @@
 part of 'panel_workspace.dart';
 
 /// Supplied by the host independently of the untrusted Workspace.
-enum PanelValueType { id, draft, flag, field, value }
+enum PanelValueType {
+  id,
+  draft,
+  flag,
+  field,
+  value;
+
+  bool accepts(Object? input) => switch (this) {
+    id =>
+      input is int ||
+          input is BigInt ||
+          input is String && input.trim().isNotEmpty,
+    field => input is String && input.trim().isNotEmpty,
+    // The authorized editor applies the field's control and data type next.
+    value =>
+      input == null ||
+          input is String ||
+          input is BigInt ||
+          input is num ||
+          input is bool,
+    flag => input is bool,
+    draft => input is Map<String, dynamic>,
+  };
+}
 
 typedef PanelActionContract = ({
   String event,
@@ -13,12 +36,15 @@ typedef PanelControllerContract = ({
   Map<String, PanelActionContract> actions,
 });
 
-typedef PanelAction = ({
-  String source,
-  String event,
-  String name,
-  Map<String, Object?> arguments,
-});
+/// Only the validated binding can construct an invocation.
+final class PanelAction {
+  PanelAction._(this.binding, this.arguments);
+  final PanelEventBinding binding;
+  final Map<String, Object?> arguments;
+  String get source => binding.source;
+  String get event => binding.event;
+  String get name => binding.action;
+}
 
 final class PanelEventBinding {
   PanelEventBinding._(
@@ -27,25 +53,33 @@ final class PanelEventBinding {
     this.action,
     this.properties,
     this.constants,
+    this.definition,
+    this._types,
   );
   final String source, event, action;
   final Map<String, String> properties;
   final Map<String, Object> constants;
+  final ActionX? definition;
+  final Map<String, PanelValueType> _types;
 
-  PanelAction resolve(Map<String, Object?> payload) {
+  PanelAction resolve(Map<String, Object?> payload) =>
+      tryResolve(payload) ??
+      (throw ArgumentError('Invalid event payload for $source.$event'));
+
+  PanelAction? tryResolve(Map<String, Object?> payload) {
+    if ((definition?.contract != null || properties.isNotEmpty) &&
+        payload.length != properties.length) {
+      return null;
+    }
     final args = <String, Object?>{...constants};
     for (final e in properties.entries) {
-      if (!payload.containsKey(e.value)) {
-        throw ArgumentError('Missing event.${e.value}');
+      final value = payload[e.value];
+      if (!payload.containsKey(e.value) || !_types[e.key]!.accepts(value)) {
+        return null;
       }
-      args[e.key] = payload[e.value];
+      args[e.key] = value;
     }
-    return (
-      source: source,
-      event: event,
-      name: action,
-      arguments: Map<String, Object?>.unmodifiable(args),
-    );
+    return PanelAction._(this, Map.unmodifiable(args));
   }
 }
 
@@ -143,6 +177,7 @@ final class PanelPlacementDef {
         inputs.fail(e.key, 'incompatible state $name');
       }
     }
+    final declared = {for (final action in content.actions) action.key: action};
     final local = <String, Map<String, PanelValueType>>{
       if (collection) 'select': {'id': PanelValueType.id},
       if (form)
@@ -150,13 +185,22 @@ final class PanelPlacementDef {
           'field': PanelValueType.field,
           'value': PanelValueType.value,
         },
-      for (final action in content.actions) action.key: {},
+      for (final action in content.actions)
+        action.key: action.contract?.inputs ?? const {},
     };
     final on = node.child('on')..only(local.keys);
     final events = <String, PanelEventBinding>{};
     for (final event in on.data.keys) {
       final binding = on.child(event)..only({'action', 'args'});
       final name = binding.text('action');
+      final definition = declared[event];
+      final rule = definition?.contract;
+      if (rule != null && rule.operations[key] != name) {
+        binding.fail(
+          'action',
+          '${panel.key}: ${rule.code} cannot bind $name on $key',
+        );
+      }
       final action = contract.actions[name];
       if (action == null || action.event != event) {
         binding.fail('action', 'unauthorized $name for $event');
@@ -192,6 +236,8 @@ final class PanelPlacementDef {
         name,
         Map.unmodifiable(properties),
         Map.unmodifiable(constants),
+        definition,
+        Map.unmodifiable(action.arguments),
       );
     }
     final allowModeChange =

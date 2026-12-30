@@ -2,6 +2,31 @@ part of 'panel_session.dart';
 
 const _steps = {'first', 'previous', 'next', 'last'};
 const _inspectionLinks = {'open_related': 'related', 'open_rules': 'mapx'};
+// A Collection can be standalone in one editor and dependent in another.
+// Only an explicit placement binding may select the operation.
+final _recordActions = [
+  ActionXContract('record.refresh', 'refresh', ActionXKind.data, {
+    'collection': 'refresh',
+    'related': 'refresh_related',
+    'mapx': 'refresh_related',
+  }),
+  ActionXContract('record.back', 'back', ActionXKind.navigate, {
+    for (final role in ['inspection', 'form', 'related', 'mapx']) role: 'back',
+  }),
+  for (final key in ['create', ..._steps])
+    ActionXContract('record.$key', key, ActionXKind.navigate, {
+      'collection': key,
+    }),
+  for (final key in ['edit', ..._inspectionLinks.keys])
+    ActionXContract('record.$key', key, ActionXKind.navigate, {
+      'inspection': key,
+    }),
+  ActionXContract('record.save', 'save', ActionXKind.data, {'form': 'save'}),
+  ActionXContract('record.cancel', 'cancel', ActionXKind.navigate, {
+    'form': 'cancel',
+  }),
+];
+
 PanelActionContract _action(
   String event, [
   Map<String, PanelValueType> args = const {},
@@ -20,18 +45,9 @@ final PanelControllerContract _contract = (
   actions: {
     for (final key in ['select_row', 'select_related', 'select_mapx'])
       key: _action('select', {'recordId': PanelValueType.id}),
-    for (final key in [
-      'refresh',
-      'create',
-      'edit',
-      'save',
-      'cancel',
-      'back',
-      ..._inspectionLinks.keys,
-      ..._steps,
-    ])
-      key: _action(key),
-    'refresh_related': _action('refresh'),
+    for (final contract in _recordActions)
+      for (final operation in contract.operations.values)
+        operation: _action(contract.event, contract.inputs),
     'update_field': _action('change', {
       'field': PanelValueType.field,
       'value': PanelValueType.value,
@@ -74,10 +90,7 @@ final class RecordPanels {
           _ => ('selectedRecordId', 'select_row'),
         };
         if (e.value.inputs['selectedId'] != selection ||
-            e.value.events['select']?.action != action ||
-            e.value.events['refresh']?.action !=
-                (dependent ? 'refresh_related' : 'refresh') ||
-            dependent && e.value.events.containsKey('create')) {
+            e.value.events['select']?.action != action) {
           throw FormatException('Invalid $key events or selection.');
         }
       } else if (e.value.inputs['recordId'] != 'selectedRecordId') {
@@ -387,6 +400,44 @@ final class RecordPanels {
     return rule != null || !surface.transitions.containsKey((source, event));
   }
 
+  /// Applies the same binding and role restrictions at render and invocation.
+  /// Temporary conditions such as a pending Save are handled by enabled().
+  bool permits(
+    String source,
+    String event,
+    String layout, {
+    bool readOnly = false,
+  }) {
+    final binding = surface.placements[source]?.events[event];
+    if (!active ||
+        binding == null ||
+        !surface.layouts.containsKey(layout) ||
+        !permittedInLayout(source, event, layout)) {
+      return false;
+    }
+    if (_primary != null &&
+        !const {
+          'select_row',
+          'select_related',
+          'select_mapx',
+          'refresh',
+          'refresh_related',
+        }.contains(binding.action)) {
+      return false;
+    }
+    if (readOnly &&
+        const {
+          'create',
+          'edit',
+          'save',
+          'cancel',
+          'update_field',
+        }.contains(binding.action)) {
+      return false;
+    }
+    return session._permission?.call(this, binding) ?? true;
+  }
+
   bool enabled(
     String action, {
     List<Map<String, dynamic>>? orderedRows,
@@ -442,23 +493,29 @@ final class RecordPanels {
   Future<void> dispatch(
     PanelAction action,
     String layout,
-    Future<bool> Function() confirm,
-  ) async {
-    final p = surface.placements[action.source];
-    if (!active ||
-        p?.events[action.event]?.action != action.name ||
-        (_primary != null &&
-            !const {
-              'select_row',
-              'select_related',
-              'select_mapx',
-              'refresh',
-              'refresh_related',
-            }.contains(action.name)) ||
-        !permittedInLayout(action.source, action.event, layout) ||
-        !enabled(action.name)) {
-      return;
-    }
+    Future<bool> Function() confirm, {
+    bool readOnly = false,
+    bool Function()? stillCurrent,
+  }) async {
+    final revision = session.actionRevision;
+    final visit = owner.currentVisit;
+    final draft = owner.draftRevision;
+    final selection = owner.selectedRecordId;
+    bool allowed() =>
+        revision == session.actionRevision &&
+        identical(
+          surface.placements[action.source]?.events[action.event],
+          action.binding,
+        ) &&
+        permits(action.source, action.event, layout, readOnly: readOnly) &&
+        (stillCurrent?.call() ?? true);
+    bool unchanged() =>
+        allowed() &&
+        owner.currentVisit == visit &&
+        owner.draftRevision == draft &&
+        owner.selectedRecordId == selection &&
+        enabled(action.name);
+    if (!unchanged()) return;
     final args = action.arguments;
     final rule = surface.transition(action.source, action.event, layout);
     switch (action.name) {
@@ -509,12 +566,7 @@ final class RecordPanels {
         notice = null;
         await owner.startEdit();
       case 'create':
-        if (!await _discard(confirm) || !active || !available) return;
-        final before = (
-          owner.currentVisit,
-          owner.draftRevision,
-          owner.selectedRecordId,
-        );
+        if (!await _discard(confirm) || !unchanged()) return;
         try {
           for (final e in form.editors.values) {
             if (_parent(e.control) case final parent?) {
@@ -522,22 +574,13 @@ final class RecordPanels {
             }
           }
         } catch (_) {
-          if (active) {
+          if (unchanged()) {
             notice = 'Could not load parent choices. Try Create again.';
             session.router.notify(owner.handle, owner);
           }
           return;
         }
-        if (!active ||
-            !available ||
-            before !=
-                (
-                  owner.currentVisit,
-                  owner.draftRevision,
-                  owner.selectedRecordId,
-                )) {
-          return;
-        }
+        if (!unchanged()) return;
         notice = null;
         owner.returnToInitialPanel();
         owner.startCreate();
@@ -555,7 +598,7 @@ final class RecordPanels {
       case 'cancel':
       case 'back':
         if (action.source == 'form') {
-          if (!await _discard(confirm) || !active) return;
+          if (!await _discard(confirm) || !unchanged()) return;
           owner.cancelEdit();
         }
       default:
@@ -567,8 +610,7 @@ final class RecordPanels {
         final id = result.rows[index]['i'];
         if (id == null ||
             !await _discard(confirm) ||
-            !active ||
-            !available ||
+            !unchanged() ||
             !owner.records.any((row) => row['i'] == id)) {
           return;
         }
@@ -581,7 +623,7 @@ final class RecordPanels {
         _reveal(rule?.push ?? 'inspection');
         return;
     }
-    if (rule != null) {
+    if (rule != null && allowed()) {
       if (rule.push == null) {
         owner.goBack();
       } else {

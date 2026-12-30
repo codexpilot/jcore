@@ -12,6 +12,7 @@ import 'dimension_set.dart';
 import 'surface_layout.dart';
 import 'uxdef.dart';
 
+part 'action_contract.dart';
 part 'panel_binding.dart';
 part 'panel_placement.dart';
 part 'panel_arrangement.dart';
@@ -33,11 +34,18 @@ final class PanelWorkspace {
     required Map<String, PanelControllerContract> controllers,
     required Set<PanelCatalog> catalogs,
     Map<String, PanelRelationship> relationships = const {},
+    Iterable<ActionXContract> actionContracts = const [],
   }) {
-    final root = _Node(
-      json,
-      'workspace',
-    )..only({'workspace', 'navigation', 'dimensionSets', 'surfaces', 'panels'});
+    final root = _Node(json, 'workspace')
+      ..only({
+        'workspace',
+        'navigation',
+        'dimensionSets',
+        'surfaces',
+        'panels',
+        if (actionContracts.isNotEmpty) 'actionCatalog',
+      });
+    final actions = _ActionReader(root, actionContracts);
     final dimensions = <String, DimensionSet>{};
     if (root.has('dimensionSets')) {
       final sets = root.child('dimensionSets');
@@ -65,7 +73,7 @@ final class PanelWorkspace {
     nav.oneOf('defaultPlacement', {'left', 'right', 'bottom'});
     final panels = root.index(
       'panels',
-      (p) => PanelContent._read(p, models, catalogs, dimensions),
+      (p) => PanelContent._read(p, models, catalogs, dimensions, actions),
     );
     final surfaces = root.index(
       'surfaces',
@@ -117,7 +125,15 @@ enum ActionXIcon {
 }
 
 final class ActionX {
-  ActionX._(this.key, this.label, this.icon, this.group, this.priority);
+  ActionX._(
+    this.key,
+    this.label,
+    this.icon,
+    this.group,
+    this.priority,
+    this.contract,
+  );
+  final ActionXContract? contract;
   final String key, label;
   final ActionXIcon icon;
   final String group;
@@ -131,29 +147,6 @@ final class ActionX {
         ['panel', panelKey, 'command', key],
         ['command', key],
       ]);
-
-  factory ActionX._read(_Node node) {
-    node.only({'actionx', 'label', 'icon', 'group', 'priority'});
-    final name = node.text('actionx');
-    if ({'change', 'select'}.contains(name)) {
-      node.fail('actionx', 'reserved event');
-    }
-    final priority = ActionXPriority.values.byName(
-      node.oneOf('priority', ActionXPriority.values.map((v) => v.name)),
-    );
-    if ((name == 'back') != (priority == ActionXPriority.pinned)) {
-      node.fail('priority', 'only Back must be pinned');
-    }
-    return ActionX._(
-      name,
-      node.text('label'),
-      ActionXIcon.values.byName(
-        node.oneOf('icon', ActionXIcon.values.map((v) => v.name)),
-      ),
-      node.text('group'),
-      priority,
-    );
-  }
 }
 
 final class PanelContent {
@@ -188,6 +181,7 @@ final class PanelContent {
     Map<String, PanelModelContract> models,
     Set<PanelCatalog> catalogs,
     Map<String, DimensionSet> dimensions,
+    _ActionReader actionReader,
   ) {
     node.only({
       'key',
@@ -321,8 +315,8 @@ final class PanelContent {
     });
     final actions = node.index(
       'actions',
-      ActionX._read,
-      id: 'actionx',
+      actionReader.read,
+      idFor: (v) => v.containsKey('ref') ? 'as' : 'actionx',
       allowEmpty: true,
     );
     if (actions.values
@@ -451,12 +445,13 @@ class _Node {
     String key,
     T Function(_Node) parse, {
     String id = 'key',
+    String Function(_Json)? idFor,
     bool allowEmpty = false,
   }) {
     final out = <String, T>{};
     for (final (i, v) in get<List>(key).indexed) {
       if (v is! _Json) fail('$key[$i]', 'expected object');
-      final name = _Node(v, '$path.$key[$i]').text(id);
+      final name = _Node(v, '$path.$key[$i]').text(idFor?.call(v) ?? id);
       if (out.containsKey(name)) fail('$key.$name', 'duplicate');
       out[name] = parse(_Node(v, '$path.$key.$name'));
     }

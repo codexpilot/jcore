@@ -23,6 +23,12 @@ typedef PanelAccess = ({
   Map<String, PanelEditGrant> editors,
 });
 
+/// Host permissions may further restrict a validated binding, never add one.
+typedef RecordActionPermission = bool Function(
+  RecordPanels editor,
+  PanelEventBinding binding,
+);
+
 /// A domain owns one cache and router. Destinations are opened lazily and
 /// retained when another Surface is shown.
 final class DomainPanelSession {
@@ -72,6 +78,18 @@ final class DomainPanelSession {
   String get destination => active.destination;
   RecordPanels get active => _active!;
   Iterable<RecordPanels> get opened => _open.values;
+
+  RecordActionPermission? _permission;
+  int _actionRevision = 0;
+  int get actionRevision => _actionRevision;
+
+  /// Invalidate open callbacks even if the same grant is later restored.
+  void updateActionPermissions(RecordActionPermission? permission) {
+    if (!live) return;
+    _permission = permission;
+    _actionRevision++;
+    router.notify(handle, this);
+  }
 
   static Future<DomainPanelSession> bind({
     required ApiGateway client,
@@ -126,6 +144,7 @@ final class DomainPanelSession {
       catalogs: catalogs,
       relationships: relationships,
       controllers: {'records': _contract},
+      actionContracts: _recordActions,
     );
     for (final s in document.surfaces.values) {
       RecordPanels.validate(s);
@@ -172,6 +191,7 @@ final class DomainPanelSession {
     } finally {
       _activating = false;
     }
+    _actionRevision++;
     router.notify(handle, this);
     return true;
   }
@@ -403,6 +423,7 @@ final class DomainPanelSession {
         final failed = outcomes.indexOf(false);
         if (failed >= 0 && live) {
           _active = _open[pending.keys.elementAt(failed)]!;
+          _actionRevision++;
           active.notice = 'Save failed. The workspace is still open.';
           router.notify(handle, this);
           return false;
