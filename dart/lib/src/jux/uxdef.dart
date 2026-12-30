@@ -516,6 +516,45 @@ final class MobilePanels {
   }
 }
 
+/// Developer policy for one placement. It is independent of the panel body,
+/// the collection view preference and the user's workspace settings.
+enum ActionBarPlacement { defaultPlacement, inline, autoHide }
+
+final class PanelActionBarConfig {
+  const PanelActionBarConfig({
+    this.placement = ActionBarPlacement.defaultPlacement,
+    this.showLabels = false,
+  });
+
+  final ActionBarPlacement placement;
+  final bool showLabels;
+
+  factory PanelActionBarConfig.fromJson(Object? raw, String path) {
+    if (raw is! Map<String, dynamic>) {
+      throw FormatException('$path: expected object');
+    }
+    for (final key in raw.keys) {
+      if (key != 'placement' && key != 'showLabels') {
+        throw FormatException('$path.$key: unexpected property');
+      }
+    }
+    final labels = raw.containsKey('showLabels') ? raw['showLabels'] : false;
+    if (labels is! bool) {
+      throw FormatException('$path.showLabels: expected bool');
+    }
+    final value = raw.containsKey('placement') ? raw['placement'] : 'default';
+    return PanelActionBarConfig(
+      placement: switch (value) {
+        'default' => ActionBarPlacement.defaultPlacement,
+        'inline' => ActionBarPlacement.inline,
+        'autoHide' => ActionBarPlacement.autoHide,
+        _ => throw FormatException('$path.placement: unsupported $value'),
+      },
+      showLabels: labels,
+    );
+  }
+}
+
 /// Panel definition (partial view) with field bindings and commands.
 final class PanelDef extends IUxDef {
   const PanelDef({
@@ -529,6 +568,7 @@ final class PanelDef extends IUxDef {
     required this.commands,
     this.auxiliarySources = const [],
     this.collectionView,
+    this.actionBar,
     this.textKey,
   });
 
@@ -548,6 +588,9 @@ final class PanelDef extends IUxDef {
 
   /// Optional collection view configuration (schema version 3+).
   final CollectionView? collectionView;
+
+  /// Optional for older command panels, overridable on a workspace placement.
+  final PanelActionBarConfig? actionBar;
 
   /// Optional text key override for localization lookup.
   final String? textKey;
@@ -700,6 +743,9 @@ final class PanelDef extends IUxDef {
       commands: commands,
       auxiliarySources: List.unmodifiable(sources),
       collectionView: collectionView,
+      actionBar: json.containsKey('actionBar')
+          ? PanelActionBarConfig.fromJson(json['actionBar'], '$key.actionBar')
+          : null,
       textKey: textKey,
     );
   }

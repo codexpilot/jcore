@@ -57,11 +57,13 @@ final class PanelPlacementDef {
     this.inputs,
     this.events,
     this.allowModeChange,
+    this.actionBar,
     this.relationshipKey,
     this.relationship,
   );
   final String key, label;
   final bool allowModeChange;
+  final PanelActionBarConfig actionBar;
   final String? relationshipKey;
   final PanelRelationship? relationship;
   bool get canChangeMode => allowModeChange && content.special != null;
@@ -87,6 +89,7 @@ final class PanelPlacementDef {
       'inputs',
       'on',
       'allowModeChange',
+      'actionBar',
       'relationship',
     });
     final content =
@@ -196,6 +199,12 @@ final class PanelPlacementDef {
       Map.unmodifiable(inputs.data.cast<String, String>()),
       Map.unmodifiable(events),
       allowModeChange,
+      node.has('actionBar')
+          ? PanelActionBarConfig.fromJson(
+              node.data['actionBar'],
+              '${node.path}.actionBar',
+            )
+          : panel.actionBar ?? const PanelActionBarConfig(),
       name,
       relation,
     );

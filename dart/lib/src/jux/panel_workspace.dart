@@ -195,6 +195,7 @@ final class PanelContent {
       'uix',
       'title',
       'topBar',
+      'actionBar',
       'dataSchemaRef',
       'readQueryId',
       'writeQueryId',
@@ -330,6 +331,12 @@ final class PanelContent {
         1) {
       node.fail('actions', 'expected at most one primary ActionX');
     }
+    final actionBar = node.has('actionBar')
+        ? PanelActionBarConfig.fromJson(
+            node.data['actionBar'],
+            '${node.path}.actionBar',
+          )
+        : null;
     final topBar = node.child('topBar')..only({'showAlert', 'closeAction'});
     final close = topBar.has('closeAction') ? topBar.text('closeAction') : null;
     if (close != null &&
@@ -346,6 +353,7 @@ final class PanelContent {
           fields: List.unmodifiable(visible),
           // ActionX belongs to the shared Panel shell, outside both Bodies.
           commands: const [],
+          actionBar: actionBar,
           collectionView: view,
         );
     final body = node.child('body')..only({'default', 'special'});

@@ -13,6 +13,39 @@ void main() {
   PanelModelContract bind(List<Metadata> meta) =>
       PanelModelContract(read: 300, owner: owner, projection: meta);
 
+  test('action bar placement defaults and strict developer options', () {
+    PanelActionBarConfig read(Object? value) =>
+        PanelActionBarConfig.fromJson(value, 'form.actionBar');
+    expect(
+      read(<String, dynamic>{}).placement,
+      ActionBarPlacement.defaultPlacement,
+    );
+    expect(read({'placement': 'default'}).showLabels, isFalse);
+    expect(read({'placement': 'inline'}).placement, ActionBarPlacement.inline);
+    final hidden = read({'placement': 'autoHide', 'showLabels': true});
+    expect(hidden.placement, ActionBarPlacement.autoHide);
+    expect(hidden.showLabels, isTrue);
+    for (final invalid in [
+      null,
+      'inline',
+      {'placement': null},
+      {'placement': 'normal'},
+      {'showLabels': 1},
+      {'toggle': true},
+    ]) {
+      expect(
+        () => read(invalid),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'path',
+            contains('form.actionBar'),
+          ),
+        ),
+      );
+    }
+  });
+
   test('binds query-local fields without model classes or sample rows', () {
     final contract = bind(projection);
     expect(contract.fields['title'], same(name));
