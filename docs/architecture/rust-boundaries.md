@@ -35,7 +35,6 @@ unmodified Rust baseline before proceeding.
 | R3 | Extracted [server utilities](../../rust/server/README.md) into a standalone library. | A clean build ran 12 tests covering limits, deadlines, overload, draining and pool cleanup. A disposable AIXHub build exercised the library against PostgreSQL and the Mac mini workload. |
 | R4 | Extracted [bearer and password mechanics](../../rust/server/README.md#authentication) for server use. | The isolated crate passed 20 tests. A disposable AIXHub package verified password changes, rollback, revocation, lockout, grants and denials. AIXHub retains session policy, privileges, role checks, row-level security preflight and scope enforcement. |
 | R5 | Linked the server library into AIXHub. Registry SQL, catalogs and domain workflows remain in AIX. | Both packaged builds passed credential changes and restore. Cross-version checks verified contract 2 sessions and revocation. Review the [Mac mini measurements](https://github.com/codexpilot/aix/tree/main/benchmarks/aixhub/mac-mini/r5) and keep production cutover on hold while regressions remain unexplained. |
-| R6 | Defer APIHub adoption until the JDX contract is settled. | No APIHub implementation or compatibility layer in this work. |
 
 ## Serde review
 
