@@ -204,7 +204,7 @@ final class PanelPlacementDef {
               node.data['actionBar'],
               '${node.path}.actionBar',
             )
-          : panel.actionBar ?? const PanelActionBarConfig(),
+          : panel.actionBar,
       name,
       relation,
     );

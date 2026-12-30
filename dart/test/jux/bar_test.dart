@@ -279,6 +279,17 @@ void main() {
   };
 
   group('JUX bar bindings', () {
+    test('every Panel gets the shared action bar unless configured', () {
+      final config = PanelDef.fromJson(panel).actionBar;
+      expect(config.placement, ActionBarPlacement.defaultPlacement);
+      expect(config.showLabels, isFalse);
+      final inline = PanelDef.fromJson({
+        ...panel,
+        'actionBar': {'placement': 'inline'},
+      });
+      expect(inline.actionBar.placement, ActionBarPlacement.inline);
+    });
+
     test('Panels start at 2 units even when their bar is omitted', () {
       expect(PanelDef.fromJson(panel).bar.minCol, 2);
       final parsed = PanelDef.fromJson({

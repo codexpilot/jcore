@@ -568,7 +568,7 @@ final class PanelDef extends IUxDef {
     required this.commands,
     this.auxiliarySources = const [],
     this.collectionView,
-    this.actionBar,
+    this.actionBar = const PanelActionBarConfig(),
     this.textKey,
   });
 
@@ -589,8 +589,8 @@ final class PanelDef extends IUxDef {
   /// Optional collection view configuration (schema version 3+).
   final CollectionView? collectionView;
 
-  /// Optional for older command panels, overridable on a workspace placement.
-  final PanelActionBarConfig? actionBar;
+  /// Shared by all panel kinds, overridable on a workspace placement.
+  final PanelActionBarConfig actionBar;
 
   /// Optional text key override for localization lookup.
   final String? textKey;
@@ -745,7 +745,7 @@ final class PanelDef extends IUxDef {
       collectionView: collectionView,
       actionBar: json.containsKey('actionBar')
           ? PanelActionBarConfig.fromJson(json['actionBar'], '$key.actionBar')
-          : null,
+          : const PanelActionBarConfig(),
       textKey: textKey,
     );
   }

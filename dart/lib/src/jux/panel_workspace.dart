@@ -336,7 +336,7 @@ final class PanelContent {
             node.data['actionBar'],
             '${node.path}.actionBar',
           )
-        : null;
+        : const PanelActionBarConfig();
     final topBar = node.child('topBar')..only({'showAlert', 'closeAction'});
     final close = topBar.has('closeAction') ? topBar.text('closeAction') : null;
     if (close != null &&
