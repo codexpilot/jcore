@@ -143,7 +143,7 @@ final class DomainPanelSession {
       models: contracts,
       catalogs: catalogs,
       relationships: relationships,
-      controllers: {'records': _contract},
+      controllers: {'records': _contract, 'browse': _browseContract},
       actionContracts: _recordActions,
     );
     for (final s in document.surfaces.values) {

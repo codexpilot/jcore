@@ -34,7 +34,7 @@ final class PanelWorkspace {
     required Map<String, PanelControllerContract> controllers,
     required Set<PanelCatalog> catalogs,
     Map<String, PanelRelationship> relationships = const {},
-    Iterable<ActionXContract> actionContracts = const [],
+    required Iterable<ActionXContract> actionContracts,
   }) {
     final root = _Node(json, 'workspace')
       ..only({
@@ -43,8 +43,19 @@ final class PanelWorkspace {
         'dimensionSets',
         'surfaces',
         'panels',
-        if (actionContracts.isNotEmpty) 'actionCatalog',
+        'actionCatalog',
       });
+    // Diagnose obsolete or mixed bundles before reading catalog-only fields.
+    final definitions = root.index('panels', (node) {
+      final version = node.get<int>('schemaVersion');
+      if (version != 8) {
+        node.fail(
+          'schemaVersion',
+          'Unsupported Panel schemaVersion $version. Expected 8 with ActionX references.',
+        );
+      }
+      return node;
+    });
     final actions = _ActionReader(root, actionContracts);
     final dimensions = <String, DimensionSet>{};
     if (root.has('dimensionSets')) {
@@ -71,10 +82,16 @@ final class PanelWorkspace {
     nav.expect('bottom', UIX.bottomNavigationBar.i);
     nav.expect('drawer', UIX.navigationDrawer.i);
     nav.oneOf('defaultPlacement', {'left', 'right', 'bottom'});
-    final panels = root.index(
-      'panels',
-      (p) => PanelContent._read(p, models, catalogs, dimensions, actions),
-    );
+    final panels = Map<String, PanelContent>.unmodifiable({
+      for (final e in definitions.entries)
+        e.key: PanelContent._read(
+          e.value,
+          models,
+          catalogs,
+          dimensions,
+          actions,
+        ),
+    });
     final surfaces = root.index(
       'surfaces',
       (s) => PanelSurface._read(
@@ -133,7 +150,7 @@ final class ActionX {
     this.priority,
     this.contract,
   );
-  final ActionXContract? contract;
+  final ActionXContract contract;
   final String key, label;
   final ActionXIcon icon;
   final String group;
@@ -198,7 +215,6 @@ final class PanelContent {
       'body',
       'auxiliarySources',
     });
-    node.expect('schemaVersion', 7);
     final uix = UIX.byId(node.get<int>('uix'));
     if (uix == null || uix.placement != 'panel') {
       node.fail('uix', 'unknown Panel');
@@ -316,7 +332,7 @@ final class PanelContent {
     final actions = node.index(
       'actions',
       actionReader.read,
-      idFor: (v) => v.containsKey('ref') ? 'as' : 'actionx',
+      id: 'as',
       allowEmpty: true,
     );
     if (actions.values
@@ -340,7 +356,7 @@ final class PanelContent {
     PanelDef project(Iterable<FieldBinding> visible, [CollectionView? view]) =>
         PanelDef(
           key: node.text('key'),
-          schemaVersion: 7,
+          schemaVersion: node.get<int>('schemaVersion'),
           uix: uix,
           title: node.text('title'),
           dataSchemaRef: schema,
@@ -445,13 +461,12 @@ class _Node {
     String key,
     T Function(_Node) parse, {
     String id = 'key',
-    String Function(_Json)? idFor,
     bool allowEmpty = false,
   }) {
     final out = <String, T>{};
     for (final (i, v) in get<List>(key).indexed) {
       if (v is! _Json) fail('$key[$i]', 'expected object');
-      final name = _Node(v, '$path.$key[$i]').text(idFor?.call(v) ?? id);
+      final name = _Node(v, '$path.$key[$i]').text(id);
       if (out.containsKey(name)) fail('$key.$name', 'duplicate');
       out[name] = parse(_Node(v, '$path.$key.$name'));
     }

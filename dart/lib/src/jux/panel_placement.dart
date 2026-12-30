@@ -67,8 +67,7 @@ final class PanelEventBinding {
       (throw ArgumentError('Invalid event payload for $source.$event'));
 
   PanelAction? tryResolve(Map<String, Object?> payload) {
-    if ((definition?.contract != null || properties.isNotEmpty) &&
-        payload.length != properties.length) {
+    if (payload.length != properties.length) {
       return null;
     }
     final args = <String, Object?>{...constants};
@@ -185,8 +184,7 @@ final class PanelPlacementDef {
           'field': PanelValueType.field,
           'value': PanelValueType.value,
         },
-      for (final action in content.actions)
-        action.key: action.contract?.inputs ?? const {},
+      for (final action in content.actions) action.key: action.contract.inputs,
     };
     final on = node.child('on')..only(local.keys);
     final events = <String, PanelEventBinding>{};

@@ -97,7 +97,8 @@ class SurfaceController {
   late final StateHandle _handle;
   final DbContext _dbContext;
   final int _modelId;
-  final int _writeQueryId;
+  // A read-only placement owner must never create a draft or submit a write.
+  final int? _writeQueryId;
   final bool Function()? _isActive;
   final int? _relatedQueryId;
   final int? _relatedModelId;
@@ -1050,7 +1051,7 @@ class SurfaceController {
   /// Use the selected positional row directly. No point query is needed for
   /// the registered record Surface whose collection projects the form fields.
   Future<void> startEdit() async {
-    if (!_live) return;
+    if (!_live || _writeQueryId == null) return;
     final id = _selectedRecordId;
     if (id == null) throw StateError('No record selected');
     final record =
@@ -1063,7 +1064,7 @@ class SurfaceController {
   }
 
   void startCreate() {
-    if (!_live) return;
+    if (!_live || _writeQueryId == null) return;
     _clearRelated();
     final hadSelection = _selectedRecordId != null;
     _selection = null;
@@ -1123,6 +1124,7 @@ class SurfaceController {
     void Function(Object)? onFailure,
   }) async {
     if (!_live ||
+        _writeQueryId == null ||
         _pendingWrite != null ||
         isSaving ||
         _conflicts.isNotEmpty ||
@@ -1157,7 +1159,7 @@ class SurfaceController {
     try {
       // DbContext captures the sparse fields synchronously before any
       // observer can dispatch more input in response to the saving state.
-      final write = _dbContext.saveChanges(draft, queryId: _writeQueryId);
+      final write = _dbContext.saveChanges(draft, queryId: _writeQueryId!);
       _notifyChange({'isSaving': true});
       saved = await write;
       if (!saved.isSuccess ||

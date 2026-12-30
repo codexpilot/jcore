@@ -55,12 +55,25 @@ final PanelControllerContract _contract = (
   },
 );
 
+// A browser shares the record bindings and dispatcher but cannot bind a
+// mutation, even when another destination can edit the same model.
+final PanelControllerContract _browseContract = (
+  states: {'selectedRecordId': PanelValueType.id},
+  actions: {
+    for (final key in ['select_row', 'refresh', 'back'])
+      key: _contract.actions[key]!,
+  },
+);
+
 /// The records controller fixes the meaning of each slot, never the model's
 /// fields or query IDs. Authorize each role before attaching any listeners.
 final class RecordPanels {
   static void validate(PanelSurface surface) {
     final p = surface.placements;
-    const roles = {'collection', 'inspection', 'form', 'related', 'mapx'};
+    final browse = surface.controller == 'browse';
+    final roles = browse
+        ? const {'collection', 'inspection'}
+        : const {'collection', 'inspection', 'form', 'related', 'mapx'};
     if (p.length != roles.length ||
         !p.keys.toSet().containsAll(roles) ||
         surface.initialPlacement != 'collection') {
@@ -97,6 +110,7 @@ final class RecordPanels {
         throw FormatException('Invalid $key selection.');
       }
     }
+    if (browse) return;
     if (p['mapx']!.relationship!.target != 'mapx' ||
         p['related']!.relationship!.field == null &&
             !const {
@@ -114,11 +128,11 @@ final class RecordPanels {
     RecordPanels? primary,
   }) : _primary = primary {
     final primaryModel = session.models[model]!;
-    final child = surface.placements['related']!;
-    final relation = child.relationship!;
-    final target = session.models[relation.target]!;
+    final child = surface.placements['related'];
+    final relation = child?.relationship;
+    final target = session.models[relation?.target];
     final rules =
-        session.models[surface.placements['mapx']!.relationship!.target]!;
+        session.models[surface.placements['mapx']?.relationship?.target];
     // The session has its own router. The definition may have many uses
     // within it, each with a separate owner and model subscription.
     final segment = Uri.encodeComponent(destination).replaceAll('.', '%2E');
@@ -128,16 +142,18 @@ final class RecordPanels {
       dbContext: session.db,
       path: '${session.document.workspace.key}.$segment.$role',
       modelId: primaryModel.owner.i,
-      writeQueryId: primaryModel.write!,
+      writeQueryId: form?.writeQueryId,
       initialPanel: surface.initialPlacement,
       isActive: () => active,
       onProjection: session._observe,
-      relatedMapQueryId: rules.read,
-      relatedMapModelId: rules.owner.i,
-      relatedMapOwnerKind: model.substring(0, model.length - 1),
-      relatedItemsKind: child.relationshipKey,
-      relatedItemsQueryId: target.read,
-      readChildren: relation.field == null
+      relatedMapQueryId: rules?.read,
+      relatedMapModelId: rules?.owner.i,
+      relatedMapOwnerKind: rules == null
+          ? null
+          : model.substring(0, model.length - 1),
+      relatedItemsKind: child?.relationshipKey,
+      relatedItemsQueryId: target?.read,
+      readChildren: target == null || relation == null || relation.field == null
           ? null
           : (parent, force) => session.db.readRelated(
               queryId: target.read,
@@ -202,7 +218,7 @@ final class RecordPanels {
   late final Future<void> ready;
   String get model =>
       surface.placements['collection']!.content.definition.dataSchemaRef;
-  PanelContent get form => surface.placements['form']!.content;
+  PanelContent? get form => surface.placements['form']?.content;
   bool get active =>
       !_disposed &&
       session.live &&
@@ -232,7 +248,10 @@ final class RecordPanels {
   // field into a change in the sparse write.
   Map<String, dynamic>? get _draft {
     final draft = owner.draftRecord;
-    if (draft == null || owner.selectedRecordId != null) return draft;
+    final form = this.form;
+    if (form == null || draft == null || owner.selectedRecordId != null) {
+      return draft;
+    }
     return Map<String, dynamic>.unmodifiable({
       for (final e in form.editors.entries) e.key: ?e.value.grant.initialValue,
       ...draft,
@@ -254,6 +273,8 @@ final class RecordPanels {
     _ => null,
   };
   Map<String, Map<Object, String>> get choices {
+    final form = this.form;
+    if (form == null) return const {};
     final result = <String, Map<Object, String>>{};
     for (final e in form.editors.entries) {
       final parent = _parent(e.value.control);
@@ -277,7 +298,8 @@ final class RecordPanels {
 
   Map<String, PanelIssue> get issues {
     final draft = _draft;
-    if (draft == null) return const {};
+    final form = this.form;
+    if (form == null || draft == null) return const {};
     final allowed = choices;
     final errors = <String, PanelIssue>{};
     for (final e in form.editors.entries) {
@@ -315,7 +337,7 @@ final class RecordPanels {
   }
 
   bool editable(String key) {
-    final editor = form.editors[key];
+    final editor = form?.editors[key];
     return editor != null &&
         (_parent(editor.control) == null || owner.selectedRecordId == null);
   }
@@ -438,32 +460,34 @@ final class RecordPanels {
     return session._permission?.call(this, binding) ?? true;
   }
 
-  bool enabled(
-    String action, {
-    List<Map<String, dynamic>>? orderedRows,
-  }) => switch (action) {
-    'refresh' => !owner.isLoading && owner.pendingWrite == null,
-    'refresh_related' => owner.canOpenRelated && !owner.relatedLoading,
-    'open_related' || 'open_rules' =>
-      available && owner.canOpenRelated && owner.currentVisit == null,
-    'back' => owner.canGoBack && owner.pendingWrite == null,
-    'cancel' => owner.currentVisit != null && owner.pendingWrite == null,
-    'edit' =>
-      available && owner.selectedRecordId != null && owner.currentVisit == null,
-    'create' => available,
-    'save' =>
-      available &&
-          owner.hasChanges &&
-          owner.conflicts.isEmpty &&
-          issues.isEmpty,
-    'select_row' => available,
-    'update_field' => owner.currentVisit != null,
-    'select_related' || 'select_mapx' => owner.canOpenRelated,
-    _ =>
-      _steps.contains(action) &&
+  bool enabled(String action, {List<Map<String, dynamic>>? orderedRows}) =>
+      switch (action) {
+        'refresh' => !owner.isLoading && owner.pendingWrite == null,
+        'refresh_related' => owner.canOpenRelated && !owner.relatedLoading,
+        'open_related' || 'open_rules' =>
+          available && owner.canOpenRelated && owner.currentVisit == null,
+        'back' => owner.canGoBack && owner.pendingWrite == null,
+        'cancel' => owner.currentVisit != null && owner.pendingWrite == null,
+        'edit' =>
+          form != null &&
+              available &&
+              owner.selectedRecordId != null &&
+              owner.currentVisit == null,
+        'create' => form != null && available,
+        'save' =>
           available &&
-          _index(action, orderedRows ?? collection('collection').rows) != null,
-  };
+              owner.hasChanges &&
+              owner.conflicts.isEmpty &&
+              issues.isEmpty,
+        'select_row' => available,
+        'update_field' => owner.currentVisit != null,
+        'select_related' || 'select_mapx' => owner.canOpenRelated,
+        _ =>
+          _steps.contains(action) &&
+              available &&
+              _index(action, orderedRows ?? collection('collection').rows) !=
+                  null,
+      };
 
   Future<bool> _discard(Future<bool> Function() confirm) async {
     if (_guarding || owner.pendingWrite != null) return false;
@@ -523,7 +547,7 @@ final class RecordPanels {
         final key = args['field'] as String;
         if (!editable(key)) return;
         var value = args['value'];
-        final control = form.editors[key]!.control;
+        final control = form!.editors[key]!.control;
         if (control == 'int64') {
           if (value is String) {
             try {
@@ -568,7 +592,7 @@ final class RecordPanels {
       case 'create':
         if (!await _discard(confirm) || !unchanged()) return;
         try {
-          for (final e in form.editors.values) {
+          for (final e in form!.editors.values) {
             if (_parent(e.control) case final parent?) {
               await session._loadLookup(session.models[parent]!.owner.i);
             }

@@ -28,68 +28,50 @@ typedef _ActionDefaults = ({
 });
 
 /// Read references directly so identity survives both validation and dispatch.
-/// Inline v7 declarations continue to use the host's local event contract.
 final class _ActionReader {
   _ActionReader(_Node root, Iterable<ActionXContract> contracts) {
     final byCode = <String, ActionXContract>{};
+    final events = <String>{};
     for (final contract in contracts) {
-      if (byCode.containsKey(contract.code) ||
-          _events.containsKey(contract.event)) {
+      if (byCode.containsKey(contract.code) || !events.add(contract.event)) {
         throw ArgumentError(
           'Duplicate host ActionX code or event: ${contract.code}',
         );
       }
       byCode[contract.code] = contract;
-      _events[contract.event] = contract;
     }
-    if (root.has('actionCatalog')) {
-      _catalog = root.index('actionCatalog', (node) {
-        node.only({'c', 'n', 'icon', 'group', 'kind'});
-        final code = node.text('c');
-        final contract =
-            byCode[code] ?? node.fail('c', 'unknown ActionX $code');
-        node.expect('kind', contract.kind.name);
-        return (
-          contract: contract,
-          label: node.text('n'),
-          icon: _icon(node),
-          group: node.text('group'),
-        );
-      }, id: 'c');
-    }
+    _catalog = root.index('actionCatalog', (node) {
+      node.only({'c', 'n', 'icon', 'group', 'kind'});
+      final code = node.text('c');
+      final contract = byCode[code] ?? node.fail('c', 'unknown ActionX $code');
+      node.expect('kind', contract.kind.name);
+      return (
+        contract: contract,
+        label: node.text('n'),
+        icon: _icon(node),
+        group: node.text('group'),
+      );
+    }, id: 'c');
   }
 
-  final _events = <String, ActionXContract>{};
-  Map<String, _ActionDefaults> _catalog = const {};
+  late final Map<String, _ActionDefaults> _catalog;
 
   static ActionXIcon _icon(_Node node) => ActionXIcon.values.byName(
     node.oneOf('icon', ActionXIcon.values.map((v) => v.name)),
   );
 
   ActionX read(_Node node) {
-    final referenced = node.has('ref');
-    node.only(
-      referenced
-          ? {'ref', 'as', 'priority', 'label'}
-          : {'actionx', 'label', 'icon', 'group', 'priority'},
-    );
-    final event = node.text(referenced ? 'as' : 'actionx');
+    node.only({'ref', 'as', 'priority', 'label'});
+    final event = node.text('as');
     if (event == 'change' || event == 'select') {
-      node.fail('actionx', 'reserved event');
+      node.fail('as', 'reserved event');
     }
-    final contract = _events[event];
-    _ActionDefaults? defaults;
-    if (referenced) {
-      final code = node.text('ref');
-      defaults = _catalog[code] ?? node.fail('ref', 'unknown reference $code');
-      if (defaults.contract != contract) {
-        node.fail(
-          'as',
-          '$code requires ${defaults.contract.event}, got $event',
-        );
-      }
-    } else if (_events.isNotEmpty && contract == null) {
-      node.fail('actionx', 'unknown event $event');
+    final code = node.text('ref');
+    final defaults =
+        _catalog[code] ?? node.fail('ref', 'unknown reference $code');
+    final contract = defaults.contract;
+    if (contract.event != event) {
+      node.fail('as', '$code requires ${contract.event}, got $event');
     }
     final priority = ActionXPriority.values.byName(
       node.oneOf('priority', ActionXPriority.values.map((v) => v.name)),
@@ -99,11 +81,9 @@ final class _ActionReader {
     }
     return ActionX._(
       event,
-      defaults != null && !node.has('label')
-          ? defaults.label
-          : node.text('label'),
-      defaults?.icon ?? _icon(node),
-      defaults?.group ?? node.text('group'),
+      node.has('label') ? node.text('label') : defaults.label,
+      defaults.icon,
+      defaults.group,
       priority,
       contract,
     );
