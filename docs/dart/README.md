@@ -111,7 +111,7 @@ Flutter measurement and rendering.
 #### Surface layout catalog
 
 [`SurfaceLayoutDefinition.standard`](../../dart/lib/src/jux/surface_layout.dart)
-exposes eleven arrangements through `SurfaceLayoutKind`. Each definition names
+exposes thirteen arrangements through `SurfaceLayoutKind`. Each definition names
 the Panel slots and describes column minimums, surplus weights and vertical
 stacks. In the major/minor layout, the minor column has zero surplus weight
 so the major Panel receives all unused width. The weighted triples use
@@ -119,8 +119,9 @@ so the major Panel receives all unused width. The weighted triples use
 the major position in each layout (L3A 3:2:2, L3B 2:3:2 and L3C 2:2:3).
 
 L3D and L3E use `left`, `rightTop` and `rightBottom` with 3:2 and 2:3
-column shares respectively. L4A splits the left column too, using `leftTop`
-and `leftBottom` in an equal grid. These three layouts set `fixedEqualRows`.
+column shares respectively. L3F mirrors L3D at 2:3 and L3G mirrors L3E at
+3:2. Both use `leftTop`, `leftBottom` and `right`. L4A stacks both columns
+in an equal grid. All five layouts set `fixedEqualRows`.
 L4 retains its adjustable center stack.
 
 Hosts bind Panels to geometry slots and supply stable logical identities for

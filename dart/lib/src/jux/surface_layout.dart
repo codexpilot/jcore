@@ -12,6 +12,8 @@ enum SurfaceLayoutKind {
   tripleTwoTwoThree,
   tripleThreeTwoStack,
   tripleTwoThreeStack,
+  tripleStackTwoThree,
+  tripleStackThreeTwo,
   fourCenterSubpanel,
   fourEqualGrid,
 }
@@ -120,6 +122,16 @@ const _right3 = SurfaceLayoutColumn(
   minCol: 3,
   weight: 3,
   slots: [SurfaceLayoutSlot('right')],
+);
+const _leftStack = [
+  SurfaceLayoutSlot('leftTop'),
+  SurfaceLayoutSlot('leftBottom'),
+];
+const _leftStack2 = SurfaceLayoutColumn(
+  key: 'left',
+  minCol: 2,
+  weight: 2,
+  slots: _leftStack,
 );
 const _rightStack = [
   SurfaceLayoutSlot('rightTop'),
@@ -231,6 +243,19 @@ const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
     ],
     fixedEqualRows: true,
   ),
+  SurfaceLayoutKind.tripleStackTwoThree: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleStackTwoThree,
+    [_leftStack2, _right3],
+    fixedEqualRows: true,
+  ),
+  SurfaceLayoutKind.tripleStackThreeTwo: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleStackThreeTwo,
+    [
+      SurfaceLayoutColumn(key: 'left', minCol: 3, weight: 3, slots: _leftStack),
+      _right2,
+    ],
+    fixedEqualRows: true,
+  ),
   SurfaceLayoutKind.fourCenterSubpanel: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.fourCenterSubpanel,
     [
@@ -246,15 +271,7 @@ const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
   ),
   SurfaceLayoutKind.fourEqualGrid: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.fourEqualGrid,
-    [
-      SurfaceLayoutColumn(
-        key: 'left',
-        minCol: 2,
-        weight: 2,
-        slots: [SurfaceLayoutSlot('leftTop'), SurfaceLayoutSlot('leftBottom')],
-      ),
-      _rightStack2,
-    ],
+    [_leftStack2, _rightStack2],
     fixedEqualRows: true,
   ),
 };

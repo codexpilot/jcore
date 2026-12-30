@@ -11,6 +11,8 @@ const _kinds = {
   'L3C': SurfaceLayoutKind.tripleTwoTwoThree,
   'L3D': SurfaceLayoutKind.tripleThreeTwoStack,
   'L3E': SurfaceLayoutKind.tripleTwoThreeStack,
+  'L3F': SurfaceLayoutKind.tripleStackTwoThree,
+  'L3G': SurfaceLayoutKind.tripleStackThreeTwo,
   'L4': SurfaceLayoutKind.fourCenterSubpanel,
   'L4A': SurfaceLayoutKind.fourEqualGrid,
 };

@@ -15,6 +15,8 @@ void main() {
       3,
       3,
       3,
+      3,
+      3,
       4,
       4,
     ]);
@@ -65,16 +67,21 @@ void main() {
   });
 
   test('comparison layouts use equal rows and two columns', () {
-    for (final (kind, shares, leftSlots) in const [
-      (SurfaceLayoutKind.tripleThreeTwoStack, [3, 2], ['left']),
-      (SurfaceLayoutKind.tripleTwoThreeStack, [2, 3], ['left']),
-      (SurfaceLayoutKind.fourEqualGrid, [2, 2], ['leftTop', 'leftBottom']),
+    const leftStack = ['leftTop', 'leftBottom'];
+    const rightStack = ['rightTop', 'rightBottom'];
+    for (final (kind, shares, left, right) in const [
+      (SurfaceLayoutKind.tripleThreeTwoStack, [3, 2], ['left'], rightStack),
+      (SurfaceLayoutKind.tripleTwoThreeStack, [2, 3], ['left'], rightStack),
+      (SurfaceLayoutKind.tripleStackTwoThree, [2, 3], leftStack, ['right']),
+      (SurfaceLayoutKind.tripleStackThreeTwo, [3, 2], leftStack, ['right']),
+      (SurfaceLayoutKind.fourEqualGrid, [2, 2], leftStack, rightStack),
     ]) {
       final layout = SurfaceLayoutDefinition.forKind(kind);
       expect(layout.fixedEqualRows, isTrue);
       expect(layout.columns.map((c) => c.minCol), shares);
       expect(layout.columns.map((c) => c.weight), shares);
-      expect(layout.slotKeys, [...leftSlots, 'rightTop', 'rightBottom']);
+      expect(layout.columns.first.slots.map((slot) => slot.key), left);
+      expect(layout.columns.last.slots.map((slot) => slot.key), right);
     }
   });
 
