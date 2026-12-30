@@ -277,8 +277,9 @@ class SurfaceController {
     _notifyChange({'collectionView': preference});
   }
 
-  /// Bind the logical destination once, independently of renderer lifetime.
-  Future<void> initialize(String dataSource) async {
+  /// Bind synchronously so registration failures reach the caller before
+  /// it publishes the owner. Loading rows remains a separate operation.
+  Future<void> initialize(String dataSource) {
     if (!_live || _cacheSubscription != null) {
       throw StateError('A live Surface can bind its collection once.');
     }
@@ -289,6 +290,7 @@ class SurfaceController {
       dataSource: dataSource,
       onChanged: _handleCacheUpdate,
     );
+    return Future<void>.value();
   }
 
   static bool _sameProjection(DataModel left, DataModel right) {
@@ -1290,6 +1292,7 @@ class SurfaceController {
     _cacheSubscription = null;
     _snapshot = null;
     _selection = null;
+    _collectionViewPreferences.clear();
     _clearDraft();
     _router.release(_handle);
   }

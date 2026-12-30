@@ -66,11 +66,11 @@ final class DomainPanelSession {
   late final StateHandle handle;
   late final DbContext db;
   final _open = <String, RecordPanels>{};
-  bool _closed = false, _leaving = false;
+  bool _closed = false, _leaving = false, _activating = false;
   bool get live => !_closed && client.selectedDomainId == domain;
-  late String _destination;
-  String get destination => _destination;
-  RecordPanels get active => _open[_destination]!;
+  RecordPanels? _active;
+  String get destination => active.destination;
+  RecordPanels get active => _active!;
   Iterable<RecordPanels> get opened => _open.values;
 
   static Future<DomainPanelSession> bind({
@@ -161,14 +161,45 @@ final class DomainPanelSession {
     );
   }
 
-  void activate(String key) {
-    if (!live || _leaving) return;
-    final d = document.workspace.destinations.singleWhere((d) => d.id == key);
-    _destination = key;
-    final editor = _open[key];
-    if (editor == null) {
-      _open[key] = RecordPanels._(this, document.surfaces[d.viewKey]!);
+  /// Prepare the registration before publishing a new destination. Collection
+  /// reads run afterwards and report failures on their own Panel.
+  bool activate(String key) {
+    if (!live || _leaving || _activating) return false;
+    if (_active?.destination == key) return true;
+    _activating = true;
+    try {
+      if (!_switchDestination(key)) return false;
+    } finally {
+      _activating = false;
+    }
+    router.notify(handle, this);
+    return true;
+  }
+
+  bool _switchDestination(String key) {
+    final retained = _open[key];
+    late final RecordPanels editor;
+    if (retained == null) {
+      final d = document.workspace.destinations
+          .where((d) => d.id == key)
+          .singleOrNull;
+      if (d == null) return false;
+      try {
+        editor = RecordPanels._(this, key, document.surfaces[d.viewKey]!);
+      } on StateError {
+        if (_active == null) rethrow;
+        return false;
+      }
+      if (!live || _leaving) {
+        editor._dispose();
+        return false;
+      }
+      _open[key] = editor;
     } else {
+      editor = retained;
+    }
+    _active = editor;
+    if (retained != null) {
       editor.owner.resume();
       if (editor._comparison case final comparison?) {
         unawaited(
@@ -178,8 +209,27 @@ final class DomainPanelSession {
         );
       }
     }
-    if (key == 'tablex') unawaited(loadTableColumnCounts());
+    if (editor.model == 'tablex') unawaited(loadTableColumnCounts());
+    return true;
+  }
+
+  /// Evict a retained editor without discarding work or removing the current
+  /// destination. Leaving the entire session goes through mayLeave instead.
+  bool releaseDestination(String key) {
+    final editor = _open[key];
+    if (!live ||
+        _leaving ||
+        _activating ||
+        editor == null ||
+        editor == _active ||
+        editor.owner.hasChanges ||
+        editor.owner.pendingWrite != null) {
+      return false;
+    }
+    _open.remove(key);
+    editor._dispose();
     router.notify(handle, this);
+    return true;
   }
 
   void _checkProjection(ApiModel model, DataModel rows) {
@@ -286,7 +336,8 @@ final class DomainPanelSession {
         );
     _tableColumnCounts = counts;
     _tableColumnCountsLoading = false;
-    if (changed) router.notify(handle, this);
+    // A synchronous cache hit is part of the activation notification.
+    if (changed && !_activating) router.notify(handle, this);
   }
 
   Future<void> loadTableColumnCounts() {
@@ -299,7 +350,7 @@ final class DomainPanelSession {
     _watchTableColumnCounts();
     if (_tableColumnCounts != null) return Future.value();
     _tableColumnCountsLoading = true;
-    router.notify(handle, this);
+    if (!_activating) router.notify(handle, this);
     final future = () async {
       try {
         await db.refreshModel(modelId);
@@ -351,7 +402,7 @@ final class DomainPanelSession {
         final outcomes = await Future.wait(pending.values);
         final failed = outcomes.indexOf(false);
         if (failed >= 0 && live) {
-          _destination = pending.keys.elementAt(failed);
+          _active = _open[pending.keys.elementAt(failed)]!;
           active.notice = 'Save failed. The workspace is still open.';
           router.notify(handle, this);
           return false;
@@ -380,10 +431,10 @@ final class DomainPanelSession {
     if (_closed) return;
     _closed = true;
     for (final editor in opened) {
-      editor._comparison?.owner.dispose();
-      editor.owner.dispose();
+      editor._dispose();
     }
     _open.clear();
+    _active = null;
     for (final sub in _lookups.values) {
       sub.close();
     }

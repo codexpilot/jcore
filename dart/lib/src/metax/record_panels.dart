@@ -94,19 +94,26 @@ final class RecordPanels {
     }
   }
 
-  RecordPanels._(this.session, this.surface, {RecordPanels? primary})
-    : _primary = primary {
+  RecordPanels._(
+    this.session,
+    this.destination,
+    this.surface, {
+    RecordPanels? primary,
+  }) : _primary = primary {
     final primaryModel = session.models[model]!;
     final child = surface.placements['related']!;
     final relation = child.relationship!;
     final target = session.models[relation.target]!;
     final rules =
         session.models[surface.placements['mapx']!.relationship!.target]!;
+    // The session has its own router. The definition may have many uses
+    // within it, each with a separate owner and model subscription.
+    final segment = Uri.encodeComponent(destination).replaceAll('.', '%2E');
+    final role = primary == null ? 'editor' : 'comparison';
     owner = SurfaceController.attached(
       router: session.router,
       dbContext: session.db,
-      path:
-          '${session.document.workspace.key}.${surface.key}${primary == null ? '' : '.comparison'}',
+      path: '${session.document.workspace.key}.$segment.$role',
       modelId: primaryModel.owner.i,
       writeQueryId: primaryModel.write!,
       initialPanel: surface.initialPlacement,
@@ -133,31 +140,60 @@ final class RecordPanels {
               policy: force ? RelationshipPolicy.serverFirst : relation.policy,
             ),
     );
-    ready = primary == null
-        ? owner.initialize(model).then((_) => owner.load())
-        : Future<void>.microtask(() async {
-            if (!session.live) return;
-            await owner.initialize(model);
-            if (active) await owner.load();
-          });
+    try {
+      for (final p in surface.placements.values) {
+        if (p.collectionViews.isNotEmpty) {
+          owner.initializeCollectionViewPreference(
+            p.key,
+            p.content.standard.panel.collectionView!.defaultMode,
+          );
+        }
+      }
+      ready = owner.initialize(model).then((_) async {
+        if (session.live && !_disposed && (primary == null || active)) {
+          await owner.load();
+        }
+      });
+    } catch (_) {
+      owner.dispose();
+      rethrow;
+    }
   }
 
   final DomainPanelSession session;
+  final String destination;
   final PanelSurface surface;
   final RecordPanels? _primary;
   RecordPanels? _comparison;
+  bool _disposed = false;
 
   /// A second read-only selection and related-data context for comparison.
-  RecordPanels get comparison =>
-      _primary?.comparison ??
-      (_comparison ??= RecordPanels._(session, surface, primary: this));
+  RecordPanels get comparison {
+    if (_disposed) throw StateError('Editor closed.');
+    return _primary?.comparison ??
+        (_comparison ??= RecordPanels._(
+          session,
+          destination,
+          surface,
+          primary: this,
+        ));
+  }
+
+  void _dispose() {
+    _disposed = true;
+    _comparison?._dispose();
+    owner.dispose();
+  }
+
   late final SurfaceController owner;
   late final Future<void> ready;
   String get model =>
       surface.placements['collection']!.content.definition.dataSchemaRef;
   PanelContent get form => surface.placements['form']!.content;
   bool get active =>
-      session.live && identical(session.active, _primary ?? this);
+      !_disposed &&
+      session.live &&
+      identical(session._active, _primary ?? this);
   final _invalid = <int>{};
   String? notice;
   bool get available =>
@@ -289,6 +325,27 @@ final class RecordPanels {
     );
     final rows = query.apply(source, fields);
     return (page: CollectionPage(query, rows.length), rows: rows);
+  }
+
+  /// Null is the layout's automatic choice. Manual choices are scoped to
+  /// the placement, including when another role uses the same definition.
+  int? collectionViewPreference(String key) {
+    final choice = owner.getCollectionViewPreference(key);
+    return choice is int &&
+            surface.placements[key]?.collectionViews.contains(choice) == true
+        ? choice
+        : null;
+  }
+
+  void changeCollectionView(String key, int? preference) {
+    final allowed = surface.placements[key]?.collectionViews;
+    if (!active ||
+        allowed == null ||
+        allowed.length < 2 ||
+        (preference != null && !allowed.contains(preference))) {
+      return;
+    }
+    owner.setCollectionViewPreference(key, preference ?? 'auto');
   }
 
   void changeCollection(String key, CollectionQuery query) {

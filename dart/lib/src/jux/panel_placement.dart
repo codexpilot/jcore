@@ -67,6 +67,15 @@ final class PanelPlacementDef {
   final String? relationshipKey;
   final PanelRelationship? relationship;
   bool get canChangeMode => allowModeChange && content.special != null;
+
+  /// A user may select views supplied by either authorized Collection body.
+  late final Set<int> collectionViews =
+      allowModeChange && content.definition.uix == UIX.collectionPanel
+      ? Set.unmodifiable({
+          ...content.standard.panel.collectionView!.modes,
+          ...?content.special?.panel.collectionView?.modes,
+        })
+      : const {};
   final PanelContent content;
   final Map<String, String> inputs;
   final Map<String, PanelEventBinding> events;
