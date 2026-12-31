@@ -10,6 +10,7 @@ import 'query_service.dart';
 
 part 'record_panels.dart';
 part 'panel_routes.dart';
+part 'panel_comparison.dart';
 
 typedef DomainPanelLoader = Future<DomainPanelSession> Function(
   ApiGateway client,
@@ -30,18 +31,16 @@ typedef RecordActionPermission = bool Function(
   PanelEventBinding binding,
 );
 
-/// A domain owns one cache and router. Destinations are opened lazily and
-/// retained when another Surface is shown.
-final class DomainPanelSession {
-  DomainPanelSession._(
-    this.client,
-    this.domain,
-    this.document,
-    this.models,
-    this.catalogs,
-    this.dataTypes,
+/// Only catalog and model data are shared. Window-local paths also namespace
+/// subscriptions, so closing a window cannot evict its peers' owners.
+final class _PanelScope {
+  _PanelScope(
+    ApiGateway client,
+    int domain,
+    Map<String, PanelModelContract> models,
     List<ApiModel> operations,
   ) {
+    bool live() => windows.isNotEmpty && client.selectedDomainId == domain;
     db = SessionQueryService(
       client: client,
       models: operations,
@@ -50,17 +49,72 @@ final class DomainPanelSession {
         for (final e in models.entries)
           if (e.value.write == null) e.key,
       },
-      allowsDomain: (id) => live && id == domain,
+      allowsDomain: (id) => live() && id == domain,
       allowsUpdate: (id, key) {
         final cached = db.getModelSnapshot(id);
         return cached != null &&
             !cached.isStale &&
             cached.root.rowsByCode.any((row) => '${row["i"]}' == '$key');
       },
-      checkProjection: _checkProjection,
+      checkProjection: (model, rows) {
+        if (!live()) throw StateError('Domain changed.');
+        final contract = models[model.code]!;
+        if (contract.mismatch(rows.meta, contract.fields.keys.toSet()) !=
+            null) {
+          throw const ApiProjectionMismatch(
+            'Projection changed. Reopen the domain.',
+          );
+        }
+      },
     ).createDbContext();
-    handle = router.register(document.workspace.key, this);
-    activate(document.workspace.initialDestination);
+  }
+
+  late final DbContext db;
+  final router = StateRouter();
+  final windows = <DomainPanelSession>{};
+}
+
+final class DomainPanelSession {
+  DomainPanelSession._(
+    this.client,
+    this.domain,
+    this.document,
+    this.models,
+    this.catalogs,
+    this.dataTypes,
+    this._scope,
+    this.path,
+    this._permission,
+  ) {
+    handle = router.register(path, this);
+    _scope.windows.add(this);
+    try {
+      activate(document.workspace.initialDestination);
+    } catch (_) {
+      dispose();
+      rethrow;
+    }
+  }
+
+  final _PanelScope _scope;
+  final String path;
+  StateRouter get router => _scope.router;
+  DbContext get db => _scope.db;
+
+  DomainPanelSession attachWindow(String name) {
+    if (!live || name.isEmpty) throw StateError('Window unavailable.');
+    final segment = Uri.encodeComponent(name).replaceAll('.', '%2E');
+    return DomainPanelSession._(
+      client,
+      domain,
+      document,
+      models,
+      catalogs,
+      dataTypes,
+      _scope,
+      '$segment:${document.workspace.key}',
+      _permission,
+    );
   }
 
   final ApiGateway client;
@@ -69,13 +123,12 @@ final class DomainPanelSession {
   final Map<String, PanelModelContract> models;
   final Map<int, Map<Object, String>> catalogs;
   final Map<Object, String> dataTypes;
-  final router = StateRouter();
   late final StateHandle handle;
-  late final DbContext db;
   final _open = <String, RecordPanels>{};
   final _preparing = <String, RecordPanels>{};
   final _history = <String>[];
   int _routeRevision = 0;
+  ComparisonPair? _pendingComparison;
   List<String> get destinationHistory => List.unmodifiable(_history);
   bool get canGoBack => active.owner.canGoBack || _history.isNotEmpty;
   bool _closed = false, _leaving = false, _activating = false;
@@ -182,7 +235,9 @@ final class DomainPanelSession {
       Map.unmodifiable(contracts),
       Map.unmodifiable(choices),
       Map.unmodifiable(dt),
-      permitted,
+      _PanelScope(client, domain, contracts, permitted),
+      document.workspace.key,
+      null,
     );
   }
 
@@ -230,13 +285,7 @@ final class DomainPanelSession {
     _active = editor;
     if (retained != null) {
       editor.owner.resume();
-      if (editor._comparison case final comparison?) {
-        unawaited(
-          comparison.ready.then((_) {
-            if (live && identical(active, editor)) comparison.owner.resume();
-          }),
-        );
-      }
+      editor._pair?.resume();
     }
     if (editor.model == 'tablex') unawaited(loadTableColumnCounts());
     return true;
@@ -262,16 +311,6 @@ final class DomainPanelSession {
     return true;
   }
 
-  void _checkProjection(ApiModel model, DataModel rows) {
-    if (!live) throw StateError('Domain changed.');
-    final contract = models[model.code]!;
-    if (contract.mismatch(rows.meta, contract.fields.keys.toSet()) != null) {
-      throw const ApiProjectionMismatch(
-        'Projection changed. Reopen the domain.',
-      );
-    }
-  }
-
   final _signatures = <int, List<(int, String, int, int, int?)>>{};
   void _observe(int id, DataModel? rows) {
     if (!live) return;
@@ -290,7 +329,9 @@ final class DomainPanelSession {
         (p) => models[p.content.definition.dataSchemaRef]!.owner.i == id,
       )) {
         editor.projection(id, changed, signature == null);
-        editor._comparison?.projection(id, changed, signature == null);
+        for (final side in editor._pair?.sides ?? const <RecordPanels>[]) {
+          side.projection(id, changed, signature == null);
+        }
       }
     }
   }
@@ -311,7 +352,7 @@ final class DomainPanelSession {
     _tableColumnCountsSubscription = db.subscribeModel(
       modelId: columnModel.owner.i,
       uxId: document.workspace.key,
-      instanceId: '${document.workspace.key}.$domain',
+      instanceId: '$path.$domain',
       dataSource: 'table-card-column-counts',
       onChanged: (snapshot) {
         if (!live) {
@@ -408,7 +449,7 @@ final class DomainPanelSession {
       () => db.subscribeModel(
         modelId: id,
         uxId: 'parent',
-        instanceId: 'parent.$id',
+        instanceId: '$path.parent.$id',
         dataSource: 'lookup',
         onChanged: (snapshot) {
           if (snapshot != null && !snapshot.isStale) {
@@ -420,42 +461,69 @@ final class DomainPanelSession {
     if (db.getModelSnapshot(id)?.isStale != false) await db.refreshModel(id);
   }
 
-  Future<bool> mayLeave(Future<bool> Function()? confirm) async {
-    if (!live || _leaving) return false;
-    _cancelRoutes();
-    _leaving = true;
+  /// Capture every retained visit, including editors parked behind Compare.
+  bool Function() captureGuard() {
+    final guards = {
+      for (final e in opened) e: (e.owner.currentVisit, e.owner.draftRevision),
+    };
+    final revision = actionRevision;
+    return () =>
+        live &&
+        revision == actionRevision &&
+        guards.length == _open.length &&
+        guards.entries.every(
+          (e) =>
+              !e.key._disposed &&
+              e.key.owner.pendingWrite == null &&
+              (e.key.owner.currentVisit, e.key.owner.draftRevision) == e.value,
+        );
+  }
+
+  Future<bool> mayLeave(Future<bool> Function()? confirm) =>
+      mayLeaveAll([this], confirm);
+
+  static Future<bool> mayLeaveAll(
+    Iterable<DomainPanelSession> windows,
+    Future<bool> Function()? confirm,
+  ) async {
+    final all = windows.toList();
+    if (all.any((s) => !s.live || s._leaving || s._activating)) return false;
+    for (final s in all) {
+      s._cancelRoutes();
+      s._leaving = true;
+    }
     try {
-      final owners = [for (final e in opened) e.owner];
-      final pending = {
-        for (final e in _open.entries) e.key: ?e.value.owner.pendingWrite,
-      };
+      final editors = [for (final s in all) ...s.opened];
+      final pending = {for (final e in editors) e: ?e.owner.pendingWrite};
       if (pending.isNotEmpty) {
         final outcomes = await Future.wait(pending.values);
         final failed = outcomes.indexOf(false);
-        if (failed >= 0 && live) {
-          _active = _open[pending.keys.elementAt(failed)]!;
-          _actionRevision++;
-          active.notice = 'Save failed. The workspace is still open.';
-          router.notify(handle, this);
+        if (failed >= 0) {
+          final editor = pending.keys.elementAt(failed);
+          final s = editor.session;
+          if (s.live && !editor._disposed) {
+            s._active = editor;
+            s._actionRevision++;
+            editor.notice = 'Save failed. The workspace is still open.';
+            s.router.notify(s.handle, s);
+          }
           return false;
         }
       }
-      if (!live || owners.any((o) => o.pendingWrite != null)) return false;
-      final guards = [
-        for (final o in owners) (o.currentVisit, o.draftRevision),
-      ];
-      if (owners.any((o) => o.hasChanges) &&
+      if (all.any((s) => !s.live) ||
+          editors.any((e) => e.owner.pendingWrite != null)) {
+        return false;
+      }
+      final guards = [for (final s in all) s.captureGuard()];
+      if (editors.any((e) => e.owner.hasChanges) &&
           (confirm == null || !await confirm())) {
         return false;
       }
-      return live &&
-          owners.indexed.every(
-            (e) =>
-                e.$2.pendingWrite == null &&
-                guards[e.$1] == (e.$2.currentVisit, e.$2.draftRevision),
-          );
+      return guards.every((valid) => valid());
     } finally {
-      _leaving = false;
+      for (final s in all) {
+        s._leaving = false;
+      }
     }
   }
 
@@ -476,6 +544,7 @@ final class DomainPanelSession {
     _tableColumnCountsSubscription?.close();
     _tableColumnCountsSubscription = null;
     router.release(handle);
-    db.clear();
+    _scope.windows.remove(this);
+    if (_scope.windows.isEmpty) db.clear();
   }
 }

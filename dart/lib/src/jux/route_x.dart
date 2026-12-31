@@ -2,7 +2,7 @@ part of 'panel_workspace.dart';
 
 /// Only navigation intents are addressable. Commands and live state are never
 /// deserialized from a route.
-enum RouteIntent { collection, inspect, edit, related, rules, child }
+enum RouteIntent { collection, inspect, edit, related, rules, child, compare }
 
 enum RouteIdType {
   integer,
@@ -65,6 +65,7 @@ final class RouteX {
     final names = [
       if (intent != RouteIntent.collection) 'id',
       if (nested) 'child',
+      if (intent == RouteIntent.compare) 'other',
     ];
     final args = node.child('parameters')..only(names, exact: true);
     final types = {
@@ -258,6 +259,13 @@ final class RouteXCatalog {
       requirePush(surface, 'collection', 'select', 'inspection');
       if (model(surface, 'inspection') != parent) {
         fail('incompatible Inspection');
+      }
+      if (route.intent == RouteIntent.compare) {
+        checkType('other', parent);
+        if (!surface.userLayouts.contains('L4A') ||
+            surface.placements['related']?.relationship?.parent != parent) {
+          fail('comparison requires L4A and related records');
+        }
       }
       if (route.intent == RouteIntent.edit) {
         if (model(surface, 'form') != parent) fail('incompatible Form');

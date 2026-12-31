@@ -7,6 +7,8 @@ enum RouteOutcome { opened, unavailable, canceled, superseded }
 /// same retained instances.
 extension PanelRoutes on DomainPanelSession {
   void _releasePreparation() {
+    _pendingComparison?._dispose();
+    _pendingComparison = null;
     for (final editor in _preparing.values) {
       editor._dispose();
     }
@@ -46,6 +48,8 @@ extension PanelRoutes on DomainPanelSession {
     Future<bool> Function()? confirmReveal,
     Future<bool> Function()? confirmDiscard,
     bool Function(String surface)? comparing,
+    ChooseComparison? chooseComparison,
+    bool Function(PanelSurface)? comparisonFits,
     bool Function()? stillCurrent,
   }) async {
     if (!live || _leaving || _activating) return RouteOutcome.unavailable;
@@ -71,9 +75,10 @@ extension PanelRoutes on DomainPanelSession {
       final parent = _prepareDestination(route.destination);
       final target = _prepareDestination(targetKey);
       bool permitted() =>
-          comparing?.call(caller.surface.key) != true &&
-          comparing?.call(parent.surface.key) != true &&
-          comparing?.call(target.surface.key) != true &&
+          (route.intent == RouteIntent.compare ||
+              comparing?.call(caller.surface.key) != true &&
+                  comparing?.call(parent.surface.key) != true &&
+                  comparing?.call(target.surface.key) != true) &&
           parent._allowsRoute(route.intent) &&
           (target == parent || target._allowsRoute(RouteIntent.inspect));
       if (!permitted()) return RouteOutcome.unavailable;
@@ -114,6 +119,20 @@ extension PanelRoutes on DomainPanelSession {
       RouteOutcome changed() =>
           unchanged() ? RouteOutcome.unavailable : RouteOutcome.superseded;
       if (!allowed()) return changed();
+
+      if (route.intent == RouteIntent.compare) {
+        return await _openComparison(
+          match,
+          target,
+          unchanged,
+          choose: chooseComparison,
+          fits: comparisonFits,
+          comparing: comparing,
+          confirmReveal: confirmReveal,
+          confirmDiscard: confirmDiscard,
+          stillCurrent: stillCurrent,
+        );
+      }
 
       Future<RouteSelection?> verify() async {
         final root = await parent.owner.resolveRecord(match.arguments['id']!);

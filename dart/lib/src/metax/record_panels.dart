@@ -126,6 +126,7 @@ final class RecordPanels {
     this.destination,
     this.surface, {
     RecordPanels? primary,
+    this.side,
   }) : _primary = primary {
     final primaryModel = session.models[model]!;
     final child = surface.placements['related'];
@@ -133,16 +134,18 @@ final class RecordPanels {
     final target = session.models[relation?.target];
     final rules =
         session.models[surface.placements['mapx']?.relationship?.target];
-    // The session has its own router. The definition may have many uses
-    // within it, each with a separate owner and model subscription.
+    // The domain shares a router. Each window, destination and role needs
+    // its own registration and model subscription.
     final segment = Uri.encodeComponent(destination).replaceAll('.', '%2E');
-    final role = primary == null ? 'editor' : 'comparison';
+    final role = side == null
+        ? 'editor'
+        : 'comparison${side!.name.toUpperCase()}';
     owner = SurfaceController.attached(
       router: session.router,
       dbContext: session.db,
-      path: '${session.document.workspace.key}.$segment.$role',
+      path: '${session.path}.$segment.$role',
       modelId: primaryModel.owner.i,
-      writeQueryId: form?.writeQueryId,
+      writeQueryId: primary == null ? form?.writeQueryId : null,
       initialPanel: surface.initialPlacement,
       isActive: () => active,
       onProjection: session._observe,
@@ -179,7 +182,7 @@ final class RecordPanels {
         }
       }
       ready = owner.initialize(model).then((_) async {
-        if (session.live && !_disposed && (primary == null || active)) {
+        if (session.live && !_disposed) {
           await owner.load();
         }
       });
@@ -193,24 +196,22 @@ final class RecordPanels {
   final String destination;
   final PanelSurface surface;
   final RecordPanels? _primary;
-  RecordPanels? _comparison;
+  final ComparisonSide? side;
+  ComparisonPair? _pair;
   bool _disposed = false;
+  bool get hasComparison => _pair != null;
 
-  /// A second read-only selection and related-data context for comparison.
-  RecordPanels get comparison {
-    if (_disposed) throw StateError('Editor closed.');
-    return _primary?.comparison ??
-        (_comparison ??= RecordPanels._(
-          session,
-          destination,
-          surface,
-          primary: this,
-        ));
+  /// Allocate both registrations together. Failed setup releases only new owners.
+  ComparisonPair get comparison {
+    if (_disposed || _primary != null) {
+      throw StateError('Invalid comparison owner.');
+    }
+    return _pair ??= ComparisonPair._(this);
   }
 
   void _dispose() {
     _disposed = true;
-    _comparison?._dispose();
+    _pair?._dispose();
     owner.dispose();
   }
 
@@ -218,7 +219,8 @@ final class RecordPanels {
   late final Future<void> ready;
   String get model =>
       surface.placements['collection']!.content.definition.dataSchemaRef;
-  PanelContent? get form => surface.placements['form']?.content;
+  PanelContent? get form =>
+      side == null ? surface.placements['form']?.content : null;
   bool get active =>
       !_disposed &&
       session.live &&
@@ -394,6 +396,22 @@ final class RecordPanels {
     if (field != null &&
         !placement.content.definition.fields.any((f) => f.key == field)) {
       return;
+    }
+    final prior = owner.collectionQuery(key);
+    if (side != null &&
+        key == 'collection' &&
+        (query.sortBy != prior.sortBy ||
+            query.descending != prior.descending)) {
+      final pair = _primary!.comparison;
+      final peer = side == ComparisonSide.a ? pair.b.owner : pair.a.owner;
+      final sibling = peer.collectionQuery(key);
+      peer.setCollectionQuery(
+        key,
+        sibling
+            .withSort(query.sortBy, descending: query.descending)
+            .atPage(sibling.page),
+        related: false,
+      );
     }
     owner.setCollectionQuery(
       key,
@@ -644,7 +662,7 @@ final class RecordPanels {
         }
         owner.returnToInitialPanel();
         owner.selectRecord(id);
-        _reveal(rule?.push ?? 'inspection');
+        if (side == null) _reveal(rule?.push ?? 'inspection');
         return;
     }
     if (rule != null && allowed()) {

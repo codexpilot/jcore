@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:jcore/data.dart';
 import 'package:jcore/jux.dart' as jux;
 
@@ -65,9 +67,72 @@ class ApiGateway {
   }
 
   final ApiTransport _transport;
-  _ApiSession? _session;
+  _ApiSession? _local;
+  ApiGateway? _parent;
+  Object? _identity;
+  _DomainToken? _pinned;
+  _ApiSession? get _session {
+    if (_parent == null) return _local;
+    final current = _parent!._session;
+    return current?.authIdentity == _identity ? current : null;
+  }
+
+  set _session(_ApiSession? value) {
+    if (_parent != null) {
+      if (value != null) throw StateError('A domain view cannot sign in.');
+      if (_session != null) _parent!._session = null;
+    } else {
+      _local = value;
+    }
+  }
+
   int? get userId => _session?.userId;
-  int? get selectedDomainId => _session?.scope?.domainId;
+  int? get selectedDomainId =>
+      _session == null ? null : (_pinned ?? _session!.scope)?.domainId;
+
+  /// A window holds a confirmed domain without changing other windows' logical
+  /// scopes. All views are retired with their original signed-in identity.
+  Future<ApiGateway> preparePanelDomain(int domain) async {
+    final session = _requireSession();
+    final scope = await session.domains.run(
+      domain,
+      () => _confirmDomain(session, domain),
+      (token) async => token,
+    );
+    if (!identical(session, _session)) throw StateError('Session ended.');
+    return ApiGateway(
+        baseUri: baseUri,
+        transport: _transport,
+        destinationId: destinationId,
+        validateProjections: _validateProjections,
+      )
+      .._parent = this
+      .._identity = session.authIdentity
+      .._pinned = scope;
+  }
+
+  void adoptPanelDomain(ApiGateway view) {
+    final session = _requireSession();
+    if (view._parent != this ||
+        view._session != session ||
+        view._pinned == null) {
+      throw StateError('Invalid domain attachment.');
+    }
+    session.scope = view._pinned;
+  }
+
+  Future<void> restorePanelDomain() async {
+    final session = _requireSession();
+    final domain = _pinned!.domainId;
+    await session.domains.run(domain, () => _confirmDomain(session, domain), (
+      token,
+    ) async {
+      if (token != _pinned) {
+        throw const ApiException('Workspace scope changed.');
+      }
+    });
+  }
+
   Iterable<ApiModel> get relatedModels sync* {
     final session = _session;
     if (session == null) return;
@@ -130,14 +195,24 @@ class ApiGateway {
   /// Confirm the domain before binding the server-issued scope to this session.
   Future<void> selectDomain(int domainId) async {
     final session = _requireSession();
+    if (_pinned != null) throw StateError('Fixed window scope.');
     final attempt = ++session.selectionAttempt;
+    final token = await _confirmDomain(session, domainId);
+    if (attempt != session.selectionAttempt) {
+      throw const ApiException('The session changed during domain selection.');
+    }
+    session.scope = token;
+  }
+
+  Future<_DomainToken> _confirmDomain(_ApiSession session, int domainId) async {
+    if (session != _session) throw StateError('Session ended.');
     final response = await _request(
       'POST',
       '/api/workspace/select-domain',
       headers: session.authHeaders,
       values: {'domainId': domainId},
     );
-    if (!identical(_session, session) || attempt != session.selectionAttempt) {
+    if (!identical(_session, session)) {
       throw const ApiException('The session changed during domain selection.');
     }
     final result = _singleRow(response, 'domain selection response');
@@ -148,7 +223,7 @@ class ApiGateway {
         value.split('_').first != '$domainId') {
       throw const ApiException('AIXHub did not confirm the selected scope.');
     }
-    session.scope = (domainId: domainId, value: value);
+    return (domainId: domainId, value: value);
   }
 
   Future<({ApiModel model, Map<String, ApiModel> models, WorkspaceSchema ux})>
@@ -596,7 +671,7 @@ class ApiGateway {
     if (projections == null) {
       // A reselection can keep the same scope value but replace the workspace.
       final selection = session.selectionAttempt;
-      final scope = session.scope;
+      final scope = _pinned ?? session.scope;
       final schema = _singleRow(
         await _request(
           'GET',
@@ -608,7 +683,7 @@ class ApiGateway {
       );
       if (!identical(_session, session) ||
           selection != session.selectionAttempt ||
-          scope != session.scope) {
+          scope != (_pinned ?? session.scope)) {
         throw const ApiException(
           'The workspace changed during schema loading.',
         );
@@ -1112,7 +1187,7 @@ class ApiGateway {
     if (session.versions.isEmpty) {
       throw const ApiException('Load the MetaX catalog before querying.');
     }
-    final scope = session.scope;
+    final scope = _pinned ?? session.scope;
     final selection = session.selectionAttempt;
     if (scope == null && !session.domainCatalogQueries.contains(queryId)) {
       throw const ApiException('Select a domain before querying.');
@@ -1120,7 +1195,7 @@ class ApiGateway {
     final expected = session.domainCatalogQueries.contains(queryId)
         ? null
         : scope?.value;
-    final response = await _request(
+    Future<ApiResponse> send() => _request(
       'POST',
       '/api/query/$queryId',
       headers: {
@@ -1136,11 +1211,23 @@ class ApiGateway {
         'data': [if (write) values],
       },
     );
+    final response = expected != null && session.domains.inUse
+        ? await session.domains.run(
+            scope!.domainId,
+            () => _confirmDomain(session, scope.domainId),
+            (confirmed) {
+              if (_session != session || confirmed != scope) {
+                throw const ApiException('Workspace scope changed.');
+              }
+              return send();
+            },
+          )
+        : await send();
     if (!identical(_session, session)) {
       throw const ApiException('The AIXHub session changed during the query.');
     }
     if (selection != session.selectionAttempt ||
-        scope != session.scope ||
+        scope != (_pinned ?? session.scope) ||
         _responseScope(response) != expected) {
       throw const ApiException('AIXHub returned a different workspace scope.');
     }
@@ -1281,6 +1368,46 @@ class ApiGateway {
   }
 }
 
+typedef _DomainToken = ({int domainId, String value});
+
+/// AIXHub has one working_domain per authentication session. Concurrent reads
+/// in that domain can overlap. A domain change must drain the previous group
+/// before selecting again. Never replay an operation, especially a write.
+final class _DomainGate {
+  int? _domain;
+  Future<_DomainToken>? _confirmation;
+  final _running = <Future<void>>{};
+  bool get inUse => _confirmation != null;
+
+  Future<T> run<T>(
+    int domain,
+    Future<_DomainToken> Function() confirm,
+    Future<T> Function(_DomainToken) action,
+  ) async {
+    if (_domain != domain) {
+      final prior = Future.wait(_running);
+      _domain = domain;
+      _confirmation = prior.then((_) => confirm());
+    }
+    final confirmation = _confirmation!;
+    final done = Completer<void>();
+    _running.add(done.future);
+    try {
+      late final _DomainToken token;
+      try {
+        token = await confirmation;
+      } catch (_) {
+        if (identical(confirmation, _confirmation)) _domain = null;
+        rethrow;
+      }
+      return await action(token);
+    } finally {
+      _running.remove(done.future);
+      done.complete();
+    }
+  }
+}
+
 class _ApiSession {
   _ApiSession(this.credential, {Object? authIdentity, this.userId})
     : authIdentity = authIdentity ?? Object();
@@ -1288,7 +1415,8 @@ class _ApiSession {
   final String credential;
   final int? userId;
   final Object authIdentity;
-  ({int domainId, String value})? scope;
+  _DomainToken? scope;
+  final domains = _DomainGate();
   int selectionAttempt = 0;
   final domainCatalogQueries = <int>{};
   int activationAttempts = 0;

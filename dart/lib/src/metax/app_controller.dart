@@ -39,8 +39,17 @@ final class JuxAppController {
   final WorkspaceScope scope;
   final DomainPanelLoader? panelLoader;
   List<ApiModel>? _models;
-  DomainPanelSession? _panels;
-  DomainPanelSession? get panels => _panels;
+  final _panelWindows = <String, DomainPanelSession>{};
+  Map<String, DomainPanelSession> get panelWindows =>
+      Map.unmodifiable(_panelWindows);
+  DomainPanelSession? get panels => panelWindow();
+  DomainPanelSession? panelWindow([String name = 'main']) =>
+      _panelWindows[name];
+  String? domainName(int id) => _data?._domainsById[id]?.name;
+  String? _picking;
+  bool Function()? _pickerGuard;
+  bool _changing = false;
+  bool get switchingDomain => _picking != null;
   final String appId;
   final ApiGateway client;
   final router = StateRouter();
@@ -128,25 +137,35 @@ final class JuxAppController {
 
   Future<void> _select(int id) async {
     if (_disposed || stage != JuxAppStage.selectingScope) return;
+    if (panelLoader != null) {
+      final name = _picking ?? 'main';
+      final previous = _panelWindows[name];
+      if (_changing) return;
+      final success = await _setPanelWindow(name, id, approved: _pickerGuard);
+      if (_disposed ||
+          stage != JuxAppStage.selectingScope ||
+          _picking != null && name != _picking) {
+        return;
+      }
+      _picking = null;
+      _pickerGuard = null;
+      if (!success && previous == null) {
+        _publish(JuxAppStage.syncFailed, _error ?? 'Could not open workspace.');
+      } else {
+        _publish(
+          JuxAppStage.active,
+          success ? null : 'Could not switch domain. The original workspace is still open.',
+        );
+      }
+      return;
+    }
     final generation = ++_generation;
     try {
       if (scope == WorkspaceScope.domain) {
         await client.selectDomain(id);
         if (_disposed || generation != _generation) return;
       }
-      if (panelLoader case final loader?) {
-        if (!_allows(id) || client.selectedDomainId != id) {
-          throw StateError('Unavailable workspace domain.');
-        }
-        final bound = await loader(client, id, _models!);
-        if (_disposed || generation != _generation) {
-          bound.dispose();
-          return;
-        }
-        _panels = bound;
-      } else {
-        _attach('main', id);
-      }
+      _attach('main', id);
       _publish(JuxAppStage.active);
     } catch (error) {
       if (_disposed || generation != _generation) return;
@@ -225,6 +244,18 @@ final class JuxAppController {
     int? scopeId, {
     Future<bool> Function()? confirmDiscard,
   }) async {
+    if (panelLoader != null) {
+      if (_disposed || stage != JuxAppStage.active) return false;
+      final ok = await _setPanelWindow(name, scopeId, confirm: confirmDiscard);
+      if (ok) {
+        _publish(
+          _panelWindows.isEmpty
+              ? JuxAppStage.selectingScope
+              : JuxAppStage.active,
+        );
+      }
+      return ok;
+    }
     if (_disposed ||
         _catalog == null ||
         name.isEmpty ||
@@ -277,18 +308,122 @@ final class JuxAppController {
     return true;
   }
 
-  Future<void> changeDomain({Future<bool> Function()? confirmDiscard}) async {
-    final session = _panels;
-    if (session == null ||
+  /// A replacement starts as a detached Workspace. The previous attachment
+  /// remains addressable and editable until the new domain and loader succeed.
+  Future<bool> _setPanelWindow(
+    String name,
+    int? domain, {
+    Future<bool> Function()? confirm,
+    bool Function()? approved,
+  }) async {
+    if (_disposed ||
+        _changing ||
+        name.isEmpty ||
+        _models == null ||
+        (domain != null && !_allows(domain))) {
+      return false;
+    }
+    final old = _panelWindows[name];
+    if (old?.domain == domain) return approved?.call() ?? true;
+    final generation = _generation;
+    bool current() =>
+        !_disposed && generation == _generation && _panelWindows[name] == old;
+    _changing = true;
+    DomainPanelSession? candidate;
+    try {
+      if (old != null && approved == null && !await old.mayLeave(confirm)) {
+        return false;
+      }
+      if (!current()) return false;
+      final guard = approved ?? old?.captureGuard();
+      if (guard != null && !guard()) return false;
+      if (domain == null) {
+        _panelWindows.remove(name)?.dispose();
+        return true;
+      }
+      final peer = _panelWindows.values
+          .where((w) => w.domain == domain)
+          .firstOrNull;
+      if (peer != null) {
+        await peer.client.restorePanelDomain();
+        if (!current()) return false;
+        candidate = peer.attachWindow(name);
+      } else {
+        final scoped = await client.preparePanelDomain(domain);
+        if (!current()) return false;
+        candidate = await panelLoader!(scoped, domain, _models!);
+      }
+      if (_panelWindows.isNotEmpty) {
+        await candidate.active.ready;
+        if (!candidate.active.available ||
+            candidate.active.owner.loadError != null) {
+          throw StateError('The destination could not load.');
+        }
+      }
+      if (!current() ||
+          !_allows(domain) ||
+          !candidate.live ||
+          candidate.domain != domain ||
+          guard != null && !guard()) {
+        return false;
+      }
+      if (name == 'main') client.adoptPanelDomain(candidate.client);
+      _panelWindows[name] = candidate;
+      candidate = null;
+      old?.dispose();
+      return true;
+    } catch (error) {
+      if (current()) _error = 'Could not open workspace. $error';
+      return false;
+    } finally {
+      candidate?.dispose();
+      try {
+        if (current() && old != null && old.live) {
+          await old.client.restorePanelDomain();
+        }
+      } on Exception {
+        // The gate requires fresh server confirmation on the next request.
+        _error = 'Could not reconnect to the original domain.';
+      } finally {
+        _changing = false;
+      }
+    }
+  }
+
+  Future<void> changeDomain({
+    String name = 'main',
+    Future<bool> Function()? confirmDiscard,
+  }) async {
+    final session = _panelWindows[name];
+    if (_disposed ||
+        _changing ||
+        session == null ||
+        stage != JuxAppStage.active ||
         !await session.mayLeave(confirmDiscard) ||
         _disposed ||
-        _panels != session) {
+        _panelWindows[name] != session) {
       return;
     }
-    _generation++;
-    _panels = null;
-    session.dispose();
+    _picking = name;
+    _pickerGuard = session.captureGuard();
     _publish(JuxAppStage.selectingScope);
+  }
+
+  void cancelDomainChange() {
+    if (_picking == null || _disposed) return;
+    _generation++;
+    _picking = null;
+    _pickerGuard = null;
+    _publish(JuxAppStage.active);
+  }
+
+  Future<bool> mayClosePanels(Future<bool> Function()? confirm) async {
+    if (_changing) return false;
+    final before = Map.of(_panelWindows);
+    return await DomainPanelSession.mayLeaveAll(before.values, confirm) &&
+        !_disposed &&
+        _panelWindows.length == before.length &&
+        before.entries.every((e) => _panelWindows[e.key] == e.value);
   }
 
   Future<void> signOut({Future<bool> Function()? confirmDiscard}) async {
@@ -299,11 +434,7 @@ final class JuxAppController {
             _models == null)) {
       return;
     }
-    final session = _panels;
-    if (session != null &&
-        (!await session.mayLeave(confirmDiscard) ||
-            _disposed ||
-            _panels != session)) {
+    if (_panelWindows.isNotEmpty && !await mayClosePanels(confirmDiscard)) {
       return;
     }
     final owners = _windows.values.map((w) => w.workspace);
@@ -339,8 +470,12 @@ final class JuxAppController {
     _data = null;
     _catalog = null;
     _models = null;
-    _panels?.dispose();
-    _panels = null;
+    for (final session in _panelWindows.values) {
+      session.dispose();
+    }
+    _panelWindows.clear();
+    _picking = null;
+    _pickerGuard = null;
   }
 
   void dispose() {
