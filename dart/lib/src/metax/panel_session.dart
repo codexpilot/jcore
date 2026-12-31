@@ -38,8 +38,10 @@ final class _PanelScope {
     ApiGateway client,
     int domain,
     Map<String, PanelModelContract> models,
-    List<ApiModel> operations,
-  ) {
+    this.operations,
+    this.relationships, {
+    this.preview = false,
+  }) {
     bool live() => windows.isNotEmpty && client.selectedDomainId == domain;
     db = SessionQueryService(
       client: client,
@@ -47,7 +49,7 @@ final class _PanelScope {
       domainId: domain,
       readOnly: {
         for (final e in models.entries)
-          if (e.value.write == null) e.key,
+          if (preview || e.value.write == null) e.key,
       },
       allowsDomain: (id) => live() && id == domain,
       allowsUpdate: (id, key) {
@@ -69,6 +71,9 @@ final class _PanelScope {
     ).createDbContext();
   }
 
+  final List<ApiModel> operations;
+  final Map<String, PanelRelationship> relationships;
+  final bool preview;
   late final DbContext db;
   final router = StateRouter();
   final windows = <DomainPanelSession>{};
@@ -150,6 +155,91 @@ final class DomainPanelSession {
     router.notify(handle, this);
   }
 
+  bool get isPreview => _scope.preview;
+  static List<ActionXContract> get recordActions =>
+      List.unmodifiable(_recordActions);
+
+  static PanelWorkspace _resolve(
+    Map<String, dynamic> json,
+    Map<String, PanelModelContract> contracts,
+    Map<String, PanelRelationship> relationships,
+    Set<PanelCatalog> catalogs,
+  ) {
+    final document = PanelWorkspace.fromJson(
+      json,
+      models: contracts,
+      catalogs: catalogs,
+      relationships: relationships,
+      controllers: _controllers,
+      actionContracts: _recordActions,
+    );
+    for (final s in document.surfaces.values) {
+      RecordPanels.validate(s);
+    }
+    return document;
+  }
+
+  /// Check a candidate against this host without registering a destination,
+  /// requesting records or changing the current visit.
+  PanelWorkspace validateDocument(Map<String, dynamic> json) {
+    if (!live) throw StateError('Workspace closed.');
+    return _resolve(json, models, _scope.relationships, _catalogs(models));
+  }
+
+  static final _controllers = {'records': _contract, 'browse': _browseContract};
+  static Set<PanelCatalog> _catalogs(Map<String, PanelModelContract> models) =>
+      {
+        for (final c in models.values)
+          for (final grant in c.editors.values) ?grant.catalog,
+      };
+
+  void validateComponents({
+    required List<Map<String, dynamic>> panels,
+    required List<Map<String, dynamic>> actions,
+    required List<Map<String, dynamic>> surfaces,
+    required Map<String, dynamic> dimensions,
+  }) {
+    if (!live) throw StateError('Workspace closed.');
+    final resolved = PanelWorkspace.validateComponents(
+      panels: panels,
+      actions: actions,
+      surfaces: surfaces,
+      dimensions: dimensions,
+      models: models,
+      controllers: _controllers,
+      catalogs: _catalogs(models),
+      relationships: _scope.relationships,
+      actionContracts: _recordActions,
+    );
+    for (final surface in resolved) {
+      RecordPanels.validate(surface);
+    }
+  }
+
+  /// Isolate preview subscriptions, navigation and drafts. No write query
+  /// is registered, even when a form is present in the authored document.
+  DomainPanelSession preview(Map<String, dynamic> json) {
+    final candidate = validateDocument(json);
+    return DomainPanelSession._(
+      client,
+      domain,
+      candidate,
+      models,
+      catalogs,
+      dataTypes,
+      _PanelScope(
+        client,
+        domain,
+        models,
+        _scope.operations,
+        _scope.relationships,
+        preview: true,
+      ),
+      candidate.workspace.key,
+      _permission,
+    );
+  }
+
   static Future<DomainPanelSession> bind({
     required ApiGateway client,
     required int domain,
@@ -193,21 +283,8 @@ final class DomainPanelSession {
         }),
       ),
     );
-    final catalogs = {
-      for (final c in contracts.values)
-        for (final grant in c.editors.values) ?grant.catalog,
-    };
-    final document = PanelWorkspace.fromJson(
-      json,
-      models: contracts,
-      catalogs: catalogs,
-      relationships: relationships,
-      controllers: {'records': _contract, 'browse': _browseContract},
-      actionContracts: _recordActions,
-    );
-    for (final s in document.surfaces.values) {
-      RecordPanels.validate(s);
-    }
+    final catalogs = _catalogs(contracts);
+    final document = _resolve(json, contracts, relationships, catalogs);
     final choices = Map.fromEntries(
       await Future.wait(
         catalogs.map((source) async {
@@ -235,7 +312,13 @@ final class DomainPanelSession {
       Map.unmodifiable(contracts),
       Map.unmodifiable(choices),
       Map.unmodifiable(dt),
-      _PanelScope(client, domain, contracts, permitted),
+      _PanelScope(
+        client,
+        domain,
+        contracts,
+        permitted,
+        Map.unmodifiable(relationships),
+      ),
       document.workspace.key,
       null,
     );

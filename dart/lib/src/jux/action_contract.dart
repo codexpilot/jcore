@@ -29,7 +29,11 @@ typedef _ActionDefaults = ({
 
 /// Read references directly so identity survives both validation and dispatch.
 final class _ActionReader {
-  _ActionReader(_Node root, Iterable<ActionXContract> contracts) {
+  _ActionReader(
+    _Node root,
+    Iterable<ActionXContract> contracts, {
+    required bool allowEmpty,
+  }) {
     final byCode = <String, ActionXContract>{};
     final events = <String>{};
     for (final contract in contracts) {
@@ -40,18 +44,24 @@ final class _ActionReader {
       }
       byCode[contract.code] = contract;
     }
-    _catalog = root.index('actionCatalog', (node) {
-      node.only({'c', 'n', 'icon', 'group', 'kind'});
-      final code = node.text('c');
-      final contract = byCode[code] ?? node.fail('c', 'unknown ActionX $code');
-      node.expect('kind', contract.kind.name);
-      return (
-        contract: contract,
-        label: node.text('n'),
-        icon: _icon(node),
-        group: node.text('group'),
-      );
-    }, id: 'c');
+    _catalog = root.index(
+      'actionCatalog',
+      (node) {
+        node.only({'c', 'n', 'icon', 'group', 'kind'});
+        final code = node.text('c');
+        final contract =
+            byCode[code] ?? node.fail('c', 'unknown ActionX $code');
+        node.expect('kind', contract.kind.name);
+        return (
+          contract: contract,
+          label: node.text('n'),
+          icon: _icon(node),
+          group: node.text('group'),
+        );
+      },
+      id: 'c',
+      allowEmpty: allowEmpty,
+    );
   }
 
   late final Map<String, _ActionDefaults> _catalog;

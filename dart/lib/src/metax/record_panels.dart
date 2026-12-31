@@ -475,6 +475,7 @@ final class RecordPanels {
         }.contains(binding.action)) {
       return false;
     }
+    if (session.isPreview && binding.action == 'save') return false;
     return session._permission?.call(this, binding) ?? true;
   }
 

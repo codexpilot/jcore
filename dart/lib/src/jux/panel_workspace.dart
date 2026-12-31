@@ -48,31 +48,6 @@ final class PanelWorkspace {
         'actionCatalog',
         'routes',
       });
-    // Diagnose obsolete or mixed bundles before reading catalog-only fields.
-    final definitions = root.index('panels', (node) {
-      final version = node.get<int>('schemaVersion');
-      if (version != 8) {
-        node.fail(
-          'schemaVersion',
-          'Unsupported Panel schemaVersion $version. Expected 8 with ActionX references.',
-        );
-      }
-      return node;
-    });
-    final actions = _ActionReader(root, actionContracts);
-    final dimensions = <String, DimensionSet>{};
-    if (root.has('dimensionSets')) {
-      final sets = root.child('dimensionSets');
-      for (final key in sets.data.keys) {
-        if (key.trim().isEmpty) sets.fail(key, 'empty name');
-        final set = sets.child(key);
-        final definition = DimensionSet.fromJson(set.data, set.path);
-        if (!catalogs.any((c) => c.group == definition.typexGroup)) {
-          set.fail('typexGroup', 'unauthorized catalog');
-        }
-        dimensions[key] = definition;
-      }
-    }
     final header = root.child('workspace');
     if (header.has('primaryDestinations')) {
       header.strings('primaryDestinations');
@@ -85,26 +60,14 @@ final class PanelWorkspace {
     nav.expect('bottom', UIX.bottomNavigationBar.i);
     nav.expect('drawer', UIX.navigationDrawer.i);
     nav.oneOf('defaultPlacement', {'left', 'right', 'bottom'});
-    final panels = Map<String, PanelContent>.unmodifiable({
-      for (final e in definitions.entries)
-        e.key: PanelContent._read(
-          e.value,
-          models,
-          catalogs,
-          dimensions,
-          actions,
-        ),
-    });
-    final surfaces = root.index(
-      'surfaces',
-      (s) => PanelSurface._read(
-        s,
-        workspace.uix.i,
-        panels,
-        controllers,
-        models,
-        relationships,
-      ),
+    final (panels, surfaces) = _components(
+      root,
+      models,
+      controllers,
+      catalogs,
+      relationships,
+      actionContracts,
+      workspace.uix.i,
     );
     for (final d in workspace.destinations) {
       if (!surfaces.containsKey(d.viewKey)) {
@@ -120,6 +83,96 @@ final class PanelWorkspace {
     final document = PanelWorkspace._(workspace, panels, surfaces, routes);
     routes.validateFor(document, models);
     return document;
+  }
+
+  /// Validate a partial catalog while its owner is still composing workspaces.
+  /// The complete reader always requires the workspace and its reachable graph.
+  static Iterable<PanelSurface> validateComponents({
+    required List<Map<String, dynamic>> panels,
+    required List<Map<String, dynamic>> actions,
+    required List<Map<String, dynamic>> surfaces,
+    required Map<String, dynamic> dimensions,
+    required Map<String, PanelModelContract> models,
+    required Map<String, PanelControllerContract> controllers,
+    required Set<PanelCatalog> catalogs,
+    required Map<String, PanelRelationship> relationships,
+    required Iterable<ActionXContract> actionContracts,
+  }) => _components(
+    _Node({
+      'panels': panels,
+      'actionCatalog': actions,
+      'surfaces': surfaces,
+      'dimensionSets': dimensions,
+    }, 'catalog'),
+    models,
+    controllers,
+    catalogs,
+    relationships,
+    actionContracts,
+    null,
+  ).$2.values;
+
+  static (Map<String, PanelContent>, Map<String, PanelSurface>) _components(
+    _Node root,
+    Map<String, PanelModelContract> models,
+    Map<String, PanelControllerContract> controllers,
+    Set<PanelCatalog> catalogs,
+    Map<String, PanelRelationship> relationships,
+    Iterable<ActionXContract> actionContracts,
+    int? workspaceType,
+  ) {
+    final standalone = workspaceType == null;
+    final definitions = root.index('panels', (node) {
+      final version = node.get<int>('schemaVersion');
+      if (version != 8) {
+        node.fail(
+          'schemaVersion',
+          'Unsupported Panel schemaVersion $version. Expected 8 with ActionX references.',
+        );
+      }
+      return node;
+    }, allowEmpty: standalone);
+    final actions = _ActionReader(
+      root,
+      actionContracts,
+      allowEmpty: standalone,
+    );
+    final dimensions = <String, DimensionSet>{};
+    if (root.has('dimensionSets')) {
+      final sets = root.child('dimensionSets');
+      for (final key in sets.data.keys) {
+        if (key.trim().isEmpty) sets.fail(key, 'empty name');
+        final set = sets.child(key);
+        final definition = DimensionSet.fromJson(set.data, set.path);
+        if (!catalogs.any((c) => c.group == definition.typexGroup)) {
+          set.fail('typexGroup', 'unauthorized catalog');
+        }
+        dimensions[key] = definition;
+      }
+    }
+    final panels = Map<String, PanelContent>.unmodifiable({
+      for (final e in definitions.entries)
+        e.key: PanelContent._read(
+          e.value,
+          models,
+          catalogs,
+          dimensions,
+          actions,
+        ),
+    });
+    final surfaces = root.index(
+      'surfaces',
+      (s) => PanelSurface._read(
+        s,
+        workspaceType,
+        panels,
+        controllers,
+        models,
+        relationships,
+      ),
+      allowEmpty: standalone,
+    );
+    return (panels, surfaces);
   }
 }
 

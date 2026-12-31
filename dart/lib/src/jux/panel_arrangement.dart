@@ -118,7 +118,7 @@ final class PanelSurface {
 
   factory PanelSurface._read(
     _Node node,
-    int workspace,
+    int? workspace,
     Map<String, PanelContent> panels,
     Map<String, PanelControllerContract> controllers,
     Map<String, PanelModelContract> models,
@@ -142,7 +142,10 @@ final class PanelSurface {
     node.expect('schemaVersion', 3);
     node.expect('refreshPolicy', 'reconcileById');
     node.expect('uix', UIX.recordSurface.i);
-    if (!node.get<List>('supportedWorkspaces').contains(workspace)) {
+    final supported = node.get<List>('supportedWorkspaces');
+    if (workspace == null
+        ? !supported.any(const {1, 2}.contains)
+        : !supported.contains(workspace)) {
       node.fail('supportedWorkspaces', 'unsupported Workspace');
     }
     final name = node.text('viewModelBinding');

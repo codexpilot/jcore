@@ -39,6 +39,9 @@ final class JuxAppController {
   final WorkspaceScope scope;
   final DomainPanelLoader? panelLoader;
   List<ApiModel>? _models;
+
+  /// Registered operations for the current authenticated panel host.
+  List<ApiModel> get panelModels => List.unmodifiable(_models ?? const []);
   final _panelWindows = <String, DomainPanelSession>{};
   Map<String, DomainPanelSession> get panelWindows =>
       Map.unmodifiable(_panelWindows);
