@@ -117,8 +117,9 @@ final class PanelWorkspace {
     final routes = RouteXCatalog.fromJson(
       root.has('routes') ? root.get<List>('routes') : const [],
     );
-    routes._validate(workspace, surfaces, models);
-    return PanelWorkspace._(workspace, panels, surfaces, routes);
+    final document = PanelWorkspace._(workspace, panels, surfaces, routes);
+    routes.validateFor(document, models);
+    return document;
   }
 }
 

@@ -218,13 +218,15 @@ final class RouteXCatalog {
       .where((r) => r.destination == destination && r.intent == intent)
       .singleOrNull;
 
-  void _validate(
-    WorkspaceDef workspace,
-    Map<String, PanelSurface> surfaces,
+  /// Check authored routes against the same resolved targets, relationships
+  /// and ID projections as a complete workspace load. Never changes a visit.
+  void validateFor(
+    PanelWorkspace document,
     Map<String, PanelModelContract> models,
   ) {
     final targets = {
-      for (final d in workspace.destinations) d.id: surfaces[d.viewKey]!,
+      for (final d in document.workspace.destinations)
+        d.id: document.surfaces[d.viewKey]!,
     };
     for (final route in routes.values) {
       Never fail(String reason) =>
@@ -236,7 +238,7 @@ final class RouteXCatalog {
       }
 
       void checkType(String name, String code) {
-        final expected = switch (models[code]!.fields['i']?.dt) {
+        final expected = switch (models[code]?.fields['i']?.dt) {
           2 => RouteIdType.integer,
           3 => RouteIdType.bigint,
           6 => RouteIdType.uuid,
