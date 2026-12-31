@@ -16,6 +16,9 @@ enum SurfaceLayoutKind {
   tripleStackThreeTwo,
   fourCenterSubpanel,
   fourEqualGrid,
+  tripleTopMajorMinor,
+  tripleTopMinorMajor,
+  tripleTopEqual,
 }
 
 /// One Panel location in a column. Multiple slots form a vertical stack.
@@ -31,7 +34,7 @@ final class SurfaceLayoutSlot {
   final int flex;
 }
 
-/// A full-height column in a Surface arrangement.
+/// A column below the spanning slot, or a full-height column without one.
 final class SurfaceLayoutColumn {
   const SurfaceLayoutColumn({
     required this.key,
@@ -63,15 +66,25 @@ final class SurfaceLayoutDefinition {
     this.kind,
     this.columns, {
     this.fixedEqualRows = false,
+    this.topSlot,
   });
 
   final SurfaceLayoutKind kind;
   final List<SurfaceLayoutColumn> columns;
 
+  /// A full-width row above the columns. Any compatible Panel can occupy it.
+  final SurfaceLayoutSlot? topSlot;
+
+  /// Both columns follow the same minimum and always receive equal widths.
+  bool get sharedColumnWidth =>
+      kind == SurfaceLayoutKind.fourEqualGrid ||
+      kind == SurfaceLayoutKind.tripleTopEqual;
+
   /// Stacked slots divide the column equally, without a movable divider.
   final bool fixedEqualRows;
 
   List<String> get slotKeys => List.unmodifiable([
+    ?topSlot?.key,
     for (final column in columns)
       for (final slot in column.slots) slot.key,
   ]);
@@ -144,6 +157,34 @@ const _rightStack2 = SurfaceLayoutColumn(
   slots: _rightStack,
 );
 
+const _major = SurfaceLayoutColumn(
+  key: 'major',
+  minCol: 3,
+  weight: 1,
+  slots: [SurfaceLayoutSlot('major')],
+);
+const _minor = SurfaceLayoutColumn(
+  key: 'minor',
+  minCol: 2,
+  weight: 0,
+  slots: [SurfaceLayoutSlot('minor')],
+);
+const _equal = [
+  SurfaceLayoutColumn(
+    key: 'first',
+    minCol: 2,
+    weight: 1,
+    slots: [SurfaceLayoutSlot('first')],
+  ),
+  SurfaceLayoutColumn(
+    key: 'second',
+    minCol: 2,
+    weight: 1,
+    slots: [SurfaceLayoutSlot('second')],
+  ),
+];
+const _top = SurfaceLayoutSlot('top');
+
 const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
   SurfaceLayoutKind.single: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.single,
@@ -158,37 +199,11 @@ const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
   ),
   SurfaceLayoutKind.dualEqual: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.dualEqual,
-    [
-      SurfaceLayoutColumn(
-        key: 'first',
-        minCol: 2,
-        weight: 1,
-        slots: [SurfaceLayoutSlot('first')],
-      ),
-      SurfaceLayoutColumn(
-        key: 'second',
-        minCol: 2,
-        weight: 1,
-        slots: [SurfaceLayoutSlot('second')],
-      ),
-    ],
+    _equal,
   ),
   SurfaceLayoutKind.dualMajorMinor: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.dualMajorMinor,
-    [
-      SurfaceLayoutColumn(
-        key: 'major',
-        minCol: 3,
-        weight: 1,
-        slots: [SurfaceLayoutSlot('major')],
-      ),
-      SurfaceLayoutColumn(
-        key: 'minor',
-        minCol: 2,
-        weight: 0,
-        slots: [SurfaceLayoutSlot('minor')],
-      ),
-    ],
+    [_major, _minor],
   ),
   SurfaceLayoutKind.tripleEqual: SurfaceLayoutDefinition._(
     SurfaceLayoutKind.tripleEqual,
@@ -273,5 +288,20 @@ const _definitions = <SurfaceLayoutKind, SurfaceLayoutDefinition>{
     SurfaceLayoutKind.fourEqualGrid,
     [_leftStack2, _rightStack2],
     fixedEqualRows: true,
+  ),
+  SurfaceLayoutKind.tripleTopMajorMinor: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleTopMajorMinor,
+    [_major, _minor],
+    topSlot: _top,
+  ),
+  SurfaceLayoutKind.tripleTopMinorMajor: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleTopMinorMajor,
+    [_minor, _major],
+    topSlot: _top,
+  ),
+  SurfaceLayoutKind.tripleTopEqual: SurfaceLayoutDefinition._(
+    SurfaceLayoutKind.tripleTopEqual,
+    _equal,
+    topSlot: _top,
   ),
 };

@@ -3,16 +3,16 @@ library;
 
 /// View mode codes for collection display.
 ///
-/// Each code represents both a view type and its minimum bar requirement:
-/// - 1: List (1 bar minimum)
-/// - 2: Grid (2 bars minimum)
-/// - 3: Table (3 bars minimum)
+/// Codes are stable identifiers. A horizontal carousel scrolls within one Bar.
 abstract final class CollectionViewMode {
   static const int list = 1;
   static const int grid = 2;
   static const int table = 3;
+  static const int carousel = 4;
 
-  static bool isValid(int mode) => mode >= 1 && mode <= 3;
+  static int minimumBars(int mode) => mode == carousel ? 1 : mode;
+
+  static bool isValid(int mode) => mode >= list && mode <= carousel;
 
   static String name(int mode) {
     switch (mode) {
@@ -22,6 +22,8 @@ abstract final class CollectionViewMode {
         return 'Grid';
       case table:
         return 'Table';
+      case carousel:
+        return 'Carousel';
       default:
         throw ArgumentError('Invalid collection view mode: $mode');
     }
@@ -41,13 +43,13 @@ final class CollectionView {
     this.tableHorizontalScroll = true,
   });
 
-  /// Allowed view mode codes (subset of [1, 2, 3]).
+  /// Allowed view mode codes (subset of [1, 2, 3, 4]).
   final List<int> modes;
 
   /// Default mode: either 'auto' or one of the allowed mode codes.
   /// When 'auto', the system selects based on available bars.
   /// When a specific code, that view is forced regardless of width.
-  final Object defaultMode; // String ('auto') or int (1, 2, or 3)
+  final Object defaultMode; // String ('auto') or int (1, 2, 3, or 4)
 
   /// Field key to use as the primary title/label in all views.
   final String titleField;
@@ -80,7 +82,7 @@ final class CollectionView {
       }
       if (!CollectionViewMode.isValid(item)) {
         throw FormatException(
-          '$path.modes: Invalid mode $item, must be 1, 2, or 3',
+          '$path.modes: Invalid mode $item, must be 1, 2, 3, or 4',
         );
       }
       if (!seenModes.add(item)) {

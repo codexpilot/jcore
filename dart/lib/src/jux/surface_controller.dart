@@ -10,6 +10,7 @@ import '../data/record_x.dart';
 import '../model/data_model.dart';
 import '../processing/backend.dart' as engine;
 import 'collection_query.dart';
+import 'collection_view.dart';
 import 'state_router.dart';
 import 'mapx_owner_matcher.dart';
 import 'visit_token.dart';
@@ -246,7 +247,7 @@ class SurfaceController {
     _notifyChange({'collection.$placement': query});
   }
 
-  /// Get collection view preference for a panel ('auto' or mode code 1/2/3).
+  /// Get collection view preference for a panel ('auto' or mode code 1/2/3/4).
   /// Returns null if no preference has been set.
   Object? getCollectionViewPreference(String panelKey) {
     return _collectionViewPreferences[panelKey];
@@ -258,8 +259,8 @@ class SurfaceController {
     if (!_live) return;
     assert(
       defaultMode == 'auto' ||
-          (defaultMode is int && defaultMode >= 1 && defaultMode <= 3),
-      'Default mode must be "auto" or a valid mode code (1, 2, or 3)',
+          (defaultMode is int && CollectionViewMode.isValid(defaultMode)),
+      'Default mode must be "auto" or a valid mode code (1, 2, 3, or 4)',
     );
     _collectionViewPreferences[panelKey] = defaultMode;
   }
@@ -273,8 +274,8 @@ class SurfaceController {
     }
     assert(
       preference == 'auto' ||
-          (preference is int && preference >= 1 && preference <= 3),
-      'Preference must be "auto" or a valid mode code (1, 2, or 3)',
+          (preference is int && CollectionViewMode.isValid(preference)),
+      'Preference must be "auto" or a valid mode code (1, 2, 3, or 4)',
     );
     _collectionViewPreferences[panelKey] = preference;
     _notifyChange({'collectionView': preference});

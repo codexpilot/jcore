@@ -10,6 +10,20 @@ JCore provides:
 - **Data Context:** Database interaction and query execution
 - **State Management:** Collection view preferences, workspace state, and session handling
 
+## SurfaceX layouts and Collection PanelX
+
+A SurfaceX can assign any panel to the full-width `top` slot. L3H uses
+`major` then `minor` below it, L3I reverses those columns, and L3J uses
+equal `first` and `second` columns. The respective minima are 5, 5 and 4
+Bars. Declare `heights.top.minimumDp` for the top row. Keep placement keys
+stable when mapping those panels to L1 or another layout.
+
+The [Collection view definition](lib/src/jux/collection_view.dart) accepts
+List (1), Grid (2), Table (3) and Carousel (4). A carousel has a one-Bar
+content minimum. Auto chooses the widest allowed view that fits and prefers
+List when both one-Bar views are available. Include `4` in `modes` to offer
+Carousel and set `defaultMode` to `4` to start there.
+
 ## Setup
 
 Use the full JCore checkout. Native builds require [Rustup](https://rustup.rs/)

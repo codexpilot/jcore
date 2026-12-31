@@ -13,6 +13,9 @@ const _kinds = {
   'L3E': SurfaceLayoutKind.tripleTwoThreeStack,
   'L3F': SurfaceLayoutKind.tripleStackTwoThree,
   'L3G': SurfaceLayoutKind.tripleStackThreeTwo,
+  'L3H': SurfaceLayoutKind.tripleTopMajorMinor,
+  'L3I': SurfaceLayoutKind.tripleTopMinorMajor,
+  'L3J': SurfaceLayoutKind.tripleTopEqual,
   'L4': SurfaceLayoutKind.fourCenterSubpanel,
   'L4A': SurfaceLayoutKind.fourEqualGrid,
 };
@@ -347,11 +350,12 @@ final class PanelArrangement {
     }
 
     final widths = limits('widths', 'Bars', geometry.columns.map((c) => c.key));
-    final grid = geometry.kind == SurfaceLayoutKind.fourEqualGrid;
-    if (grid && widths.length > 1) {
-      node.fail('widths', 'equal grid requires one shared width');
+    final sharedWidth = geometry.sharedColumnWidth;
+    if (sharedWidth && widths.length > 1) {
+      node.fail('widths', 'equal columns require one shared width');
     }
     final heights = limits('heights', 'Dp', [
+      ?geometry.topSlot?.key,
       for (final c in geometry.columns)
         if (geometry.fixedEqualRows && c.slots.length > 1)
           'equalRows'
@@ -360,7 +364,7 @@ final class PanelArrangement {
     ]);
     var minimumBars = 0;
     for (final c in geometry.columns) {
-      final w = grid ? widths.values.firstOrNull : widths[c.key];
+      final w = sharedWidth ? widths.values.firstOrNull : widths[c.key];
       final min = w == null ? c.minCol : w.minimum - w.tolerance;
       minimumBars += min < c.minCol ? c.minCol : min;
     }

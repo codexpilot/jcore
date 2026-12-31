@@ -12,7 +12,7 @@ class CollectionLayoutResolution {
     this.gridColumns,
   });
 
-  /// Selected view mode (1=List, 2=Grid, 3=Table).
+  /// Selected view mode (1=List, 2=Grid, 3=Table, 4=Carousel).
   final int mode;
 
   /// Minimum width the collection body needs to display this mode.
@@ -26,6 +26,8 @@ class CollectionLayoutResolution {
 
   /// Whether this is Grid mode.
   bool get isGrid => mode == CollectionViewMode.grid;
+
+  bool get isCarousel => mode == CollectionViewMode.carousel;
 
   /// Whether this is Table mode.
   bool get isTable => mode == CollectionViewMode.table;
@@ -43,7 +45,7 @@ class CollectionLayoutResolver {
   /// - [visibleWidth]: Visible pane width in dp (W in algorithm)
   /// - [barSpan]: Effective bar span in dp (B in algorithm)
   /// - [allowedModes]: Allowed mode codes from collectionView.modes
-  /// - [preference]: User preference - either 'auto' or a mode code (1, 2, 3)
+  /// - [preference]: User preference - either 'auto' or a mode code (1, 2, 3, 4)
   /// - [inheritedCapacity]: Optional inherited capacity in bars (C in algorithm)
   ///
   /// Returns layout resolution including selected mode and minimum body width.
@@ -58,7 +60,7 @@ class CollectionLayoutResolver {
     assert(allowedModes.isNotEmpty, 'Must have at least one allowed mode');
     assert(
       allowedModes.every((m) => CollectionViewMode.isValid(m)),
-      'All modes must be valid (1, 2, or 3)',
+      'All modes must be valid (1, 2, 3, or 4)',
     );
     assert(
       preference == 'auto' ||
@@ -89,27 +91,35 @@ class CollectionLayoutResolver {
     // Select mode based on preference
     final int selectedMode;
     if (preference == 'auto') {
-      // Auto: select best fitting mode
-      final fittingModes = allowedModes.where((m) => m <= bars).toList();
-      if (fittingModes.isNotEmpty) {
-        selectedMode = fittingModes.reduce((a, b) => a > b ? a : b); // max
-      } else {
-        selectedMode = allowedModes.reduce((a, b) => a < b ? a : b); // min
-      }
+      // Choose the widest fitting presentation. A list wins a one-Bar
+      // tie so opting into a manual carousel preserves existing Auto results.
+      // Below one Bar, use the same tie break for the narrowest view.
+      final capacity = bars < 1 ? 1 : bars;
+      final ranked = const [
+        CollectionViewMode.table,
+        CollectionViewMode.grid,
+        CollectionViewMode.list,
+        CollectionViewMode.carousel,
+      ].where(allowedModes.contains);
+      selectedMode = ranked.firstWhere(
+        (mode) => CollectionViewMode.minimumBars(mode) <= capacity,
+        orElse: () => ranked.last,
+      );
     } else {
       // Forced mode
       selectedMode = preference as int;
     }
 
     // Calculate minimum body width
-    var minimumWidth = visibleWidth > selectedMode * barSpan
+    final minimumBars = CollectionViewMode.minimumBars(selectedMode);
+    var minimumWidth = visibleWidth > minimumBars * barSpan
         ? visibleWidth
-        : selectedMode * barSpan;
+        : minimumBars * barSpan;
 
     if (inheritedCapacity != null &&
         inheritedCapacity > 0 &&
-        inheritedCapacity < selectedMode) {
-      final scaledWidth = visibleWidth * selectedMode / inheritedCapacity;
+        inheritedCapacity < minimumBars) {
+      final scaledWidth = visibleWidth * minimumBars / inheritedCapacity;
       minimumWidth = minimumWidth > scaledWidth ? minimumWidth : scaledWidth;
     }
 

@@ -19,6 +19,9 @@ void main() {
       3,
       4,
       4,
+      3,
+      3,
+      3,
     ]);
     expect(
       catalog.every(
@@ -31,6 +34,29 @@ void main() {
         () => layout.slotKeys.add('route-identity'),
         throwsUnsupportedError,
       );
+    }
+  });
+
+  test('spanning triples use the same lower columns as dual layouts', () {
+    for (final (kind, keys, minima, weights) in const [
+      (
+        SurfaceLayoutKind.tripleTopMajorMinor,
+        ['major', 'minor'],
+        [3, 2],
+        [1, 0],
+      ),
+      (
+        SurfaceLayoutKind.tripleTopMinorMajor,
+        ['minor', 'major'],
+        [2, 3],
+        [0, 1],
+      ),
+      (SurfaceLayoutKind.tripleTopEqual, ['first', 'second'], [2, 2], [1, 1]),
+    ]) {
+      final geometry = SurfaceLayoutDefinition.forKind(kind);
+      expect(geometry.slotKeys, ['top', ...keys]);
+      expect(geometry.columns.map((c) => c.minCol), minima);
+      expect(geometry.columns.map((c) => c.weight), weights);
     }
   });
 
