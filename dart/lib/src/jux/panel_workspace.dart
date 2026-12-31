@@ -16,6 +16,7 @@ part 'action_contract.dart';
 part 'panel_binding.dart';
 part 'panel_placement.dart';
 part 'panel_arrangement.dart';
+part 'route_x.dart';
 
 typedef _Json = Map<String, dynamic>;
 typedef PanelCatalog = ({int group, String idField, String labelField});
@@ -23,7 +24,8 @@ typedef PanelCatalog = ({int group, String idField, String labelField});
 enum PanelMode { defaultMode, special }
 
 final class PanelWorkspace {
-  PanelWorkspace._(this.workspace, this.panels, this.surfaces);
+  PanelWorkspace._(this.workspace, this.panels, this.surfaces, this.routes);
+  final RouteXCatalog routes;
   final WorkspaceDef workspace;
   final Map<String, PanelContent> panels;
   final Map<String, PanelSurface> surfaces;
@@ -44,6 +46,7 @@ final class PanelWorkspace {
         'surfaces',
         'panels',
         'actionCatalog',
+        'routes',
       });
     // Diagnose obsolete or mixed bundles before reading catalog-only fields.
     final definitions = root.index('panels', (node) {
@@ -111,7 +114,11 @@ final class PanelWorkspace {
         );
       }
     }
-    return PanelWorkspace._(workspace, panels, surfaces);
+    final routes = RouteXCatalog.fromJson(
+      root.has('routes') ? root.get<List>('routes') : const [],
+    );
+    routes._validate(workspace, surfaces, models);
+    return PanelWorkspace._(workspace, panels, surfaces, routes);
   }
 }
 

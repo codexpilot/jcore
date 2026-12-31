@@ -14,6 +14,8 @@ import 'state_router.dart';
 import 'mapx_owner_matcher.dart';
 import 'visit_token.dart';
 
+part 'surface_route.dart';
+
 typedef FieldConflict = ({Object? original, Object? local, Object? remote});
 
 /// Owns one destination's selection, navigation and edit visit. The collection
@@ -543,7 +545,7 @@ class SurfaceController {
     unawaited(loadRelated());
   }
 
-  void _clearRelated() {
+  void _clearRelated({bool notify = true}) {
     _collectionQueries.removeWhere((_, entry) => entry.related);
     _relatedStale = false;
     _relatedGeneration++;
@@ -560,6 +562,7 @@ class SurfaceController {
     _activePlacement = 'item';
     _relatedGroup = _relatedMapModelId == null ? 'fields' : 'mapx';
     _showRelatedTables = false;
+    if (!notify) return;
     _notifyChange({
       'relatedRecords': null,
       'relatedMaps': null,
@@ -571,7 +574,15 @@ class SurfaceController {
   }
 
   /// Keep related reads out of the primary collection cache and draft.
-  Future<void> loadRelated({bool force = false}) async {
+  Future<void> loadRelated({bool force = false}) => _loadRelated(force: force);
+
+  // RouteX can supply the verified destination. Load the other placement
+  // independently so that a denied sibling never blocks an authorized route.
+  Future<void> _loadRelated({
+    bool force = false,
+    List<Map<String, dynamic>>? verifiedMaps,
+    List<Map<String, dynamic>>? verifiedItems,
+  }) async {
     final query = _relatedQueryId;
     final group = _relatedModelId;
     final selected = _selectedRecordId;
@@ -587,6 +598,8 @@ class SurfaceController {
       return;
     }
     _relatedStale = false;
+    if (verifiedMaps != null) _relatedMaps = verifiedMaps;
+    if (verifiedItems != null) _relatedRecords = verifiedItems;
     final generation = ++_relatedGeneration;
     bool current() =>
         _live &&
@@ -619,8 +632,13 @@ class SurfaceController {
     try {
       var root = Map<String, dynamic>.from(selectedRecord ?? const {});
       if (!visible(root)) throw const FormatException('Invalid owner record.');
-      final maps = _loadMapRules(selected, domain, current);
-      if (readChildren case final read?) {
+      final maps = verifiedMaps == null
+          ? _loadMapRules(selected, domain, current)
+          : Future<void>.value();
+      if (verifiedItems != null) {
+        await maps;
+        if (!current()) return;
+      } else if (readChildren case final read?) {
         Future<void> loadDirect() async {
           final result = await read(selected, force);
           if (!current()) return;
@@ -772,86 +790,24 @@ class SurfaceController {
     Object? domain,
     bool Function() current,
   ) async {
-    final query = _relatedItemsQueryId!;
-    final kind = _relatedItemsKind!;
-    bool visible(Map<String, dynamic> row) =>
-        (domain == null || '${row['dxi']}' == '$domain') &&
-        (row['a'] == true || row['a'] == 1 || row['a'] == BigInt.one);
     try {
-      final rows = <String, Map<String, dynamic>>{};
-      Future<void> read(
-        Map<String, dynamic> op,
-        bool Function(Map<String, dynamic>) matches,
-      ) async {
-        final result = await _dbContext.executeQuery(
-          queryId: query,
-          op: op,
-          cache: false,
-        );
-        if (!current()) return;
-        if (!result.isSuccess ||
-            result.modelId != _dbContext.modelQuery(query)?.modelId) {
-          throw const FormatException('Invalid related items result.');
-        }
-        onProjection?.call(result.modelId!, result);
-        for (final row in result.rowsByCode) {
-          if (visible(row) && matches(row)) rows['${row['i']}'] = row;
-        }
-      }
-
-      if (kind == 'table_columns' || kind == 'model_fields') {
-        final parent = kind == 'table_columns' ? 'txi' : 'mxi';
-        await read({
-          parent: selected,
-        }, (row) => '${row[parent]}' == '$selected');
-      } else {
-        final ids = <String, Set<String>>{};
-        if (kind == 'field_columns') {
-          for (final id in _mappedColumns(selectedRecord)) {
-            ids[id] = {};
-          }
-        } else {
-          if (_relatedMapError != null) {
-            throw const FormatException('MapX rules unavailable.');
-          }
-          for (final map in _relatedMaps.where(
-            (row) => '${row['mpx']}' == '973000',
-          )) {
-            var options = map['options'];
-            if (options is String) options = engine.decodeJson(options);
-            if (options is! Map || options['pairs'] is! List) continue;
-            for (final pair in options['pairs'] as List) {
-              if (pair is Map && '${pair['column']}' == '$selected') {
-                final id = BigInt.tryParse('${pair['field']}');
-                if (id != null && id > BigInt.zero) {
-                  ids.putIfAbsent('$id', () => {}).add('${map['x2']}');
-                }
-              }
-            }
-          }
-        }
-        for (final entry in ids.entries) {
-          final id = BigInt.parse(entry.key);
-          await read(
-            {'i': id},
-            (row) =>
-                '${row['i']}' == entry.key &&
-                (kind != 'column_fields' ||
-                    (entry.value.contains('${row['mxi']}') &&
-                        _mappedColumns(row).contains('$selected'))),
-          );
-          if (!current()) return;
-        }
-      }
+      final rows = await _readRelatedItems(
+        selected,
+        selectedRecord,
+        domain,
+        _relatedMapError == null ? _relatedMaps : null,
+        current,
+        observe: true,
+      );
       if (!current()) return;
-      _relatedRecords = List.unmodifiable(rows.values);
+      _relatedRecords = rows;
       _relatedError = null;
     } catch (error) {
       if (!current()) return;
       _relatedRecords = const [];
       if (error is ProjectionMismatch) {
         onProjection?.call(
-          _dbContext.modelQuery(_relatedItemsQueryId)!.modelId,
+          _dbContext.modelQuery(_relatedItemsQueryId!)!.modelId,
           null,
         );
       }
@@ -861,6 +817,84 @@ class SurfaceController {
     }
   }
 
+  Future<List<Map<String, dynamic>>> _readRelatedItems(
+    Object selected,
+    Map<String, dynamic>? selectedRecord,
+    Object? domain,
+    List<Map<String, dynamic>>? maps,
+    bool Function() current, {
+    required bool observe,
+  }) async {
+    final query = _relatedItemsQueryId!;
+    final kind = _relatedItemsKind!;
+    bool visible(Map<String, dynamic> row) =>
+        (domain == null || '${row['dxi']}' == '$domain') &&
+        (row['a'] == true || row['a'] == 1 || row['a'] == BigInt.one);
+    final rows = <String, Map<String, dynamic>>{};
+    Future<void> read(
+      Map<String, dynamic> op,
+      bool Function(Map<String, dynamic>) matches,
+    ) async {
+      final result = await _dbContext.executeQuery(
+        queryId: query,
+        op: op,
+        cache: false,
+      );
+      if (!current()) return;
+      if (!result.isSuccess ||
+          result.modelId != _dbContext.modelQuery(query)?.modelId) {
+        throw const FormatException('Invalid related items result.');
+      }
+      if (observe) onProjection?.call(result.modelId!, result);
+      for (final row in result.rowsByCode) {
+        if (visible(row) && matches(row)) rows['${row['i']}'] = row;
+      }
+    }
+
+    if (kind == 'table_columns' || kind == 'model_fields') {
+      final parent = kind == 'table_columns' ? 'txi' : 'mxi';
+      await read({parent: selected}, (row) => '${row[parent]}' == '$selected');
+    } else {
+      final ids = <String, Set<String>>{};
+      if (kind == 'field_columns') {
+        for (final id in _mappedColumns(selectedRecord)) {
+          ids[id] = {};
+        }
+      } else {
+        if (maps == null) {
+          throw const FormatException('MapX rules unavailable.');
+        }
+        for (final map in maps.where((row) => '${row['mpx']}' == '973000')) {
+          var options = map['options'];
+          if (options is String) options = engine.decodeJson(options);
+          if (options is! Map || options['pairs'] is! List) continue;
+          for (final pair in options['pairs'] as List) {
+            if (pair is Map && '${pair['column']}' == '$selected') {
+              final id = BigInt.tryParse('${pair['field']}');
+              if (id != null && id > BigInt.zero) {
+                ids.putIfAbsent('$id', () => {}).add('${map['x2']}');
+              }
+            }
+          }
+        }
+      }
+      for (final entry in ids.entries) {
+        final id = BigInt.parse(entry.key);
+        await read(
+          {'i': id},
+          (row) =>
+              '${row['i']}' == entry.key &&
+              (kind != 'column_fields' ||
+                  (entry.value.contains('${row['mxi']}') &&
+                      _mappedColumns(row).contains('$selected'))),
+        );
+        if (!current()) return const [];
+      }
+    }
+    if (!current()) return const [];
+    return List.unmodifiable(rows.values);
+  }
+
   Future<void> _loadMapRules(
     Object selected,
     Object? domain,
@@ -868,96 +902,17 @@ class SurfaceController {
   ) async {
     final query = _relatedMapQueryId;
     final model = _relatedMapModelId;
-    final ownerKind = _relatedMapOwnerKind ?? 'model';
     if (query == null || model == null) return;
     try {
-      final sharedFilter = {'limit': 1000, 'active_only': true, 'dxi': ?domain};
-      final parentId = switch (ownerKind) {
-        'field' => selectedRecord?['mxi'],
-        'column' => selectedRecord?['txi'],
-        _ => null,
-      };
-      if ((ownerKind == 'field' || ownerKind == 'column') && parentId == null) {
-        throw const FormatException('Missing parent for MapX lookup.');
-      }
-      final explicitQueryMapIds = ownerKind == 'query'
-          ? _selectedQueryMapXIds().toSet()
-          : const <Object>{};
-      // Query 215 combines filters with AND. Read each possible reference
-      // independently, then validate its scope and merge by exact MapX ID.
-      Map<String, dynamic> contains(String key, Object value) => {
-        ...sharedFilter,
-        'options_contains': {key: value},
-      };
-      Map<String, dynamic> pair(String array, String key) => contains(array, [
-        {key: selected},
-      ]);
-      final operations = switch (ownerKind) {
-        'field' => [
-          contains('fields', [selected]),
-          for (final key in ['x1_field', 'x2_field']) pair('field_pairs', key),
-          pair('pairs', 'field'),
-        ],
-        'column' => [
-          contains('columns', [selected]),
-          for (final key in ['x1_column', 'x2_column'])
-            pair('column_pairs', key),
-          for (final key in [
-            'x1_column',
-            'bridge_x1_column',
-            'x2_column',
-            'bridge_x2_column',
-          ])
-            pair('bridge_pairs', key),
-          contains('column', selected),
-          pair('pairs', 'column'),
-        ],
-        _ => [
-          {'x1': selected, ...sharedFilter},
-          {'x2': selected, ...sharedFilter},
-          if (ownerKind == 'table') contains('bridge_table', selected),
-          for (final id in explicitQueryMapIds) {'i': id, ...sharedFilter},
-        ],
-      };
-      final results = await Future.wait([
-        for (final op in operations)
-          _dbContext.executeQuery(queryId: query, op: op, cache: false),
-      ]);
+      final rows = await _readMapRules(
+        selected,
+        selectedRecord,
+        domain,
+        current,
+        observe: true,
+      );
       if (!current()) return;
-      final unique = <String, Map<String, dynamic>>{};
-      for (final result in results) {
-        if (!result.isSuccess || result.modelId != model) {
-          throw const FormatException('Invalid MapX query result.');
-        }
-        onProjection?.call(model, result);
-        for (final row in result.rowsByCode) {
-          if (!MapXOwnerMatcher.references(
-                row,
-                selected,
-                ownerKind,
-                parentId: parentId,
-                explicitMapIds: explicitQueryMapIds,
-              ) ||
-              !_visibleMapXRow(row, domain)) {
-            continue;
-          }
-          final id = BigInt.tryParse('${row['i']}');
-          if (id == null || id <= BigInt.zero) {
-            throw const FormatException('Invalid MapX rule ID.');
-          }
-          unique[id.toString()] = row;
-        }
-      }
-      if (results.any((result) => result.rowsByCode.length >= 1000)) {
-        throw const FormatException('MapX results exceed the 1000 row limit.');
-      }
-      final rows = unique.values.toList()
-        ..sort(
-          (left, right) =>
-              BigInt.parse('${left['i']}')
-                  .compareTo(BigInt.parse('${right['i']}')),
-        );
-      _relatedMaps = List.unmodifiable(rows);
+      _relatedMaps = rows;
       _relatedMapError = null;
       _notifyChange({'relatedMaps': _relatedMaps});
     } catch (error) {
@@ -974,6 +929,104 @@ class SurfaceController {
           ? 'MapX reached the 1000 row read limit; the list may be incomplete.'
           : 'Could not load MapX rules.';
     }
+  }
+
+  Future<List<Map<String, dynamic>>> _readMapRules(
+    Object selected,
+    Map<String, dynamic>? selectedRecord,
+    Object? domain,
+    bool Function() current, {
+    required bool observe,
+  }) async {
+    final query = _relatedMapQueryId!;
+    final model = _relatedMapModelId!;
+    final ownerKind = _relatedMapOwnerKind ?? 'model';
+    final sharedFilter = {'limit': 1000, 'active_only': true, 'dxi': ?domain};
+    final parentId = switch (ownerKind) {
+      'field' => selectedRecord?['mxi'],
+      'column' => selectedRecord?['txi'],
+      _ => null,
+    };
+    if ((ownerKind == 'field' || ownerKind == 'column') && parentId == null) {
+      throw const FormatException('Missing parent for MapX lookup.');
+    }
+    final explicitQueryMapIds = ownerKind == 'query'
+        ? _selectedQueryMapXIds().toSet()
+        : const <Object>{};
+    // Query 215 combines filters with AND. Read each possible reference
+    // independently, then validate its scope and merge by exact MapX ID.
+    Map<String, dynamic> contains(String key, Object value) => {
+      ...sharedFilter,
+      'options_contains': {key: value},
+    };
+    Map<String, dynamic> pair(String array, String key) => contains(array, [
+      {key: selected},
+    ]);
+    final operations = switch (ownerKind) {
+      'field' => [
+        contains('fields', [selected]),
+        for (final key in ['x1_field', 'x2_field']) pair('field_pairs', key),
+        pair('pairs', 'field'),
+      ],
+      'column' => [
+        contains('columns', [selected]),
+        for (final key in ['x1_column', 'x2_column']) pair('column_pairs', key),
+        for (final key in [
+          'x1_column',
+          'bridge_x1_column',
+          'x2_column',
+          'bridge_x2_column',
+        ])
+          pair('bridge_pairs', key),
+        contains('column', selected),
+        pair('pairs', 'column'),
+      ],
+      _ => [
+        {'x1': selected, ...sharedFilter},
+        {'x2': selected, ...sharedFilter},
+        if (ownerKind == 'table') contains('bridge_table', selected),
+        for (final id in explicitQueryMapIds) {'i': id, ...sharedFilter},
+      ],
+    };
+    final results = await Future.wait([
+      for (final op in operations)
+        _dbContext.executeQuery(queryId: query, op: op, cache: false),
+    ]);
+    if (!current()) return const [];
+    final unique = <String, Map<String, dynamic>>{};
+    for (final result in results) {
+      if (!result.isSuccess || result.modelId != model) {
+        throw const FormatException('Invalid MapX query result.');
+      }
+      if (observe) onProjection?.call(model, result);
+      for (final row in result.rowsByCode) {
+        if (!MapXOwnerMatcher.references(
+              row,
+              selected,
+              ownerKind,
+              parentId: parentId,
+              explicitMapIds: explicitQueryMapIds,
+            ) ||
+            !_visibleMapXRow(row, domain)) {
+          continue;
+        }
+        final id = BigInt.tryParse('${row['i']}');
+        if (id == null || id <= BigInt.zero) {
+          throw const FormatException('Invalid MapX rule ID.');
+        }
+        unique[id.toString()] = row;
+      }
+    }
+    if (results.any((result) => result.rowsByCode.length >= 1000)) {
+      throw const FormatException('MapX results exceed the 1000 row limit.');
+    }
+    final rows = unique.values.toList()
+      ..sort(
+        (left, right) =>
+            BigInt.parse('${left['i']}')
+                .compareTo(BigInt.parse('${right['i']}')),
+      );
+    return List.unmodifiable(rows);
   }
 
   Iterable<Object> _selectedQueryMapXIds() {
@@ -1075,11 +1128,16 @@ class SurfaceController {
     );
   }
 
-  void _beginVisit(RecordX draft, {bool selectionChanged = false}) {
+  void _beginVisit(
+    RecordX draft, {
+    bool selectionChanged = false,
+    bool notify = true,
+  }) {
     _clearDraft();
     _draft = draft;
     _currentVisit = VisitToken.generate();
     _refreshWarning = null;
+    if (!notify) return;
     _notifyChange({
       if (selectionChanged) 'selectedRecordId': _selectedRecordId,
       'draft': _draft,

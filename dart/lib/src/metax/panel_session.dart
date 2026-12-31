@@ -9,6 +9,7 @@ import 'metax_input.dart' show parseFieldInput;
 import 'query_service.dart';
 
 part 'record_panels.dart';
+part 'panel_routes.dart';
 
 typedef DomainPanelLoader = Future<DomainPanelSession> Function(
   ApiGateway client,
@@ -72,6 +73,11 @@ final class DomainPanelSession {
   late final StateHandle handle;
   late final DbContext db;
   final _open = <String, RecordPanels>{};
+  final _preparing = <String, RecordPanels>{};
+  final _history = <String>[];
+  int _routeRevision = 0;
+  List<String> get destinationHistory => List.unmodifiable(_history);
+  bool get canGoBack => active.owner.canGoBack || _history.isNotEmpty;
   bool _closed = false, _leaving = false, _activating = false;
   bool get live => !_closed && client.selectedDomainId == domain;
   RecordPanels? _active;
@@ -184,10 +190,13 @@ final class DomainPanelSession {
   /// reads run afterwards and report failures on their own Panel.
   bool activate(String key) {
     if (!live || _leaving || _activating) return false;
-    if (_active?.destination == key) return true;
+    _cancelRoutes();
+    final previous = _active?.destination;
+    if (previous == key) return true;
     _activating = true;
     try {
       if (!_switchDestination(key)) return false;
+      if (previous != null) _history.add(previous);
     } finally {
       _activating = false;
     }
@@ -246,6 +255,7 @@ final class DomainPanelSession {
         editor.owner.pendingWrite != null) {
       return false;
     }
+    _history.removeWhere((value) => value == key);
     _open.remove(key);
     editor._dispose();
     router.notify(handle, this);
@@ -412,6 +422,7 @@ final class DomainPanelSession {
 
   Future<bool> mayLeave(Future<bool> Function()? confirm) async {
     if (!live || _leaving) return false;
+    _cancelRoutes();
     _leaving = true;
     try {
       final owners = [for (final e in opened) e.owner];
@@ -451,6 +462,8 @@ final class DomainPanelSession {
   void dispose() {
     if (_closed) return;
     _closed = true;
+    _cancelRoutes();
+    _history.clear();
     for (final editor in opened) {
       editor._dispose();
     }
