@@ -14,6 +14,8 @@ We need to resume a discussion on another device and reach the same conclusions 
 
 **How agents find the rules.** Codex discovers instructions along the path from the repository root to its working directory. Starting in the root does not automatically load a nested `.agents/AGENTS.md` or `.claude/CLAUDE.md`. That is why each root file states the policies directly. See [Codex instruction discovery](https://developers.openai.com/codex/guides/agents-md/).
 
+**Policy review · 2027-01-02.** Confirmed [JCore instructions](../AGENTS.md) at `c9c9594`. Reject retired metadata inputs when contracts change and record the validation impact here. See AIX `doc/discussions.md` under **Agent instructions and project history** for the full review.
+
 ## Collection actions
 
 **Recorded 2027-01-02 · Agreed across AIX, JCore and MJUX**
@@ -33,3 +35,9 @@ See the [action contract](../dart/lib/src/jux/action_contract.dart), [collection
 rest of the Dart suite. The shared decision is recorded in AIX
 `doc/discussions.md` under **Collection actions**. Generated files under
 `dart/build` are excluded from this source change.
+
+### ContextStudio progress after the pull
+
+**Recorded 2027-01-02 · Verified at `fbd951c`**
+
+The progress review confirmed that [Collection menu validation](../dart/lib/src/jux/action_contract.dart) is on `main`. AIX's 131 focused Flutter tests passed, including invalid menu rejection and placement filtering. The [record controller](../dart/lib/src/metax/record_panels.dart) still binds selection to fixed placement roles. Independent selections for two ColumnX placements remain a design question. See AIX `doc/discussions.md` under **ContextStudio progress after the pull** for the full record.
