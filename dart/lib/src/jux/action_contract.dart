@@ -99,3 +99,61 @@ final class _ActionReader {
     );
   }
 }
+
+/// Ordered collection menus precede direct actions. Membership uses local
+/// action names so a placement cannot rename or regroup catalog entries.
+final class PanelActionMenu {
+  const PanelActionMenu._(this.key, this.label, this.icon, this.items);
+
+  final String key, label;
+  final ActionXIcon icon;
+  final List<String> items;
+
+  UxTextReference textReference(String panelKey) =>
+      UxTextReference.derived(null, label, [
+        ['panel', panelKey, 'menu', key],
+      ]);
+
+  static List<PanelActionMenu> _read(
+    _Node panel,
+    UIX uix,
+    Map<String, ActionX> actions,
+  ) {
+    const property = 'actionMenus';
+    if (uix != UIX.collectionPanel) {
+      if (panel.has(property)) panel.fail(property, 'collections only');
+      return const [];
+    }
+    const steps = {'first', 'previous', 'next', 'last'};
+    final dynamicKeys = actions.keys.toSet()..removeAll({'back', 'refresh'});
+    if (dynamicKeys.any(steps.contains) ||
+        actions.values.any(
+          (a) => steps.any((step) => a.contract.code == 'record.$step'),
+        )) {
+      panel.fail('actions', 'record navigation is not a collection action');
+    }
+    if (!panel.has(property)) {
+      if (dynamicKeys.length > 3) {
+        panel.fail(property, 'more than three dynamic actions require a menu');
+      }
+      return const [];
+    }
+    final menus = panel.index(property, (node) {
+      node.only({'key', 'label', 'icon', 'items'});
+      final items = node.strings('items');
+      for (final item in items) {
+        if (!dynamicKeys.remove(item)) {
+          node.fail('items', 'expected a distinct dynamic action, got $item');
+        }
+      }
+      return PanelActionMenu._(
+        node.text('key'),
+        node.text('label'),
+        _ActionReader._icon(node),
+        items,
+      );
+    });
+    if (menus.length > 2) panel.fail(property, 'at most two menus');
+    return List.unmodifiable(menus.values);
+  }
+}

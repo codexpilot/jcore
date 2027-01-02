@@ -5,6 +5,7 @@ import '../processing/backend.dart' as engine;
 final class CollectionQuery {
   const CollectionQuery({
     this.filter = '',
+    this.filterField,
     this.sortBy,
     this.descending = false,
     this.page = 0,
@@ -12,16 +13,32 @@ final class CollectionQuery {
 
   static const pageSize = 20;
   final String filter;
-  final String? sortBy;
+  final String? filterField, sortBy;
   final bool descending;
   final int page;
 
-  CollectionQuery withFilter(String text) =>
-      CollectionQuery(filter: text, sortBy: sortBy, descending: descending);
+  CollectionQuery withFilter(String text) => CollectionQuery(
+    filter: text,
+    filterField: filterField,
+    sortBy: sortBy,
+    descending: descending,
+  );
+  CollectionQuery forField(String? field) => CollectionQuery(
+    filter: filter,
+    filterField: field,
+    sortBy: sortBy,
+    descending: descending,
+  );
   CollectionQuery withSort(String? field, {bool descending = false}) =>
-      CollectionQuery(filter: filter, sortBy: field, descending: descending);
+      CollectionQuery(
+        filter: filter,
+        filterField: filterField,
+        sortBy: field,
+        descending: descending,
+      );
   CollectionQuery atPage(int index) => CollectionQuery(
     filter: filter,
+    filterField: filterField,
     sortBy: sortBy,
     descending: descending,
     page: index,
@@ -34,13 +51,14 @@ final class CollectionQuery {
     Iterable<String> fields,
   ) {
     final needle = filter.trim().toLowerCase();
+    if (filterField != null && !fields.contains(filterField)) return const [];
     final field = sortBy;
     final sorted = field != null && fields.contains(field);
     if (needle.isEmpty && !sorted) return source;
     return List.unmodifiable(
       engine.collection(
         source,
-        fields.toList(growable: false),
+        filterField == null ? fields.toList(growable: false) : [filterField!],
         needle,
         sorted ? field : null,
         descending,

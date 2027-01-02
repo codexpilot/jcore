@@ -1,6 +1,5 @@
 part of 'panel_session.dart';
 
-const _steps = {'first', 'previous', 'next', 'last'};
 const _inspectionLinks = {'open_related': 'related', 'open_rules': 'mapx'};
 // A Collection can be standalone in one editor and dependent in another.
 // Only an explicit placement binding may select the operation.
@@ -13,10 +12,9 @@ final _recordActions = [
   ActionXContract('record.back', 'back', ActionXKind.navigate, {
     for (final role in ['inspection', 'form', 'related', 'mapx']) role: 'back',
   }),
-  for (final key in ['create', ..._steps])
-    ActionXContract('record.$key', key, ActionXKind.navigate, {
-      'collection': key,
-    }),
+  ActionXContract('record.create', 'create', ActionXKind.navigate, {
+    'collection': 'create',
+  }),
   for (final key in ['edit', ..._inspectionLinks.keys])
     ActionXContract('record.$key', key, ActionXKind.navigate, {
       'inspection': key,
@@ -392,10 +390,11 @@ final class RecordPanels {
         placement.content.definition.uix != UIX.collectionPanel) {
       return;
     }
-    final field = query.sortBy;
-    if (field != null &&
-        !placement.content.definition.fields.any((f) => f.key == field)) {
-      return;
+    for (final field in [query.sortBy, query.filterField]) {
+      if (field != null &&
+          !placement.content.definition.fields.any((f) => f.key == field)) {
+        return;
+      }
     }
     final prior = owner.collectionQuery(key);
     if (side != null &&
@@ -418,18 +417,6 @@ final class RecordPanels {
       query,
       related: placement.relationship != null,
     );
-  }
-
-  int? _index(String action, List<Map<String, dynamic>> rows) {
-    final i = rows.indexWhere((r) => r['i'] == owner.selectedRecordId);
-    final target = switch (action) {
-      'first' => 0,
-      'previous' => i - 1,
-      'next' => i + 1,
-      'last' => rows.length - 1,
-      _ => -1,
-    };
-    return target >= 0 && target < rows.length && target != i ? target : null;
   }
 
   /// Inspection links may only reveal their declared target in this layout.
@@ -479,34 +466,29 @@ final class RecordPanels {
     return session._permission?.call(this, binding) ?? true;
   }
 
-  bool enabled(String action, {List<Map<String, dynamic>>? orderedRows}) =>
-      switch (action) {
-        'refresh' => !owner.isLoading && owner.pendingWrite == null,
-        'refresh_related' => owner.canOpenRelated && !owner.relatedLoading,
-        'open_related' || 'open_rules' =>
-          available && owner.canOpenRelated && owner.currentVisit == null,
-        'back' => owner.canGoBack && owner.pendingWrite == null,
-        'cancel' => owner.currentVisit != null && owner.pendingWrite == null,
-        'edit' =>
-          form != null &&
-              available &&
-              owner.selectedRecordId != null &&
-              owner.currentVisit == null,
-        'create' => form != null && available,
-        'save' =>
+  bool enabled(String action) => switch (action) {
+    'refresh' => !owner.isLoading && owner.pendingWrite == null,
+    'refresh_related' => owner.canOpenRelated && !owner.relatedLoading,
+    'open_related' || 'open_rules' =>
+      available && owner.canOpenRelated && owner.currentVisit == null,
+    'back' => owner.canGoBack && owner.pendingWrite == null,
+    'cancel' => owner.currentVisit != null && owner.pendingWrite == null,
+    'edit' =>
+      form != null &&
           available &&
-              owner.hasChanges &&
-              owner.conflicts.isEmpty &&
-              issues.isEmpty,
-        'select_row' => available,
-        'update_field' => owner.currentVisit != null,
-        'select_related' || 'select_mapx' => owner.canOpenRelated,
-        _ =>
-          _steps.contains(action) &&
-              available &&
-              _index(action, orderedRows ?? collection('collection').rows) !=
-                  null,
-      };
+          owner.selectedRecordId != null &&
+          owner.currentVisit == null,
+    'create' => form != null && available,
+    'save' =>
+      available &&
+          owner.hasChanges &&
+          owner.conflicts.isEmpty &&
+          issues.isEmpty,
+    'select_row' => available,
+    'update_field' => owner.currentVisit != null,
+    'select_related' || 'select_mapx' => owner.canOpenRelated,
+    _ => false,
+  };
 
   Future<bool> _discard(Future<bool> Function() confirm) async {
     if (_guarding || owner.pendingWrite != null) return false;
@@ -644,12 +626,10 @@ final class RecordPanels {
           if (!await _discard(confirm) || !unchanged()) return;
           owner.cancelEdit();
         }
-      default:
+      case 'select_row':
         final result = collection('collection');
-        final index = action.name == 'select_row'
-            ? result.rows.indexWhere((r) => r['i'] == args['recordId'])
-            : _index(action.name, result.rows);
-        if (index == null || index < 0) return;
+        final index = result.rows.indexWhere((r) => r['i'] == args['recordId']);
+        if (index < 0) return;
         final id = result.rows[index]['i'];
         if (id == null ||
             !await _discard(confirm) ||
@@ -664,6 +644,8 @@ final class RecordPanels {
         owner.returnToInitialPanel();
         owner.selectRecord(id);
         if (side == null) _reveal(rule?.push ?? 'inspection');
+        return;
+      default:
         return;
     }
     if (rule != null && allowed()) {

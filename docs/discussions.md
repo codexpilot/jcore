@@ -23,3 +23,13 @@ The full discussion is in AIX, `doc/discussions.md` under **Collection actions**
 **JCore responsibility.** Keep PanelX as the owner of action definitions, menu membership and order. A DivisionX binding and authorization may only narrow the available set. Reserve A1 for Refresh and A2 for Change view, Search and Filter. More than three dynamic actions require a menu at A3 or menus at both A3 and A4. Exclude record navigation from collection bindings.
 
 See the [action contract](../dart/lib/src/jux/action_contract.dart), [collection queries](../dart/lib/src/jux/collection_query.dart) and [record panels](../dart/lib/src/metax/record_panels.dart). MJUX renders these controls. Application changes are separate from this policy update.
+
+
+### Collection actions implementation verification
+
+**Recorded 2027-01-02 · Verification**
+
+`dart test` passed all 433 tests for the collection action contract and the
+rest of the Dart suite. The shared decision is recorded in AIX
+`doc/discussions.md` under **Collection actions**. Generated files under
+`dart/build` are excluded from this source change.

@@ -187,20 +187,7 @@ final class PanelBody {
 
 enum ActionXPriority { pinned, primary, secondary }
 
-enum ActionXIcon {
-  refresh,
-  related,
-  rules,
-  add,
-  back,
-  edit,
-  save,
-  close,
-  first,
-  previous,
-  next,
-  last,
-}
+enum ActionXIcon { refresh, related, rules, add, back, edit, save, close, more }
 
 final class ActionX {
   ActionX._(
@@ -233,6 +220,7 @@ final class PanelContent {
     this.showAlert,
     this.closeAction,
     this.actions,
+    this.actionMenus,
     this.readQueryId,
     this.writeQueryId,
     this.choices,
@@ -244,6 +232,7 @@ final class PanelContent {
   final bool showAlert;
   final String? closeAction;
   final List<ActionX> actions;
+  final List<PanelActionMenu> actionMenus;
   final int readQueryId;
   final int? writeQueryId;
   final Map<String, PanelCatalog> choices;
@@ -268,6 +257,7 @@ final class PanelContent {
       'title',
       'topBar',
       'actionBar',
+      'actionMenus',
       'dataSchemaRef',
       'readQueryId',
       'writeQueryId',
@@ -472,6 +462,7 @@ final class PanelContent {
       topBar.get<bool>('showAlert'),
       close,
       List.unmodifiable(actions.values),
+      PanelActionMenu._read(node, uix, actions),
       model.read,
       form ? model.write : null,
       Map.unmodifiable(choices),
