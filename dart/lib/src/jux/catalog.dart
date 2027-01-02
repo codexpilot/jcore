@@ -167,6 +167,35 @@ final class UIX {
     placement: 'panel',
   );
 
+  static const explorerPanel = UIX._(
+    i: 40000,
+    uig: UIG.panel,
+    code: 'explorer_panel',
+    name: 'Explorer Panel',
+    placement: 'panel',
+  );
+  static const diagramPanel = UIX._(
+    i: 50000,
+    uig: UIG.panel,
+    code: 'diagram_panel',
+    name: 'Diagram Panel',
+    placement: 'panel',
+  );
+  static const expandableListViewPanel = UIX._(
+    i: 60000,
+    uig: UIG.panel,
+    code: 'expandable_list_view_panel',
+    name: 'Expandable List View Panel',
+    placement: 'panel',
+  );
+
+  /// These placements select a record from a set using the original typed ID.
+  bool get browsesRows =>
+      this == collectionPanel ||
+      this == explorerPanel ||
+      this == diagramPanel ||
+      this == expandableListViewPanel;
+
   static const _all = [
     deskWorkspace,
     mobileWorkspace,
@@ -177,6 +206,9 @@ final class UIX {
     collectionPanel,
     inspectionPanel,
     formPanel,
+    explorerPanel,
+    diagramPanel,
+    expandableListViewPanel,
   ];
 
   /// Get a type by its ID.

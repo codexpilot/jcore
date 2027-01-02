@@ -14,6 +14,7 @@ import 'uxdef.dart';
 
 part 'action_contract.dart';
 part 'panel_binding.dart';
+part 'browser_body.dart';
 part 'panel_placement.dart';
 part 'panel_arrangement.dart';
 part 'route_x.dart';
@@ -178,7 +179,14 @@ final class PanelWorkspace {
 
 /// A Body can only project fields already authorized on the definition.
 final class PanelBody {
-  PanelBody._(this.panel, this.verticalScroll, this.labels, this.columns);
+  PanelBody._(
+    this.panel,
+    this.verticalScroll,
+    this.labels,
+    this.columns,
+    this.browser,
+  );
+  final BrowserBody? browser;
   final PanelDef panel;
   final bool verticalScroll;
   final String? labels;
@@ -425,6 +433,7 @@ final class PanelContent {
         for (final key in keys)
           fields[key] ?? b.fail('fields', 'unknown field $key'),
       ];
+      BrowserBody? browser;
       CollectionView? view;
       String? labels;
       int? columns;
@@ -441,6 +450,8 @@ final class PanelContent {
         view = CollectionView.fromJson(config.data, config.path);
         final errors = view.validate(config.path, keys);
         if (errors.isNotEmpty) throw FormatException(errors.join(', '));
+      } else if (uix.browsesRows) {
+        browser = BrowserBody._read(b, uix, keys);
       } else if (form) {
         b.only({'fields', 'columns', 'verticalScroll'});
         columns = b.get<int>('columns');
@@ -454,6 +465,7 @@ final class PanelContent {
         b.get<bool>('verticalScroll'),
         labels,
         columns,
+        browser,
       );
     }
 

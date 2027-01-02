@@ -137,7 +137,7 @@ final class PanelPlacementDef {
     final content =
         panels[node.text('panel')] ?? node.fail('panel', 'unknown definition');
     final panel = content.definition;
-    final collection = panel.uix == UIX.collectionPanel;
+    final collection = panel.uix.browsesRows;
     final form = panel.uix == UIX.formPanel;
     final name = node.has('relationship') ? node.text('relationship') : null;
     final relation = relationships[name];

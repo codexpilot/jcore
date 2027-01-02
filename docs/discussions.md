@@ -115,3 +115,23 @@ The progress review confirmed that [Collection menu validation](../dart/lib/src/
 ### Luna Modeler and MapX navigation
 
 **2027-01-02 · Proposal.** AIX owns the review in `doc/analysis/2027-01-02-mapx-editor-research.md`. A focused diagram and the pair editor could share a pinned typed entity, rule ID and member selection. [Owner matching](../dart/lib/src/jux/mapx_owner_matcher.dart) includes bridge tables. Keep distinct rules between the same endpoints. Result completeness and draft protection remain open. No controller change.
+
+## Explorer and Diagram PanelX
+
+See the [subsequent implementation](#browser-panelx-implementation).
+
+**2027-01-02 · Proposal.** AIX owns the discussion in `doc/discussions.md` under **Explorer and Diagram PanelX**. An Explorer item and a Diagram connection could select the same rule by MapX ID when SurfaceX links their selections. Endpoint IDs alone cannot distinguish Billing from Shipping. Whether Explorer includes relationship references remains open. No [UIX catalog](../dart/lib/src/jux/catalog.dart) or controller changes.
+
+## Expandable List View PanelX
+
+See the [subsequent implementation](#browser-panelx-implementation).
+
+**2027-01-02 · Proposal.** AIX owns the discussion in `doc/discussions.md` under **Expandable List View PanelX**. A SurfaceX could track expanded record IDs per DivisionX independently of its active selection. The developer’s choice of inline details or related records remains open. No [UIX catalog](../dart/lib/src/jux/catalog.dart) or binding change.
+
+## Browser PanelX implementation
+
+**2027-01-02 · Implemented.** AIX owns the full discussion under **Browser PanelX implementation** in `doc/discussions.md` and the examples in `doc/architecture/browser-panels.md`. The request to implement all three first supersedes the proposal-only status. The [catalog](../dart/lib/src/jux/catalog.dart) registers Explorer 40000, Diagram 50000 and Expandable List View 60000. [PanelX v8 bodies](../dart/lib/src/jux/browser_body.dart) only reference projected display fields. The [record controller](../dart/lib/src/metax/record_panels.dart) keeps the existing selection and relationship grants. Typed row IDs distinguish parallel connections. The live presentation scope separates independent visits. Relationship editing and independent child reads remain open.
+
+Verified [binding tests](../dart/test/jux/panel_binding_test.dart) and the full suite with `dart analyze` and `dart test -r expanded` in `dart/` using `RUSTUP_TOOLCHAIN=1.101.0`. No issues found. All 435 tests passed.
+
+**2027-01-02 · Publication approved.** Publish the three PanelX types together on `main` in JCore, MJUX and AIX so the definitions, renderers and authoring tools stay in sync.

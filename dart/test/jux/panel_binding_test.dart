@@ -13,6 +13,145 @@ void main() {
   PanelModelContract bind(List<Metadata> meta) =>
       PanelModelContract(read: 300, owner: owner, projection: meta);
 
+  void browser(
+    int type,
+    Map<String, dynamic> config, {
+    Map<String, dynamic>? special,
+  }) {
+    final fields = ['i', 'title', 'owner'];
+    PanelWorkspace.validateComponents(
+      panels: [
+        {
+          'key': 'browse',
+          'schemaVersion': 8,
+          'uix': type,
+          'title': 'Browser',
+          'topBar': {'showAlert': true},
+          'actions': [],
+          'dataSchemaRef': 'items',
+          'readQueryId': 300,
+          'fields': [
+            for (final key in fields)
+              <String, dynamic>{
+                'key': key,
+                'control': 'display',
+                'label': key,
+                'readOnly': true,
+              },
+          ],
+          'body': {
+            'default': <String, dynamic>{
+              'fields': fields,
+              'verticalScroll': true,
+              'titleField': 'title',
+              ...config,
+            },
+            'special': ?special,
+          },
+        },
+      ],
+      actions: [],
+      surfaces: [],
+      dimensions: {},
+      models: {'items': bind(projection)},
+      controllers: {},
+      catalogs: {},
+      relationships: {},
+      actionContracts: [],
+    ).toList();
+  }
+
+  test('registered row browsers accept projected display fields', () {
+    for (final type in [
+      UIX.explorerPanel,
+      UIX.diagramPanel,
+      UIX.expandableListViewPanel,
+    ]) {
+      expect(UIX.byId(type.i), same(type));
+      expect(UIX.byCode(type.code), same(type));
+      expect(type.browsesRows, isTrue);
+    }
+    browser(
+      40000,
+      {
+        'groupFields': ['owner', 'title'],
+      },
+      special: {
+        'fields': ['owner', 'title'],
+        'titleField': 'title',
+        'parentField': 'owner',
+        'verticalScroll': true,
+      },
+    );
+    browser(50000, {
+      'sourceField': 'i',
+      'targetField': 'owner',
+      'sourceLabelField': 'title',
+    });
+    browser(60000, {});
+  });
+
+  test('reject invalid or undeclared fields even in a secondary body', () {
+    for (final (type, config) in <(int, Map<String, dynamic>)>[
+      (40000, {}),
+      (40000, {'groupFields': []}),
+      (
+        40000,
+        {
+          'groupFields': ['owner', 'owner'],
+        },
+      ),
+      (
+        40000,
+        {
+          'groupFields': ['owner'],
+          'parentField': 'owner',
+        },
+      ),
+      (40000, {'parentField': 'private'}),
+      (50000, {'sourceField': 'owner', 'targetField': 'owner'}),
+      (
+        50000,
+        {
+          'sourceField': 'i',
+          'targetField': 'owner',
+          'targetLabelField': 'private',
+        },
+      ),
+      (60000, {'titleField': 'private'}),
+      (
+        60000,
+        {
+          'fields': ['title'],
+        },
+      ),
+      (
+        60000,
+        {
+          'groupFields': ['owner'],
+        },
+      ),
+    ]) {
+      expect(
+        () => browser(type, config),
+        throwsFormatException,
+        reason: '$type $config',
+      );
+    }
+    expect(
+      () => browser(
+        60000,
+        {},
+        special: {
+          'fields': ['owner', 'i'],
+          'titleField': 'title',
+          'verticalScroll': true,
+        },
+      ),
+      throwsFormatException,
+    );
+  });
+
   test('action bar placement defaults and strict developer options', () {
     PanelActionBarConfig read(Object? value) =>
         PanelActionBarConfig.fromJson(value, 'form.actionBar');

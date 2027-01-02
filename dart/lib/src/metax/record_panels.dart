@@ -83,18 +83,18 @@ final class RecordPanels {
       final def = e.value.content.definition;
       final relation = e.value.relationship;
       final dependent = key == 'related' || key == 'mapx';
-      final expected = switch (key) {
-        'inspection' => UIX.inspectionPanel,
-        'form' => UIX.formPanel,
-        _ => UIX.collectionPanel,
+      final compatible = switch (key) {
+        'inspection' => def.uix == UIX.inspectionPanel,
+        'form' => def.uix == UIX.formPanel,
+        _ => def.uix.browsesRows,
       };
-      if (def.uix != expected ||
+      if (!compatible ||
           (dependent
               ? relation?.parent != code
               : relation != null || def.dataSchemaRef != code)) {
         throw FormatException('Incompatible $key binding.');
       }
-      if (expected == UIX.collectionPanel) {
+      if (def.uix.browsesRows) {
         final (selection, action) = switch (key) {
           'mapx' => ('selectedMapId', 'select_mapx'),
           'related' => ('selectedRelatedId', 'select_related'),
@@ -193,6 +193,9 @@ final class RecordPanels {
   final DomainPanelSession session;
   final String destination;
   final PanelSurface surface;
+
+  /// Opaque lifetime for presentation state, independent of slot and selection.
+  final Object presentationScope = Object();
   final RecordPanels? _primary;
   final ComparisonSide? side;
   ComparisonPair? _pair;

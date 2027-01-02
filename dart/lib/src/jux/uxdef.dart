@@ -674,6 +674,9 @@ final class PanelDef extends IUxDef {
     if (uix == null) {
       throw FormatException('$key: Unknown UIX ID $uixId');
     }
+    if (uix.browsesRows && uix != UIX.collectionPanel) {
+      throw FormatException('$key: This browser requires a Panel v8 body');
+    }
     final title = _requireString(json, 'title');
     final dataSchemaRef = _requireString(json, 'dataSchemaRef');
     final fieldsList = _requireList(json, 'fields');
