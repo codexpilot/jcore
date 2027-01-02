@@ -87,3 +87,31 @@ The progress review confirmed that [Collection menu validation](../dart/lib/src/
 ### L5 developer sizing options
 
 **2027-01-02 · Design discussion.** The proposed L5 choices are fixed height, automatic growth and growth up to a developer-defined limit. Only the third choice needs an explicit cap. Drag permission remains a separate consideration for the two growth options. See AIX `doc/discussions.md` under **L5 developer sizing options**. No metadata format or reader change.
+
+### L5 automatic growth trigger
+
+**2027-01-02 · Open proposal.** AIX `doc/discussions.md` compares growing A to fit its content with giving it spare height. Under the first option the configured height is the starting point and the cap is a limit. Neither option has been approved. The [layout reader](../dart/lib/src/jux/panel_arrangement.dart) still has no L5 entry.
+
+### L5 parent Action Bar
+
+**2027-01-02 · Role clarified.** Panel A serves as the parent Action Bar for B–E. Whether each command targets all four children or a declared subset remains open. See AIX `doc/discussions.md` under **L5 parent Action Bar**. No binding format or reader change was agreed.
+
+### L5 for MapX Designer
+
+**2027-01-02 · Proposal.** AIX `doc/discussions.md` under **L5 for MapX Designer** compares keeping two entity lists visible with keeping the rule list and active pairs visible. The latter lets two ColumnX placements share one definition. Each needs its own parent, selected member and browsing state. The Surface coordinates both sides and a single rule draft. [RecordPanels](../dart/lib/src/metax/record_panels.dart) fixes the placement roles. The [placement reader](../dart/lib/src/jux/panel_arrangement.dart) checks each dependent parent binding and has no L5 entry. A MapX controller contract remains open. No implementation change.
+
+### MapX with one pinned entity
+
+**2027-01-02 · Proposal.** AIX `doc/discussions.md` compares an equal L5 grid with a wider center stack called L5A for discussion. For a pinned model, list its table mappings and select each by MapX ID. SurfaceX would retain the active rule, independent member selections and one guarded draft as layouts change. The [layout catalog](../dart/lib/src/jux/surface_layout.dart) has a center stack and spanning top slots in separate layouts. Neither five-panel variant has been added. No controller or metadata changes.
+
+### How database tools present MapX workflows
+
+**2027-01-02 · Research proposal.** AIX owns the comparison in `doc/analysis/2027-01-02-mapx-editor-research.md`. Reviewing all fields of a pinned model would require linking each field to its visible rule IDs, members and directions, while keeping one editable rule. The [owner matcher](../dart/lib/src/jux/mapx_owner_matcher.dart) can identify typed references within a row. A negative match alone cannot prove that all relevant rules were loaded. No controller or metadata decision.
+
+### Splitting MapX by authoring task
+
+**2027-01-02 · Inventory and proposal.** AIX owns the feature split discussion in `doc/discussions.md`. The [initial operation list](reference/mapx-design.md#operation-catalog) has 16 entries. AIX registers and validates 18 across nine scopes, including model composition (`951400`) and table–model association (`971600`). Both link entities without member pairs. The proposed three TableX and ModelX workflows could share typed [owner matching](../dart/lib/src/jux/mapx_owner_matcher.dart) and select an editor by operation. No controller or catalog change was approved.
+
+### Luna Modeler and MapX navigation
+
+**2027-01-02 · Proposal.** AIX owns the review in `doc/analysis/2027-01-02-mapx-editor-research.md`. A focused diagram and the pair editor could share a pinned typed entity, rule ID and member selection. [Owner matching](../dart/lib/src/jux/mapx_owner_matcher.dart) includes bridge tables. Keep distinct rules between the same endpoints. Result completeness and draft protection remain open. No controller change.
