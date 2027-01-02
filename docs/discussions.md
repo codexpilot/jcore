@@ -41,3 +41,49 @@ rest of the Dart suite. The shared decision is recorded in AIX
 **Recorded 2027-01-02 · Verified at `fbd951c`**
 
 The progress review confirmed that [Collection menu validation](../dart/lib/src/jux/action_contract.dart) is on `main`. AIX's 131 focused Flutter tests passed, including invalid menu rejection and placement filtering. The [record controller](../dart/lib/src/metax/record_panels.dart) still binds selection to fixed placement roles. Independent selections for two ColumnX placements remain a design question. See AIX `doc/discussions.md` under **ContextStudio progress after the pull** for the full record.
+
+## Where DivisionX controls appear
+
+**2027-01-02 · Proposal.** The [placement reader](../dart/lib/src/jux/panel_placement.dart) validates local event bindings against PanelX declarations, built-in events and authorized operations. A placement title menu could preserve those checks. See the [decision](#divisionx-title-popup).
+
+### DivisionX title popup
+
+**2027-01-02 · Agreed design.** DivisionX owns placement actions in the panel title popup. Its existing bindings still only select declared PanelX actions for the bar. The metadata representation for DivisionX actions remains open. No reader change. See AIX `doc/discussions.md` under **DivisionX title popup** for the full record.
+
+## L5 layout
+
+**2027-01-02 · Agreed geometry.** L5 has five visible slots, one spanning the top and four equally sized slots in a 2 × 2 grid below. The [layout reader](../dart/lib/src/jux/panel_arrangement.dart) has no L5 entry yet. See AIX `doc/discussions.md` under **Agreed L5 geometry** for the decision replacing the three-column proposal.
+
+**2027-01-02 · Agreed height allocation.** The top slot has an independently configurable height. Derive both lower row heights by dividing the remaining panel space equally. See AIX `doc/discussions.md` under **L5 height allocation**.
+
+**2027-01-02 · Agreed height units.** The L5 top slot supports dp and percentage settings. Preserve the chosen unit so the renderer can distinguish fixed and proportional sizing. See AIX `doc/discussions.md` under **L5 height units**.
+
+**2027-01-02 · Superseded default and minimum.** The original rule used one Action Bar height to keep the default and minimum proportional to the bar. See the [revised sizing decision](#revised-l5-default-and-minimum-height).
+
+**2027-01-02 · Superseded presentation.** The original minimum left room only for title and inline actions. See the [visible body decision](#l5-body-at-minimum-height).
+
+**2027-01-02 · Agreed overflow.** At A’s minimum height, the renderer keeps the title fixed and scrolls overflowing actions horizontally. This preserves the PanelX action order, menu groups and DivisionX bindings. See AIX `doc/discussions.md` under **L5 horizontal overflow**. No reader change.
+
+### Revised L5 default and minimum height
+
+**2027-01-02 · Agreed design.** An omitted top height resolves to twice the Action Bar height, normally 100 dp. Apply the same minimum after resolving an explicit dp or percentage value. See AIX `doc/discussions.md` under **Revised L5 default and minimum height**. No reader change.
+
+### L5 body at minimum height
+
+**2027-01-02 · Agreed design.** At the standard 100 dp minimum, A’s inline header and visible body each occupy 50 dp. Both belong to the same placement. The five-slot layout and bindings stay unchanged. See AIX `doc/discussions.md` under **L5 body at minimum height**. No reader change.
+
+### L5 body above minimum height
+
+**2027-01-02 · Agreed design.** The configured dp or percentage resolves to A’s total height, including the 50 dp inline header. The body receives the remainder. Split the height below A equally between the two grid rows. See AIX `doc/discussions.md` under **L5 body above minimum height**. No reader change.
+
+### L5 divider resizing
+
+**2027-01-02 · Agreed design.** The Surface definition supplies A’s initial height in dp or percent and the developer’s permission to drag the divider below A. A user drag adjusts the split without changing the configured height or units. See AIX `doc/discussions.md` under **L5 divider resizing**. No reader change.
+
+### L5 height clarification
+
+**2027-01-02 · Clarification.** A’s standard 100 dp minimum and developer-controlled drag rule are settled. The question about room for the lower grid introduced no new maximum-height property. See AIX `doc/discussions.md` under **L5 height clarification**. No reader change.
+
+### L5 developer sizing options
+
+**2027-01-02 · Design discussion.** The proposed L5 choices are fixed height, automatic growth and growth up to a developer-defined limit. Only the third choice needs an explicit cap. Drag permission remains a separate consideration for the two growth options. See AIX `doc/discussions.md` under **L5 developer sizing options**. No metadata format or reader change.
