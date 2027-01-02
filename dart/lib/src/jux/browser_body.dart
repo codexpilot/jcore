@@ -6,7 +6,12 @@ sealed class BrowserBody {
   const BrowserBody(this.titleField);
   final String titleField;
 
-  static BrowserBody _read(_Node body, UIX type, List<String> fields) {
+  static BrowserBody _read(
+    _Node body,
+    UIX type,
+    List<String> fields,
+    PanelModelContract model,
+  ) {
     const common = {'fields', 'verticalScroll', 'titleField'};
     String field(String key) {
       final name = body.text(key);
@@ -45,12 +50,19 @@ sealed class BrowserBody {
       if (source == target) {
         body.fail('targetField', 'expected distinct endpoint fields');
       }
-      return DiagramBody(
+      final mapx =
+          model.owner.c == 'mapx' &&
+          {source, target}.containsAll(const ['x1', 'x2']);
+      if (mapx && !model.fields.containsKey('mpx')) {
+        body.fail('sourceField', 'MapX endpoints require projected field mpx');
+      }
+      return DiagramBody._(
         title,
         source,
         target,
         body.has('sourceLabelField') ? field('sourceLabelField') : null,
         body.has('targetLabelField') ? field('targetLabelField') : null,
+        mapx,
       );
     }
     body.only(common);
@@ -71,15 +83,29 @@ final class ExplorerBody extends BrowserBody {
 /// Each row describes a directed edge. The row ID, never the endpoint pair,
 /// identifies a relationship, including parallel links and self-references.
 final class DiagramBody extends BrowserBody {
-  const DiagramBody(
+  const DiagramBody._(
     super.titleField,
     this.sourceField,
     this.targetField,
     this.sourceLabelField,
     this.targetLabelField,
+    this._mapx,
   );
   final String sourceField, targetField;
   final String? sourceLabelField, targetLabelField;
+  final bool _mapx;
+
+  /// Keep identity separate from the optional display labels. Ordinary
+  /// diagrams keep their original IDs, including zero and string values.
+  (Object, Object)? endpoints(Map<String, dynamic> row) {
+    if (_mapx) {
+      final pair = MapXOwnerMatcher.diagramEndpoints(row);
+      if (pair == null || sourceField == 'x1') return pair;
+      return (pair.$2, pair.$1);
+    }
+    final source = row[sourceField], target = row[targetField];
+    return source == null || target == null ? null : (source, target);
+  }
 }
 
 /// Fields other than the title appear in declaration order below the summary.

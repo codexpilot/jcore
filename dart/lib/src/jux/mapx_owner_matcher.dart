@@ -5,6 +5,37 @@ import '../processing/backend.dart' as engine;
 /// Container identifiers overlap numerically across metadata tables, so the
 /// owner kind is part of every endpoint match.
 abstract final class MapXOwnerMatcher {
+  static (String, String?)? _containers(int? code) =>
+      switch (code == null ? null : code ~/ 10000) {
+        91 => ('table', null),
+        92 => ('model', null),
+        93 => ('query', null),
+        94 => ('table', 'table'),
+        95 => ('model', 'model'),
+        96 => ('query', 'query'),
+        97 => ('table', 'model'),
+        98 => ('table', 'query'),
+        99 => ('model', 'query'),
+        _ => null,
+      };
+
+  /// Stable diagram keys include the container kind. Single-owner rules
+  /// have no connection, and the original rule ID remains the selection.
+  static (String, String)? diagramEndpoints(Map<String, dynamic> row) {
+    final kinds = _containers(int.tryParse('${row['mpx']}'));
+    if (kinds == null || kinds.$2 == null) return null;
+    final first = BigInt.tryParse('${row['x1']}');
+    final second = BigInt.tryParse('${row['x2']}');
+    if (first == null ||
+        first <= BigInt.zero ||
+        second == null ||
+        second <= BigInt.zero) {
+      return null;
+    }
+    const names = {'table': 'TableX', 'model': 'ModelX', 'query': 'QueryX'};
+    return ('${names[kinds.$1]} $first', '${names[kinds.$2]} $second');
+  }
+
   static bool references(
     Map<String, dynamic> row,
     Object selected,
@@ -13,7 +44,7 @@ abstract final class MapXOwnerMatcher {
     Iterable<Object> explicitMapIds = const [],
   }) {
     final code = int.tryParse('${row['mpx']}');
-    final scope = code == null ? 0 : (code ~/ 10000) % 10;
+    final kinds = _containers(code);
     final x1 = '${row['x1']}' == '$selected';
     final x2 = '${row['x2']}' == '$selected';
     final first = parentId != null && '${row['x1']}' == '$parentId';
@@ -25,23 +56,12 @@ abstract final class MapXOwnerMatcher {
       return true;
     }
     return switch (ownerKind) {
-      'model' => switch (scope) {
-        2 || 9 => x1,
-        5 => x1 || x2,
-        7 => x2,
-        _ => false,
-      },
-      'table' => switch (scope) {
-        1 || 7 || 8 => x1,
-        4 => x1 || x2 || (code == 941300 && '$bridge' == '$selected'),
-        _ => false,
-      },
-      'query' => switch (scope) {
-        3 => x1,
-        6 => x1 || x2,
-        8 || 9 => x2,
-        _ => false,
-      },
+      'model' || 'table' || 'query' =>
+        (kinds?.$1 == ownerKind && x1) ||
+            (kinds?.$2 == ownerKind && x2) ||
+            (ownerKind == 'table' &&
+                code == 941300 &&
+                '$bridge' == '$selected'),
       'field' => switch (code) {
         920000 ||
         992000 ||

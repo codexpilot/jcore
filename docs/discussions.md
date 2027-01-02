@@ -135,3 +135,15 @@ See the [subsequent implementation](#browser-panelx-implementation).
 Verified [binding tests](../dart/test/jux/panel_binding_test.dart) and the full suite with `dart analyze` and `dart test -r expanded` in `dart/` using `RUSTUP_TOOLCHAIN=1.101.0`. No issues found. All 435 tests passed.
 
 **2027-01-02 · Publication approved.** Publish the three PanelX types together on `main` in JCore, MJUX and AIX so the definitions, renderers and authoring tools stay in sync.
+
+## Browser PanelX review for MapX
+
+**2027-01-02 · Review only.** AIX owns the reproductions in `doc/discussions.md` under **Browser PanelX review for MapX**. The [model contract](../dart/lib/src/jux/panel_binding.dart) requires a projected row ID even when the browser hides it. The SQL save probe accepted all three browsers without that field. Align the save check with JCore. For diagrams spanning several kinds of entity, preserve typed endpoints in the host just as [MapX owner matching](../dart/lib/src/jux/mapx_owner_matcher.dart) distinguishes kinds. Keep the rule ID as the selection. JCore analysis found no issues and all eight [binding tests](../dart/test/jux/panel_binding_test.dart) passed. No runtime change.
+
+## Browser PanelX fixes for MapX
+
+**2027-01-02 · Implemented locally.** AIX owns the full decision and cross-repository checks in `doc/discussions.md` under **Browser PanelX fixes for MapX**, following the [review](#browser-panelx-review-for-mapx). The [browser binding](../dart/lib/src/jux/browser_body.dart) recognizes raw MapX endpoints in either direction and requires projected `mpx`. The [owner matcher](../dart/lib/src/jux/mapx_owner_matcher.dart) shares scope interpretation with the diagram. A kind plus ID separates overlapping TableX, ModelX and QueryX values. Single-owner rules produce no edge. The original rule ID remains the selection and generic diagrams retain their own IDs. AIX migration 017 enforces the read projection requirements, including `i`, at save time. Carousel stays deferred.
+
+Verified the [scope tests](../dart/test/jux/mapx_owner_matcher_test.dart) and [binding tests](../dart/test/jux/panel_binding_test.dart) with 16 passes. In `dart/`, `dart analyze` found no issues and `dart test -r expanded` passed all 437 tests with `RUSTUP_TOOLCHAIN=1.101.0`.
+
+**2027-01-02 · Publication approved.** Publish the browser fixes together on `main` in JCore, MJUX and AIX. Applying migration 017 to a working database remains a separate step.

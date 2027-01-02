@@ -17,8 +17,10 @@ void main() {
     int type,
     Map<String, dynamic> config, {
     Map<String, dynamic>? special,
+    PanelModelContract? model,
+    List<String> fields = const ['i', 'title', 'owner'],
   }) {
-    final fields = ['i', 'title', 'owner'];
+    final contract = model ?? bind(projection);
     PanelWorkspace.validateComponents(
       panels: [
         {
@@ -28,7 +30,7 @@ void main() {
           'title': 'Browser',
           'topBar': {'showAlert': true},
           'actions': [],
-          'dataSchemaRef': 'items',
+          'dataSchemaRef': contract.owner.c,
           'readQueryId': 300,
           'fields': [
             for (final key in fields)
@@ -53,13 +55,49 @@ void main() {
       actions: [],
       surfaces: [],
       dimensions: {},
-      models: {'items': bind(projection)},
+      models: {contract.owner.c: contract},
       controllers: {},
       catalogs: {},
       relationships: {},
       actionContracts: [],
     ).toList();
   }
+
+  test('only raw MapX endpoints require scope in the projection', () {
+    void diagram(String code, {bool scope = false}) {
+      final schema = Metadata(i: 42, c: code, n: code, t: 300000, p: 0);
+      browser(
+        50000,
+        {'sourceField': 'x2', 'targetField': 'x1'},
+        fields: ['title', 'x1', 'x2'],
+        model: PanelModelContract(
+          read: 300,
+          owner: schema,
+          projection: [
+            schema,
+            id,
+            name,
+            field(10, 'x1', 3),
+            field(11, 'x2', 3),
+            if (scope) field(12, 'mpx', 3),
+          ],
+        ),
+      );
+    }
+
+    diagram('links');
+    diagram('mapx', scope: true);
+    expect(
+      () => diagram('mapx'),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'missing scope',
+          contains('projected field mpx'),
+        ),
+      ),
+    );
+  });
 
   test('registered row browsers accept projected display fields', () {
     for (final type in [

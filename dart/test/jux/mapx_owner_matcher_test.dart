@@ -2,6 +2,28 @@ import 'package:jcore/src/jux/mapx_owner_matcher.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('diagram keys use both container kinds and lossless IDs', () {
+    final id = BigInt.parse('9007199254740993');
+    (String, String)? pair(int code, {Object? target = '2'}) =>
+        MapXOwnerMatcher.diagramEndpoints({
+          'mpx': code,
+          'x1': id,
+          'x2': target,
+        });
+    for (final code in [910000, 920000, 930000, 840200, 1000000]) {
+      expect(pair(code), isNull);
+    }
+    for (final invalid in [null, 0, '0', -1, 'invalid']) {
+      expect(pair(940200, target: invalid), isNull);
+    }
+    expect(pair(940200), ('TableX $id', 'TableX 2'));
+    expect(pair(951400), ('ModelX $id', 'ModelX 2'));
+    expect(pair(960000), ('QueryX $id', 'QueryX 2'));
+    expect(pair(973000), ('TableX $id', 'ModelX 2'));
+    expect(pair(982200), ('TableX $id', 'QueryX 2'));
+    expect(pair(992100), ('ModelX $id', 'QueryX 2'));
+  });
+
   group('MapXOwnerMatcher endpoint scopes', () {
     test('matches each container kind on only its declared endpoints', () {
       const id = 9007199254740995;

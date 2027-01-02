@@ -9,6 +9,7 @@ import 'ux_identity.dart';
 import 'catalog.dart';
 import 'collection_view.dart';
 import 'dimension_set.dart';
+import 'mapx_owner_matcher.dart';
 import 'surface_layout.dart';
 import 'uxdef.dart';
 
@@ -451,7 +452,7 @@ final class PanelContent {
         final errors = view.validate(config.path, keys);
         if (errors.isNotEmpty) throw FormatException(errors.join(', '));
       } else if (uix.browsesRows) {
-        browser = BrowserBody._read(b, uix, keys);
+        browser = BrowserBody._read(b, uix, keys, model);
       } else if (form) {
         b.only({'fields', 'columns', 'verticalScroll'});
         columns = b.get<int>('columns');
